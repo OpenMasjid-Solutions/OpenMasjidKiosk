@@ -7,6 +7,14 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
+### 0.15.0-dev.2
+- **CI:** `.github/workflows/cla.yml` now documents the repository Actions policy the CLA check
+  depends on. Since 2 December 2026 GitHub blocks `pull_request_target` on public repositories unless
+  a policy allows it, and without one every PR's `cla` check ends in "Startup failure". The policy
+  ("CLA Assistant: allow pull_request_target") allows only `pull_request_target` and `issue_comment`,
+  for that file only. No change to the app itself: this build exists so the dev channel gets a new
+  version instead of `0.15.0-dev.1` being rebuilt over itself.
+
 ## 0.14.0
 **The admin panel now looks and works like part of your OpenMasjidOS dashboard, every date shows the
 Hijri date in your masjid's own time zone, and this release carries a long list of security and money
