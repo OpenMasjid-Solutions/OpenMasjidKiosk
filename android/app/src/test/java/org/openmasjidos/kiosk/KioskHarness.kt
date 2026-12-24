@@ -97,7 +97,7 @@ internal fun clearWorkManager() {
 }
 
 /** Whether [ReaderManager] has been told to start Stripe's SDK. (Not `Terminal.isInitialized()`: that is
- *  static, so it would report another test's start.) */
+ *  always false here, see [ShadowTerminal].) */
 internal var readerStarted: Boolean
     get() = field(ReaderManager, "repo").get(ReaderManager) != null
     set(value) { check(!value); field(ReaderManager, "repo").set(ReaderManager, null) }
