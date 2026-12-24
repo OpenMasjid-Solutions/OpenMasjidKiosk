@@ -16,13 +16,14 @@ import android.provider.Settings
 import androidx.annotation.StringRes
 import androidx.core.content.ContextCompat
 import org.openmasjidos.kiosk.R
+import org.openmasjidos.kiosk.readers.withCoarseLocation
 
 /**
  * Everything the kiosk needs the tablet to allow, as one honest checklist (§10).
  *
  * A volunteer setting up a wall tablet has no way to know that a card reader needs *location*, or
  * that self-update needs "install unknown apps" — and Android hides each of those behind a different
- * settings screen. So the PIN-protected maintenance screen lists them all with live state and a
+ * settings screen. So the setup step and the PIN-protected maintenance screen list them all with live state and a
  * button that goes straight to the right place. This file is the model; ui/PermissionChecklist.kt
  * draws it.
  *
@@ -48,9 +49,6 @@ enum class PermFix {
 
     /** Open [PermRow.settings] and let the maintainer flip the switch. */
     OpenSettings,
-
-    /** Ask to become the default Home app (RoleManager on Q+, the picker below that). */
-    HomeRole,
 
     /** Nothing to press — informational only (device owner, which needs ADB from a computer). */
     None,
@@ -123,7 +121,7 @@ fun kioskPermissionRows(context: Context): List<PermRow> {
         state = boolState(granted(context, Manifest.permission.ACCESS_FINE_LOCATION)),
         required = true,
         fix = PermFix.Runtime,
-        runtime = listOf(Manifest.permission.ACCESS_FINE_LOCATION),
+        runtime = withCoarseLocation(listOf(Manifest.permission.ACCESS_FINE_LOCATION)),
     )
 
     rows += PermRow(
@@ -160,7 +158,10 @@ fun kioskPermissionRows(context: Context): List<PermRow> {
         action = R.string.kiosk_set_home_app,
         state = boolState(isDefaultHome(context)),
         required = true,
-        fix = PermFix.HomeRole,
+        // Android's own Home settings, not a role request: after two refusals Android ignores those
+        // without a word, and the button would look dead.
+        fix = PermFix.OpenSettings,
+        settings = Intent(Settings.ACTION_HOME_SETTINGS),
     )
 
     // No "Screen pinning" row any more — the app no longer pins itself (see KioskController). Asking a
@@ -226,10 +227,10 @@ private fun locationServicesOn(context: Context): Boolean? = runCatching {
     }
 }.getOrNull()
 
-/** True when WE are the resolved Home app — covers both the RoleManager grant (non-owner) and the
+/** True when WE are the resolved Home app — covers both the volunteer's choice (non-owner) and the
  *  persistent preferred activity a device owner sets, without needing API-level branches. With no
  *  default chosen this resolves to the system chooser, i.e. not us, which is the right answer. */
-private fun isDefaultHome(context: Context): Boolean? = runCatching {
+internal fun isDefaultHome(context: Context): Boolean? = runCatching {
     val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
     context.packageManager
         .resolveActivity(home, PackageManager.MATCH_DEFAULT_ONLY)

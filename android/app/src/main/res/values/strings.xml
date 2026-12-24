@@ -28,11 +28,17 @@
     <string name="pairing_error_url">Enter the full https:// address shown in Admin → Devices.</string>
     <string name="pairing_error_code">The pairing code is 6 digits.</string>
     <string name="pairing_error_rejected">That code didn\'t work. Generate a fresh code in Admin → Devices and try again.</string>
+    <string name="pairing_error_too_many">Too many tries. Wait a few minutes, then try again.</string>
     <string name="pairing_error_unreachable">Couldn\'t reach the server. Check the address, and that this tablet and the server are on the same Wi-Fi.</string>
     <string name="pairing_error_cert">Couldn\'t secure the connection to the server. Ask an admin to check the setup.</string>
     <string name="pairing_error_generic">Something went wrong. Please try again.</string>
     <string name="pairing_exit_note">This tablet isn\'t locked down until it is paired, so you can leave at any time.</string>
     <string name="pairing_exit">Exit and leave setup</string>
+
+    <!-- Finish setting up (straight after pairing) -->
+    <string name="setup_title">Finish setting up</string>
+    <string name="setup_subtitle">This kiosk is paired. Work down the list, or start now and finish later: tap the giving screen\'s background 10 times to find the same list.</string>
+    <string name="setup_start">Start the kiosk</string>
 
     <!-- Re-pair (fail-closed lockout) -->
     <string name="repair_title">Re-pairing needed</string>
@@ -91,6 +97,7 @@
     <string name="maintenance_update_button">Update app</string>
     <string name="maintenance_update_downloading">Downloading update…</string>
     <string name="maintenance_exit">Exit kiosk</string>
+    <string name="exit_choose_home">Choose another Home app, or Home will reopen the kiosk.</string>
     <string name="maintenance_exit_needs_pin">To leave kiosk mode, set an exit PIN in Admin → Devices, then unlock with it. This keeps the kiosk locked until the PIN reaches this tablet.</string>
     <string name="maintenance_return">Return to kiosk</string>
 
@@ -162,6 +169,15 @@
     <string name="perm_owner_title">Full kiosk lock (device owner)</string>
     <string name="perm_owner_detail_on">This tablet is provisioned as device owner, so the kiosk is locked completely: no status bar, no notification shade, no Home and no Recents. Only the exit PIN gets out.</string>
     <string name="perm_owner_detail_off">Not set up, and not required — everything above works without it. This is the strongest lock and it removes the status bar entirely, but it needs a one-time setup from a computer on a factory-reset tablet. See docs/TABLET_SETUP.md.</string>
+
+    <!-- Giving up device owner -->
+    <string name="owner_remove_title">Remove full lock</string>
+    <string name="owner_remove_body">Use this before giving the tablet back or using it for something else. The kiosk stays paired, but it stops being locked completely and the app can be uninstalled.</string>
+    <string name="owner_remove_confirm">Remove the full lock now? Turning it back on needs a computer and a factory-reset tablet.</string>
+    <string name="owner_remove_button">Remove full lock</string>
+    <string name="owner_remove_yes">Yes, remove it</string>
+    <string name="owner_remove_keep">Keep the lock</string>
+    <string name="owner_remove_failed">Android didn\'t remove the full lock. Restart the tablet and try again.</string>
 
     <!-- The two system bars Android will not let an ordinary app remove. -->
     <string name="kiosk_bars_note">To finish locking the tablet down, hide the system bars in the tablet\'s own Settings. The wording differs by manufacturer:\n\n• BOTTOM NAVIGATION BAR — Settings → Display → Navigation bar (or System → Gestures), and choose \"Gesture navigation\" / \"Swipe gestures\". That removes the Back, Home and Recents buttons. Some tablets also offer a small pin icon that keeps the bar hidden until you swipe.\n\n• TOP NOTIFICATION BAR — Android gives an ordinary app no way to remove this, and no tablet setting hides it. The optional shade lock above closes it the moment it is pulled down. Removing the bar completely needs the one-time device-owner setup in docs/TABLET_SETUP.md, which the kiosk then does for you automatically.</string>

@@ -50,13 +50,14 @@ import org.openmasjidos.kiosk.kiosk.PermState
 import org.openmasjidos.kiosk.kiosk.kioskPermissionRows
 import org.openmasjidos.kiosk.kiosk.requiredSet
 import org.openmasjidos.kiosk.kiosk.requiredTotal
+import org.openmasjidos.kiosk.readers.ReaderManager
 import org.openmasjidos.kiosk.ui.theme.InkDark
 import org.openmasjidos.kiosk.ui.theme.InkMutedDark
 import org.openmasjidos.kiosk.ui.theme.SuccessDark
 import org.openmasjidos.kiosk.ui.theme.WarningDark
 
 /**
- * The "Permissions & lockdown" section of the maintenance screen: every allowance the kiosk wants,
+ * The "Permissions & lockdown" list on the setup step and the maintenance screen: every allowance the kiosk wants,
  * whether it is currently set, and one button per unset item that opens exactly the right dialog or
  * settings page (see kiosk/KioskPermissions.kt for the model).
  *
@@ -73,7 +74,6 @@ fun PermissionChecklist(
     isDeviceOwner: Boolean,
     onLeaveLockdown: () -> Unit,
     onOpenIntent: (Intent) -> Unit,
-    onSetHomeApp: () -> Unit,
 ) {
     val context = LocalContext.current
 
@@ -88,7 +88,7 @@ fun PermissionChecklist(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val rows = remember(refresh) { kioskPermissionRows(context) }
+    val rows = remember(refresh, isDeviceOwner) { kioskPermissionRows(context) }
 
     // Permissions Android will no longer show a dialog for, because they were denied twice (or the
     // tablet's policy blocks them). Without this the button would be a dead end: launch() returns
@@ -107,6 +107,8 @@ fun PermissionChecklist(
             activity == null || !ActivityCompat.shouldShowRequestPermissionRationale(activity, perm)
         }
         refresh++ // re-read the truth rather than assume the grant
+        // Auto-connect stops trying without its permission, so tell it when one arrives.
+        if (result.values.any { it }) ReaderManager.retryAutoConnect()
     }
 
     fun fix(row: PermRow) {
@@ -119,7 +121,6 @@ fun PermissionChecklist(
         when (row.fix) {
             PermFix.Runtime -> if (row.runtime.isNotEmpty()) permLauncher.launch(row.runtime.toTypedArray())
             PermFix.OpenSettings -> row.settings?.let(onOpenIntent)
-            PermFix.HomeRole -> onSetHomeApp()
             PermFix.None -> Unit
         }
     }

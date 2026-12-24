@@ -45,8 +45,9 @@ import org.openmasjidos.kiosk.work.HeartbeatWorker
 /** Top-level screen the kiosk is showing. */
 enum class Phase { Loading, Unpaired, Paired }
 
-/** Overlay shown on top of the attract screen in the Paired phase. */
-enum class Overlay { None, Pin, Maintenance }
+/** What replaces the giving screen in the Paired phase. [Setup] is the skippable "finish setting up"
+ *  step straight after pairing; it is kept in memory only, so a restart goes straight to giving. */
+enum class Overlay { None, Pin, Maintenance, Setup }
 
 /** The donor-facing giving flow (Paired phase). The kiosk now boots straight into [Amount] (no
  *  attract screen); [Idle] is retained only as a defensive default. Processing = the card was read
@@ -305,7 +306,19 @@ data class UiState(
     val installApkPath: String? = null,
     /** True while the update APK is downloading, so the maintenance button can show progress. */
     val updating: Boolean = false,
-)
+) {
+    /** THE lock rule: true only when a donor may be using this screen. Lock Task, the hidden system
+     *  bars, the shade guard and the leave-watchdog all follow it. */
+    val locked: Boolean get() = phase == Phase.Paired && rePair == null && overlay != Overlay.Setup
+
+    /** Whether leaving the app should bring it straight back. A maintainer who has entered the PIN, or
+     *  whom we sent to a system screen ourselves, is allowed to leave. */
+    fun returnsWhenLeft(exiting: Boolean, onExcursion: Boolean): Boolean =
+        locked && !exiting && !onExcursion && !(overlay == Overlay.Maintenance && exitAllowed)
+
+    /** Whether "Remove full lock" may be offered. A config that hasn't arrived yet is not "no PIN set". */
+    val mayRemoveFullLock: Boolean get() = exitAllowed || config?.pinHash?.isBlank() == true
+}
 
 /**
  * Drives the whole kiosk state machine: Loading → (Unpaired ⇄ pairing) → Paired, plus the
@@ -348,6 +361,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         val updating: Boolean = false,
     )
 
+    /** No overlay, no exit rights, a fresh PIN pad: nothing opened under one pairing outlives it. */
+    private fun Local.lockedAgain() = copy(overlay = Overlay.None, pin = PinState(), maintUnlockedViaPin = false)
+
     private val local = MutableStateFlow(Local(form = PairingForm(name = Build.MODEL ?: "Kiosk")))
 
     val ui: StateFlow<UiState> = combine(repo.pairing, repo.config, local, ReaderManager.state) { pairing, config, l, reader ->
@@ -383,10 +399,6 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     /** Called once from the activity: schedule the backstop and run the loop while paired. */
     fun start() {
         HeartbeatWorker.schedule(appContext)
-        // Create the Terminal instance up front (no Bluetooth/token work happens until an admin
-        // actually scans/connects in maintenance) so the reader section is ready and the heartbeat
-        // can report reader status.
-        runCatching { ReaderManager.ensureInitialized(appContext, repo) }
         viewModelScope.launch {
             val (attempts, until) = runCatching { repo.store.getPinLockout() }.getOrDefault(0 to 0L)
             local.update { it.copy(pin = it.pin.copy(attempts = attempts, lockedUntilMs = until)) }
@@ -396,12 +408,19 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // an unchanged config version would otherwise never trigger a re-fetch for.
         viewModelScope.launch { runCatching { repo.fetchConfig() } }
         viewModelScope.launch {
-            repo.pairing.collect { pairing ->
+            // Only real changes: every write to the store re-emits, and pair() opens Setup while the
+            // kiosk is still unpaired, which a repeated "unpaired" must not close again.
+            repo.pairing.distinctUntilChanged().collect { pairing ->
                 if (pairing != null) {
+                    // Not before pairing: from the moment it exists, Stripe's SDK asks for a token every
+                    // few seconds, and an unpaired kiosk has no server to get one from.
+                    runCatching { ReaderManager.ensureInitialized(appContext, repo) }
                     startHeartbeatLoop()
                 } else {
                     stopHeartbeatLoop()
                     stopPayment()
+                    ReaderManager.reset()
+                    local.update { it.lockedAgain() }
                 }
             }
         }
@@ -414,11 +433,12 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // "forget the reader" write) would re-emit the config flow and immediately re-enable
         // auto-connect right after the admin tapped Disconnect, reconnecting the reader they just let go.
         viewModelScope.launch {
-            repo.config
-                .map { it?.locationId.orEmpty() }
+            combine(repo.pairing, repo.config) { pairing, config -> if (pairing == null) "" else config?.locationId.orEmpty() }
                 .distinctUntilChanged()
                 .collect { locationId ->
                     if (locationId.isNotBlank()) {
+                        // Either collector may see the pairing first; this is a no-op the second time.
+                        runCatching { ReaderManager.ensureInitialized(appContext, repo) }
                         val last = repo.getLastReader()
                         if (last != null && last.first == ReaderTransport.Bluetooth.name) {
                             ReaderManager.enableAutoConnect(ReaderTransport.Bluetooth, last.second, locationId)
@@ -1383,12 +1403,14 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         val form = local.value.form
         if (form.busy) return
         viewModelScope.launch {
-            local.update { it.copy(form = it.form.copy(busy = true, error = null)) }
+            // Setup is opened BEFORE pairing: saving the pairing is what leaves this screen, and the
+            // giving screen must not flash up in between. Nothing shows it while still unpaired.
+            local.update { it.lockedAgain().copy(overlay = Overlay.Setup, form = it.form.copy(busy = true, error = null)) }
             when (val result = repo.pair(form.url, form.code, form.name)) {
                 is PairResult.Success ->
                     local.update { it.copy(form = it.form.copy(busy = false)) }
                 is PairResult.Failed ->
-                    local.update { it.copy(form = it.form.copy(busy = false, error = result.reason)) }
+                    local.update { it.copy(overlay = Overlay.None, form = it.form.copy(busy = false, error = result.reason)) }
             }
         }
     }
@@ -1443,6 +1465,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Back to the giving screen: PIN cancelled, "Return to kiosk", or "Start the kiosk" after setup. */
     fun closeOverlay() {
         holdTaps()
         local.update {
@@ -1456,12 +1479,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             repo.clearPairing()
             holdTaps()
             local.update {
-                it.copy(
-                    overlay = Overlay.None,
-                    rePair = null,
-                    pin = PinState(),
-                    form = PairingForm(name = Build.MODEL ?: "Kiosk"),
-                )
+                it.lockedAgain().copy(rePair = null, form = PairingForm(name = Build.MODEL ?: "Kiosk"))
             }
         }
     }

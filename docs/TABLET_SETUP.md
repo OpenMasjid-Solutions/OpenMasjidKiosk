@@ -20,6 +20,12 @@ mount that keeps it **plugged in** is strongly recommended.
    and tap Pair. The app pins the server's certificate on this first connection
    (trust-on-first-use) and won't talk to anything else afterward.
 3. The kiosk appears in **Devices** with live status (online, reader, app version).
+4. The tablet shows **Finish setting up**: everything it needs from Android, one button each (the
+   table in step 3 below). Nothing is asked for until you tap its button. Do as much as you like, then
+   tap **Start the kiosk**. You can skip all of it and come back later from the maintenance screen.
+
+The tablet is not locked until you tap **Start the kiosk**, so Home and Android's own screens work
+normally while you set it up.
 
 ## 3. Lock it down (kiosk mode) — no computer needed
 
@@ -30,8 +36,8 @@ tablet even if the network is down, so guard it.
 
 **Then work down the checklist on the tablet — no computer:**
 
-Open the maintenance screen (10 taps on the background → PIN) and find
-**Permissions & lockdown**. It lists everything the kiosk asks the tablet for, whether each
+It is the **Finish setting up** step you see straight after pairing. Later, the same list is on the
+maintenance screen (10 taps on the background → PIN) under **Permissions & lockdown**. It lists everything the kiosk asks the tablet for, whether each
 one is currently set, and a button that opens exactly the right dialog or settings page. Work
 down it until it reads *"n of n set"*. It covers:
 
@@ -42,12 +48,13 @@ down it until it reads *"n of n set"*. It covers:
 | Location access | Stripe's reader software requires it before it will look for **any** reader, USB included. It is never used to track the tablet. |
 | Location turned on | The tablet's own location switch, needed alongside the permission. |
 | Bluetooth turned on | Only for a wireless reader. |
-| Home app | Home returns to the giving screen, and the kiosk restarts itself after a reboot. |
+| Home app | Home returns to the giving screen, and the kiosk restarts itself after a reboot. The button opens Android's Home app settings: choose **OpenMasjid Kiosk** there. |
 | Shade lock (Accessibility) | Optional backstop that shuts the notification shade if it's ever pulled down. |
 | Full kiosk lock (device owner) | Status only — see the ADB step below. Not required. |
 
 Each button steps the kiosk out of the way, opens the right screen, and picks the kiosk back up
-when you return — so nothing has to be done twice. If a button needs a permission you haven't
+when you return — so nothing has to be done twice. If you refuse a permission twice, Android stops
+asking; the button then opens the app's own settings page, where you can still allow it. If a button needs a permission you haven't
 granted yet (self-update is the usual one), granting it and coming back finishes the job rather
 than starting over.
 
@@ -100,20 +107,29 @@ There are two ways out, and both keep working on a device-owner tablet:
 
 1. **Paired kiosk** — 10 taps on the giving screen → **exit PIN** → **Exit kiosk**. This is the
    normal route and needs the PIN you set in **Devices**.
-2. **Unpaired tablet** — the setup screen is deliberately **never locked** and carries a plain
+2. **Unpaired tablet** — the pairing screen is deliberately **never locked** and carries a plain
    **Exit and leave setup** button. Until a kiosk is paired there is no configuration, no donor
    flow and no exit PIN to check, so withholding an exit would protect nothing and would strand
    a tablet that was never paired (or one you have just revoked) with no way back short of ADB.
 
-So **revoking from Devices is a complete remote undo**: the tablet drops to the setup screen,
+So **revoking from Devices is a complete remote undo**: the tablet drops to the pairing screen,
 releases its lock, and can be handed back or re-paired from there.
 
-To remove device-owner altogether (the tablet stops being a managed device):
+Where **Exit kiosk** takes you:
 
-```
-adb shell dpm remove-active-admin org.openmasjidos.kiosk/.KioskAdminReceiver
-```
+- **The kiosk is not the Home app**, or the tablet is device owner: straight to the tablet's own
+  launcher.
+- **The kiosk is the Home app:** Android's Home app settings, with a reminder to choose another one.
+  Android doesn't let an app hand Home over by itself, and until you choose, Home reopens the kiosk.
 
-Note that this app registers as a home launcher, so after **Exit kiosk** the system may reopen
-it if it's the only launcher installed — the exit sends you to the Home-app picker so you can
-choose another one.
+### Handing a tablet back
+
+1. **Device-owner tablets only:** open the maintenance screen (10 taps → PIN) → **Remove full lock**,
+   and confirm. No computer or factory reset is needed, but turning the full lock on again needs both.
+   (`adb shell dpm remove-active-admin` does not work for this app: Android only allows it for test
+   builds.)
+2. **Exit kiosk**, and choose another Home app if Android asks.
+3. Remove the kiosk in **Devices**, then uninstall the app.
+
+**Set an exit PIN before you use device owner.** Without one, anybody who finds the 10-tap gesture can
+reach **Remove full lock**.

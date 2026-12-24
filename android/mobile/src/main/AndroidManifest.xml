@@ -49,6 +49,8 @@
       nothing in the UI to explain why. (CLAUDE.md §10 records the same constraint biting the kiosk.)
     -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Android 12+ wants approximate asked for alongside precise. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <!-- Both optional: a phone with no BLE, or no USB-host support, can still be paired and used
          to review what has been collected. `required="false"` also keeps the app installable on

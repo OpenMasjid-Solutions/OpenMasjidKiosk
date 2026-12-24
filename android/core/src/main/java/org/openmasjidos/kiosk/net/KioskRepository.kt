@@ -28,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
 /** Friendly outcome of a pair attempt (messages are resolved to strings in the UI layer). */
 sealed interface PairResult {
     data object Success : PairResult
-    enum class Reason { INVALID_URL, INVALID_CODE, CODE_REJECTED, UNREACHABLE, CERT, GENERIC }
+    enum class Reason { INVALID_URL, INVALID_CODE, CODE_REJECTED, TOO_MANY_TRIES, UNREACHABLE, CERT, GENERIC }
     data class Failed(val reason: Reason) : PairResult
 }
 
@@ -97,6 +97,7 @@ class KioskRepository(context: Context) {
 
     private fun rejectReason(status: Int): PairResult.Reason = when (status) {
         400, 401, 403, 404, 409, 410, 422 -> PairResult.Reason.CODE_REJECTED
+        429 -> PairResult.Reason.TOO_MANY_TRIES
         else -> PairResult.Reason.GENERIC
     }
 

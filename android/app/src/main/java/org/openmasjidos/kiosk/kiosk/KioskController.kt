@@ -11,6 +11,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.WindowManager
@@ -50,13 +51,18 @@ import org.openmasjidos.kiosk.MainActivity
  */
 object KioskController {
 
-    /** Keep the screen awake and hide the system bars (immersive sticky). Safe to call often. */
-    fun applyWindow(activity: Activity) {
+    /** Keep the screen awake and hide the system bars (immersive sticky), or give them back to a
+     *  volunteer who is still setting up. Safe to call often. */
+    fun applyWindow(activity: Activity, hideBars: Boolean = true) {
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        controller.hide(WindowInsetsCompat.Type.systemBars())
+        if (hideBars) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     private fun dpmIfOwner(context: Context): Pair<DevicePolicyManager, ComponentName>? {
@@ -68,17 +74,32 @@ object KioskController {
     /**
      * One-time device-owner provisioning of the persistent HOME (call from onCreate). Makes this app
      * the default launcher so pressing Home — the classic "escape" — always reopens the kiosk. No-op
-     * unless we're device owner. Cleared by [releaseHome] when a maintainer exits.
+     * unless we're device owner. [exitKioskFully] points it at another launcher; that entry is cleared
+     * here first, or the two would compete the next time the kiosk is opened.
      */
     fun provisionHome(activity: Activity) {
         val (dpm, admin) = dpmIfOwner(activity) ?: return
+        clearHomePreferences(activity, dpm, admin)
         runCatching {
-            dpm.clearPackagePersistentPreferredActivities(admin, activity.packageName)
             val filter = IntentFilter(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME)
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
             dpm.addPersistentPreferredActivity(admin, filter, ComponentName(activity, MainActivity::class.java))
+        }
+    }
+
+    /** The device's OTHER launchers: every Home activity that isn't ours. */
+    private fun otherLaunchers(context: Context): List<ActivityInfo> = context.packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        .map { it.activityInfo }
+        .filter { it.packageName != context.packageName }
+
+    /** Drop every persistent Home preference this app has set, for itself or for another launcher. */
+    private fun clearHomePreferences(context: Context, dpm: DevicePolicyManager, admin: ComponentName) {
+        val launchers = runCatching { otherLaunchers(context).map { it.packageName } }.getOrDefault(emptyList())
+        (launchers + context.packageName).distinct().forEach { pkg ->
+            runCatching { dpm.clearPackagePersistentPreferredActivities(admin, pkg) }
         }
     }
 
@@ -90,13 +111,12 @@ object KioskController {
      * class note above already explains was removed in 0.11.0. Escapable either way — the class note
      * is honest about the limits.)
      *
-     * [locked] = a PAIRED kiosk that is not in a re-pair lockout, i.e. a screen a donor may actually
-     * use. When it is false we RELEASE the lock on BOTH tiers, so the setup / re-pair screens (which
-     * carry no donor flow, no configuration and their own plain Exit button) can never strand a
-     * tablet. Pairing flips it back and re-locks on the next call.
+     * [locked] = [org.openmasjidos.kiosk.UiState.locked], i.e. a screen a donor may actually use. When
+     * it is false we RELEASE the lock on BOTH tiers and show the system bars, so the pairing, setup and
+     * re-pair screens can never strand a tablet. "Start the kiosk" flips it back and re-locks.
      */
     fun enterKiosk(activity: Activity, locked: Boolean) {
-        applyWindow(activity)
+        applyWindow(activity, hideBars = locked)
 
         val owner = dpmIfOwner(activity)
         if (owner != null && !locked) {
@@ -195,7 +215,7 @@ object KioskController {
 
         // Re-assert immersive LAST: entering Lock Task / screen pinning (or a just-granted HOME role)
         // can momentarily re-show the status/navigation bars, so hide them again after all the above.
-        applyWindow(activity)
+        applyWindow(activity, hideBars = locked)
 
         // Let the (opt-in) shade-guard accessibility service close the notification shade — but ONLY
         // while the kiosk is actually LOCKED (paired, not re-pairing), so it never fights the shade on
@@ -218,13 +238,6 @@ object KioskController {
         }
     }
 
-    /** Fully hand the tablet back (device-owner "Exit kiosk"): also drop the persistent HOME so the
-     *  maintainer can reach the real launcher. onResume re-locks until this is called. */
-    fun releaseHome(activity: Activity) {
-        val (dpm, admin) = dpmIfOwner(activity) ?: return
-        runCatching { dpm.clearPackagePersistentPreferredActivities(admin, activity.packageName) }
-    }
-
     /**
      * Fully leave kiosk mode (the maintenance "Exit kiosk" button). Stops Lock Task, re-enables the
      * status bar, and — as device owner — hands the HOME role to the device's OWN launcher so we
@@ -237,8 +250,8 @@ object KioskController {
      *
      * Returns true if we were device owner and handed HOME to another launcher (caller then navigates
      * HOME); false if not device owner (Android won't let a plain app change the default launcher, so
-     * the caller opens the Home-app picker instead). onResume won't re-lock because the caller sets
-     * its `exiting` guard.
+     * if that is us, the caller opens the Home-app picker instead). onResume won't re-lock because the
+     * caller sets its `exiting` guard.
      */
     fun exitKioskFully(activity: Activity): Boolean {
         ShadeGuard.active = false // fully leaving — never keep guarding the shade
@@ -249,15 +262,11 @@ object KioskController {
         val owner = dpmIfOwner(activity) ?: return false
         val (dpm, admin) = owner
         runCatching { dpm.setStatusBarDisabled(admin, false) }
-        runCatching { dpm.clearPackagePersistentPreferredActivities(admin, activity.packageName) }
-        // Find the device's OTHER launcher (any HOME activity that isn't us) and make IT the persistent
-        // HOME, so pressing Home leaves the kiosk for the real launcher instead of reopening us.
+        clearHomePreferences(activity, dpm, admin)
+        // Make the device's OTHER launcher the persistent HOME, so pressing Home leaves the kiosk for
+        // the real launcher instead of reopening us.
         runCatching {
-            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            val other = activity.packageManager
-                .queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-                .map { it.activityInfo }
-                .firstOrNull { it.packageName != activity.packageName }
+            val other = otherLaunchers(activity).firstOrNull()
             if (other != null) {
                 val filter = IntentFilter(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)
@@ -270,21 +279,43 @@ object KioskController {
     }
 
     /**
+     * Give up device owner, so the tablet can be handed back, or the app uninstalled, without a factory
+     * reset. Only from maintenance, behind the PIN. Returns whether Android agreed; nothing puts it back
+     * short of a computer and a factory-reset tablet.
+     */
+    fun removeDeviceOwner(activity: Activity): Boolean {
+        val (dpm, admin) = dpmIfOwner(activity) ?: return true
+        // Undo our own policies first: once we are not the owner, we no longer can.
+        exitKiosk(activity)
+        clearHomePreferences(activity, dpm, admin)
+        setReaderPermissions(activity, DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT)
+        @Suppress("DEPRECATION") // deprecated in favour of a factory reset, which is what this avoids
+        runCatching { dpm.clearDeviceOwnerApp(activity.packageName) }
+        if (!isDeviceOwner(activity)) return true
+        provisionHome(activity)
+        grantReaderPermissions(activity)
+        return false
+    }
+
+    /**
      * Device owner: silently grant the reader's discovery permission (location, and Bluetooth on
      * 31+) so a USB reader auto-connects with no dialog on a locked-down kiosk. No-op if not device
-     * owner — a non-owner tablet is asked for location once at startup instead (see MainActivity).
+     * owner — a non-owner tablet is asked from the permission checklist instead.
      */
-    fun grantReaderPermissions(activity: Activity) {
+    fun grantReaderPermissions(activity: Activity) =
+        setReaderPermissions(activity, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
+
+    /** DEFAULT keeps what was granted but lets the tablet's user change it again. */
+    private fun setReaderPermissions(activity: Activity, state: Int) {
         val (dpm, admin) = dpmIfOwner(activity) ?: return
         val perms = listOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
             Manifest.permission.BLUETOOTH_CONNECT,
             Manifest.permission.BLUETOOTH_SCAN,
         )
         perms.forEach { p ->
-            runCatching {
-                dpm.setPermissionGrantState(admin, activity.packageName, p, DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED)
-            }
+            runCatching { dpm.setPermissionGrantState(admin, activity.packageName, p, state) }
         }
     }
 

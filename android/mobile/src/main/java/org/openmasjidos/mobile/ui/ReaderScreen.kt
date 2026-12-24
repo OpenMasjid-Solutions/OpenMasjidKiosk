@@ -36,6 +36,7 @@ import org.openmasjidos.kiosk.readers.ReaderConn
 import org.openmasjidos.kiosk.readers.ReaderTransport
 import org.openmasjidos.kiosk.readers.ReaderUiState
 import org.openmasjidos.kiosk.readers.readerPermissions
+import org.openmasjidos.kiosk.readers.withCoarseLocation
 
 /**
  * Connecting a Stripe Reader M2 from a phone.
@@ -181,7 +182,7 @@ fun ReaderScreen(
                 } else {
                     Button(
                         onClick = {
-                            if (needed.isEmpty()) onDiscover() else ask.launch(needed)
+                            if (needed.isEmpty()) onDiscover() else ask.launch(withCoarseLocation(needed.toList()).toTypedArray())
                         },
                         modifier = Modifier
                             .fillMaxWidth()

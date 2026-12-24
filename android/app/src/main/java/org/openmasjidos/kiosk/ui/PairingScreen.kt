@@ -203,6 +203,7 @@ private fun pairErrorText(reason: PairResult.Reason?): String? = when (reason) {
     PairResult.Reason.INVALID_URL -> stringResource(R.string.pairing_error_url)
     PairResult.Reason.INVALID_CODE -> stringResource(R.string.pairing_error_code)
     PairResult.Reason.CODE_REJECTED -> stringResource(R.string.pairing_error_rejected)
+    PairResult.Reason.TOO_MANY_TRIES -> stringResource(R.string.pairing_error_too_many)
     PairResult.Reason.UNREACHABLE -> stringResource(R.string.pairing_error_unreachable)
     PairResult.Reason.CERT -> stringResource(R.string.pairing_error_cert)
     PairResult.Reason.GENERIC -> stringResource(R.string.pairing_error_generic)

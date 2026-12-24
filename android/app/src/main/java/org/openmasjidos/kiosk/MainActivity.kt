@@ -3,27 +3,31 @@
 
 package org.openmasjidos.kiosk
 
-import android.Manifest
-import android.app.role.RoleManager
+import android.app.ActivityManager
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Color
 import android.net.Uri
-import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.openmasjidos.kiosk.kiosk.KioskController
+import org.openmasjidos.kiosk.kiosk.isDefaultHome
 import java.io.File
-import org.openmasjidos.kiosk.readers.ReaderManager
 import org.openmasjidos.kiosk.ui.KioskRoot
 import org.openmasjidos.kiosk.ui.RotatedRoot
 import org.openmasjidos.kiosk.ui.orientationDegrees
@@ -35,15 +39,19 @@ import org.openmasjidos.kiosk.ui.theme.SakinaTheme
  *
  * It wires the full state machine: pairing → the giving screen, the hidden-gesture PIN unlock, the
  * maintenance screen, heartbeats, and kiosk lockdown. The lockdown (Lock Task Mode on a device-owner
- * tablet; immersive bars on a soft kiosk) is re-asserted on every resume (idempotently) so returning
- * from maintenance re-locks the device.
+ * tablet; immersive bars on a soft kiosk) follows [UiState.locked] and is re-asserted on every resume
+ * (idempotently) so returning from maintenance re-locks the device.
  */
 class MainActivity : ComponentActivity() {
 
     private val vm: KioskViewModel by viewModels()
 
-    /** Set true only for a deliberate departure (PIN-verified exit) so the leave-watchdog lets go. */
+    /** Set true only for a deliberate departure (Exit) so the leave-watchdog lets go. Never for a trip
+     *  that comes back — that is an excursion, below — because nothing clears it. */
     private var exiting = false
+
+    /** State, not a constant: maintenance can remove it while we are running. */
+    private var deviceOwner by mutableStateOf(false)
 
     /**
      * A MAINTENANCE EXCURSION: the maintainer is deliberately in another system screen (Android
@@ -70,37 +78,19 @@ class MainActivity : ComponentActivity() {
      */
     private var excursionSinceMs = 0L
 
-    // A USB reader needs the location permission to be discovered. On a device-owner kiosk it's
-    // granted silently; otherwise we ask once at startup and, on grant, kick the auto-connect.
-    private val readerPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) ReaderManager.retryAutoConnect()
-        }
-
-    // Result of asking to become the default Home app (so pressing Home returns straight to the
-    // kiosk with no launcher chooser). We don't need the result — onResume re-asserts kiosk mode.
-    private val homeRoleLauncher =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        closeOtherTasks()
+        // The kiosk is dark in both system modes, so the bars' icons are always the light ones.
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         KioskController.applyWindow(this)
         // Device owner: become the persistent HOME so pressing Home always reopens the kiosk (a real
         // single-app kiosk, not escapable screen-pinning), and silently grant the reader permission.
         KioskController.provisionHome(this)
         KioskController.grantReaderPermissions(this)
-        // Non-owner: ask for location once so a USB reader can be discovered (USB has no manual
-        // setup UI). On a device-owner tablet this is already granted above, so no dialog appears.
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            readerPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
-        }
-        // Become the default Home app so pressing Home returns straight to the kiosk (no launcher
-        // chooser, no way to pick a different launcher). Device owner already set this persistently;
-        // otherwise ask once. This is how a single-app kiosk stops Home being an escape.
-        requestHomeApp(force = false)
-
-        val deviceOwner = KioskController.isDeviceOwner(this)
+        // Nothing is ASKED for here. On an ordinary tablet every permission, and the Home app, is one tap
+        // at a time on the setup step (or in maintenance): prompts stacked up at launch hid each other.
+        deviceOwner = KioskController.isDeviceOwner(this)
 
         setContent {
             // The kiosk is a dark-by-design giving station: force dark so a tablet set to LIGHT
@@ -110,57 +100,33 @@ class MainActivity : ComponentActivity() {
                 // ourselves rather than asking the system (setRequestedOrientation), because many
                 // tablets ignore orientation requests — drawing it rotated always works.
                 val uiState by vm.ui.collectAsStateWithLifecycle()
-                // Re-assert lockdown whenever the LOCKED state flips WHILE the kiosk is on screen (e.g.
-                // an admin REVOKE or a cert-mismatch RE-PAIR arriving on a heartbeat): screen-pin when
-                // locked, and RELEASE the pin the moment it drops to the pairing / re-pair screen so
-                // the tablet is never trapped on a screen with no in-app exit. LOCKED = paired AND not
-                // in a re-pair lockout. onResume covers the return-from-Settings case; this covers a
-                // state change that happens with no resume.
-                val locked = uiState.phase == Phase.Paired && uiState.rePair == null
-                LaunchedEffect(locked) {
+                // Re-assert lockdown whenever the lock rule flips WHILE the kiosk is on screen: setup
+                // finished, an admin REVOKE, a cert-mismatch RE-PAIR. onResume covers the return from
+                // Settings; this covers a change that happens with no resume. (The phase is a key too so
+                // that an unpaired tablet is handled the moment we know it is one.)
+                val locked = uiState.locked
+                LaunchedEffect(uiState.phase, locked) {
                     // Not `relockUnlessAway`: a REVOKE arriving while the maintainer is in Settings must
                     // still be able to RELEASE the lock (locked=false), or a revoked tablet is stranded.
                     // Only skip the case that would fight the excursion — re-locking mid-excursion.
                     if (exiting) return@LaunchedEffect
                     if (locked && excursionSinceMs != 0L) return@LaunchedEffect
-                    KioskController.enterKiosk(this@MainActivity, locked)
+                    applyLock()
                 }
+                // The bars are only on screen while unlocked, so the giving screen never shifts for them.
+                Box(if (locked) Modifier else Modifier.systemBarsPadding()) {
                 RotatedRoot(orientationDegrees(uiState.config?.orientation)) {
                 KioskRoot(
                     vm = vm,
                     isDeviceOwner = deviceOwner,
-                    onExitKiosk = {
-                        // Real escape hatch for a maintainer (only reachable behind a verified PIN).
-                        // Stop the leave-watchdog + Lock Task, drop our forced-HOME, then hand off to
-                        // the device's OWN launcher so we actually leave (Home no longer reopens us).
-                        exiting = true
-                        if (KioskController.exitKioskFully(this)) {
-                            // Device owner: our forced-HOME is cleared → send to the system launcher.
-                            runCatching {
-                                startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                            }
-                        } else {
-                            // Not device owner: Android won't let an app change the default launcher,
-                            // so open the Home-app picker for the maintainer to switch it themselves.
-                            runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                        }
-                        finishAndRemoveTask()
-                    },
+                    onExitKiosk = ::exitKiosk,
                     onInstallApk = { path -> installApk(path) },
                     onOpenBrowser = { url ->
-                        // FALLBACK app-update path (used only if the in-app download failed): leaving the
-                        // app for the browser to download + install the new APK. Because we're the HOME
-                        // launcher with a re-launch-on-leave watchdog, we must FULLY END kiosk mode first
-                        // — otherwise Home/leave bounces straight back and the browser can never stay
-                        // open. (The new version relaunches into kiosk; if they cancel, a reboot returns.)
-                        exiting = true
-                        KioskController.releaseHome(this)
-                        KioskController.exitKiosk(this)
-                        runCatching {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                        }
+                        // FALLBACK app-update path (used only if the in-app download failed): the browser
+                        // downloads and installs the new APK. An ordinary excursion, so a cancelled
+                        // update re-locks when they come back instead of leaving the kiosk open.
+                        openSystemScreen(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                     },
-                    onSetHomeApp = { requestHomeApp(force = true) },
                     onOpenSettings = {
                         // A maintenance excursion to Android Settings (Wi-Fi, launcher, etc.). Unpins,
                         // re-enables the status bar and holds the watchdogs off until they come back —
@@ -189,7 +155,15 @@ class MainActivity : ComponentActivity() {
                             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
                         )
                     },
+                    onRemoveFullLock = {
+                        if (!KioskController.removeDeviceOwner(this@MainActivity)) {
+                            Toast.makeText(applicationContext, R.string.owner_remove_failed, Toast.LENGTH_LONG).show()
+                        }
+                        deviceOwner = KioskController.isDeviceOwner(this@MainActivity)
+                        applyLock()
+                    },
                 )
+                }
                 }
             }
         }
@@ -198,8 +172,43 @@ class MainActivity : ComponentActivity() {
         vm.start()
     }
 
-    /** LOCKED = a paired kiosk that isn't in a re-pair lockout, i.e. a screen a donor may use. */
-    private fun kioskLocked(): Boolean = vm.ui.value.phase == Phase.Paired && vm.ui.value.rePair == null
+    /** Lock or release the tablet, as [UiState.locked] says. Until the pairing has been read we don't
+     *  know which, so leave it as it is rather than flash the system bars at a paired kiosk's start-up. */
+    private fun applyLock() {
+        val ui = vm.ui.value
+        if (ui.phase != Phase.Loading) KioskController.enterKiosk(this, ui.locked)
+    }
+
+    private fun ourTasks(): List<ActivityManager.AppTask> =
+        runCatching { getSystemService(ActivityManager::class.java).appTasks }.getOrNull().orEmpty()
+
+    /** One kiosk at a time. The app icon and the Home button each start a MainActivity in a task of its
+     *  own, and two of them would both pull themselves to the front and both drive the card reader. */
+    private fun closeOtherTasks() = ourTasks().forEach { task ->
+        runCatching {
+            @Suppress("DEPRECATION") // its replacement, taskId, needs API 29
+            if (task.taskInfo.persistentId != taskId) task.finishAndRemoveTask()
+        }
+    }
+
+    /** Really leave: behind the PIN on a paired kiosk, or the plain Exit button before pairing. */
+    private fun exitKiosk() {
+        exiting = true
+        val handedHomeOver = KioskController.exitKioskFully(this) // device owner only
+        if (!handedHomeOver && isDefaultHome(this) == true) {
+            // Android won't let an ordinary app hand Home to another one, so the maintainer has to.
+            Toast.makeText(applicationContext, R.string.exit_choose_home, Toast.LENGTH_LONG).show()
+            launch(Intent(Settings.ACTION_HOME_SETTINGS)) || launch(Intent(Settings.ACTION_SETTINGS))
+        } else {
+            launch(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+        }
+        // Every task, not just this activity: a permission dialog left underneath would come back.
+        ourTasks().forEach { runCatching { it.finishAndRemoveTask() } }
+        finishAndRemoveTask()
+    }
+
+    private fun launch(intent: Intent): Boolean =
+        runCatching { startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
 
     /** Still setting up an excursion — the other app hasn't appeared yet, so re-locking now kills it. */
     private fun excursionSettling(): Boolean =
@@ -216,12 +225,14 @@ class MainActivity : ComponentActivity() {
      * focused after the settling window means nothing ever covered us.
      */
     private fun beginExcursion() {
-        excursionSinceMs = SystemClock.elapsedRealtime()
+        val started = SystemClock.elapsedRealtime()
+        excursionSinceMs = started
         KioskController.exitKiosk(this)
         window.decorView.postDelayed({
-            if (!exiting && excursionSinceMs != 0L && hasWindowFocus()) {
+            // Only for the excursion that armed it, or a quick second one would be cut short.
+            if (!exiting && excursionSinceMs == started && hasWindowFocus()) {
                 excursionSinceMs = 0L
-                KioskController.enterKiosk(this, kioskLocked())
+                applyLock()
             }
         }, EXCURSION_SETTLING_MS + 250L)
     }
@@ -235,7 +246,7 @@ class MainActivity : ComponentActivity() {
         if (excursionSettling()) return
         // Past the settling window, so this really is a return — the excursion is over.
         excursionSinceMs = 0L
-        KioskController.enterKiosk(this, kioskLocked())
+        applyLock()
     }
 
     /**
@@ -252,13 +263,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun openSystemScreen(intent: Intent, fallback: Intent? = null): Boolean {
         beginExcursion()
-        val launch = { i: Intent ->
-            runCatching { startActivity(Intent(i).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }.getOrDefault(false)
-        }
         val opened = launch(intent) || (fallback != null && launch(fallback))
         if (!opened) {
             excursionSinceMs = 0L
-            KioskController.enterKiosk(this, kioskLocked())
+            applyLock()
         }
         return opened
     }
@@ -285,42 +293,12 @@ class MainActivity : ComponentActivity() {
         // Back from granting the install permission → hand the already-downloaded APK straight to the
         // installer. Before the re-lock, because installApk starts its own excursion.
         if (resumePendingInstall()) return
-        // Idempotent: enters lock task (device owner) / screen-pins when PAIRED (soft kiosk) / re-
-        // applies immersive. Skipped once we've ended kiosk mode for an update (exiting) so the
-        // browser/installer isn't yanked away, and while an excursion is still settling so Settings
-        // isn't re-pinned out of existence before it appears. `paired` gates soft-kiosk pinning so the
-        // pairing screen is never pinned (it has no in-app unpin) — see KioskController.enterKiosk.
+        // Idempotent: enters lock task (device owner) and hides the bars while [UiState.locked], and
+        // releases both otherwise. Skipped mid-exit, and while an excursion is still settling so
+        // Settings isn't re-pinned out of existence before it appears.
         relockUnlessAway()
     }
 
-    /**
-     * Ask to become the device's default Home app, so pressing Home returns to the kiosk instead of
-     * showing a launcher chooser (or letting the user pick another launcher). [force] = the admin
-     * tapped "Set as Home app" in maintenance; otherwise we only prompt when it isn't already ours.
-     * Device owner sets this persistently elsewhere, so this is a no-op there.
-     */
-    private fun requestHomeApp(force: Boolean) {
-        if (KioskController.isDeviceOwner(this)) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val rm = getSystemService(RoleManager::class.java)
-            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) {
-                if (!force && rm.isRoleHeld(RoleManager.ROLE_HOME)) return
-                val launched = runCatching { homeRoleLauncher.launch(rm.createRequestRoleIntent(RoleManager.ROLE_HOME)); true }.getOrDefault(false)
-                if (launched) return
-            }
-        }
-        // Pre-Q, or if the role request couldn't launch: open the system Home-app picker (only when
-        // the admin explicitly asked, so we never surprise a donor with a settings screen).
-        if (force) runCatching { startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-
-    /**
-     * The kiosk leave-watchdog. Called when the user tries to leave via Home or Recents — bounce
-     * straight back into the kiosk by bringing this activity to the front. This is how a real
-     * single-app kiosk works (re-open the target app on every leave) rather than escapable screen-
-     * pinning. On a device-owner tablet this never even fires (Lock Task blocks Home/Recents). During
-     * a deliberate PIN-verified exit we let go via [exiting].
-     */
     /**
      * Install a downloaded APK via the SYSTEM package installer (the in-app update path — no browser).
      * On Android O+ the app needs the per-source "install unknown apps" allowance; if it's missing we
@@ -364,17 +342,22 @@ class MainActivity : ComponentActivity() {
         // The installer didn't open: re-lock rather than leaving a donor-facing kiosk unpinned.
         if (!opened) {
             excursionSinceMs = 0L
-            KioskController.enterKiosk(this, kioskLocked())
+            applyLock()
         }
     }
 
+    /**
+     * The kiosk leave-watchdog. Called when anything takes the front — Home, Recents, or a screen we
+     * opened ourselves — and brings this activity straight back. On a device-owner tablet Home and
+     * Recents never reach it (Lock Task blocks them).
+     *
+     * It exists to defeat a DONOR pressing Home, and stands down for everyone else: before pairing, on
+     * the setup step, for a maintainer who has entered the PIN, on an excursion and after Exit. Running
+     * it then is what covered Android's own dialogs, including the ones this app had just opened.
+     */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (exiting) return
-        // Stand down for a maintenance excursion. This watchdog exists to defeat a DONOR pressing
-        // Home; applying it to the maintainer's own trip to Settings is what made Settings unusable —
-        // it opens and is immediately covered by the kiosk bouncing itself back to the front.
-        if (excursionSinceMs != 0L) return
+        if (!vm.ui.value.returnsWhenLeft(exiting, onExcursion = excursionSinceMs != 0L)) return
         runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java)

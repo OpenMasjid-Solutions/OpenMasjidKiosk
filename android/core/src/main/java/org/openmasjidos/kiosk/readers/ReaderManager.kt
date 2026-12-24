@@ -43,7 +43,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openmasjidos.kiosk.net.KioskRepository
 
@@ -146,6 +145,9 @@ object ReaderManager {
      *  so a stale onFailure can't clobber a fresh Discovering/Connecting state. */
     private var discoveryGen = 0
 
+    /** Bumped by [reset]. Work begun for one pairing checks it, so it can't finish under the next. */
+    @Volatile private var epoch = 0
+
     // ---- Initialisation ----------------------------------------------------------------
 
     /** Idempotently create the Terminal instance. Safe to call from the main thread; it does not
@@ -177,30 +179,37 @@ object ReaderManager {
 
     private val connectionTokenProvider = object : ConnectionTokenProvider {
         override fun fetchConnectionToken(callback: ConnectionTokenCallback) {
-            // Called by the SDK on its own worker thread, so blocking here is fine.
             val r = repo
             if (r == null) {
                 callback.onFailure(ConnectionTokenException("Reader isn’t set up yet."))
                 return
             }
-            try {
-                val ct = runBlocking { r.getConnectionToken(tokenCampaignId) }
-                registeredAccountId = ct.accountId
-                val token = ct.secret
-                r.log("info", "reader_token_ok")
-                callback.onSuccess(token)
-            } catch (e: Exception) {
-                // Surfaces the SERVER's reason (e.g. "Payments aren't set up yet.") in Devices → Logs,
-                // which is the usual cause of "the reader won't connect".
-                val why = e.message ?: "server unreachable"
-                r.log("error", "reader_token_failed", why)
-                // No `why` in the exception itself: the SDK hands this text back inside the
-                // TerminalException it raises, and the reason is already logged one line up. What a
-                // volunteer reads is chosen by friendly() from the error CODE, never from this text.
-                callback.onFailure(ConnectionTokenException("Couldn’t reach your masjid’s server to set up the reader.", e))
+            scope.launch {
+                val started = epoch
+                // The SDK can't be shut down, and it retries a refused token every few seconds. So once
+                // a device has been unpaired, hold the request until there is a server to ask.
+                withTimeoutOrNull(UNPAIRED_TOKEN_WAIT_MS) { r.pairing.first { it != null } }
+                try {
+                    val ct = r.getConnectionToken(tokenCampaignId)
+                    check(started == epoch) { "unpaired while the token was on its way" }
+                    registeredAccountId = ct.accountId
+                    r.log("info", "reader_token_ok")
+                    callback.onSuccess(ct.secret)
+                } catch (e: Exception) {
+                    // Surfaces the SERVER's reason (e.g. "Payments aren't set up yet.") in Devices → Logs,
+                    // which is the usual cause of "the reader won't connect".
+                    val why = e.message ?: "server unreachable"
+                    r.log("error", "reader_token_failed", why)
+                    // No `why` in the exception itself: the SDK hands this text back inside the
+                    // TerminalException it raises, and the reason is already logged one line up. What a
+                    // volunteer reads is chosen by friendly() from the error CODE, never from this text.
+                    callback.onFailure(ConnectionTokenException("Couldn’t reach your masjid’s server to set up the reader.", e))
+                }
             }
         }
     }
+
+    private const val UNPAIRED_TOKEN_WAIT_MS = 60_000L
 
     private val terminalListener = object : TerminalListener {
         override fun onConnectionStatusChange(status: ConnectionStatus) {
@@ -376,7 +385,9 @@ object ReaderManager {
         repo?.log("info", "reader_connect_start", reader.serialNumber ?: "")
         _state.update { it.copy(conn = ReaderConn.Connecting, error = null) }
         val targetSerial = reader.serialNumber
+        val started = epoch
         cancelDiscoveryThen {
+            if (started != epoch) return@cancelDiscoveryThen // unpaired meanwhile
             // Re-resolve to the newest object for this serial (discovery may have re-reported it).
             val fresh = targetSerial?.let { s -> lastDiscovered.firstOrNull { it.serialNumber == s } } ?: reader
             doConnectReader(fresh, locationId, transport, manual)
@@ -390,11 +401,13 @@ object ReaderManager {
         } else {
             BluetoothConnectionConfiguration(locationId, autoReconnectOnUnexpectedDisconnect = true, bluetoothReaderListener = readerListener)
         }
+        val started = epoch
         Terminal.getInstance().connectReader(
             reader,
             config,
             object : ReaderCallback {
                 override fun onSuccess(reader: Reader) {
+                    if (started != epoch) { releaseReader(); return } // unpaired while it was connecting
                     connectedSerial = reader.serialNumber
                     connectedTransport = transport
                     autoConnecting = false
@@ -417,6 +430,7 @@ object ReaderManager {
                 }
 
                 override fun onFailure(e: TerminalException) {
+                    if (started != epoch) return
                     autoConnecting = false
                     // Log the errorCode too (not just the message) so a BLUETOOTH_DISCONNECTED can be
                     // told apart from an update/location/permission failure in Devices → Logs.
@@ -429,7 +443,10 @@ object ReaderManager {
                         repo?.log("warn", "reader_connect_retry", "attempt $manualConnectRetries")
                         _state.update { it.copy(conn = ReaderConn.Discovering, error = null) }
                         val serial = connectRetrySerial ?: reader.serialNumber
-                        mainHandler.postDelayed({ rediscoverAndConnect(serial, locationId, transport) }, 2_000L * manualConnectRetries)
+                        mainHandler.postDelayed(
+                            { if (started == epoch) rediscoverAndConnect(serial, locationId, transport) },
+                            2_000L * manualConnectRetries,
+                        )
                         return
                     }
                     manualConnectRetries = 0
@@ -575,8 +592,8 @@ object ReaderManager {
     }
 
     /** Discovery needs runtime permission (location for USB; +Bluetooth on 31+). Device-owner setup
-     *  grants it silently; a non-owner tablet is asked at startup / when scanning BLE in settings. If
-     *  it's still missing we must NOT start discovery (it would fail and spin a retry loop) — fail
+     *  grants it silently; a non-owner tablet is asked from the permission checklist or when scanning in
+     *  settings. If it's still missing we must NOT start discovery (it would fail and spin a retry loop) — fail
      *  soft and wait to be re-armed by [retryAutoConnect]. */
     private fun hasAutoPermission(): Boolean {
         val ctx = appContext ?: return false
@@ -686,6 +703,51 @@ object ReaderManager {
                 _state.update { it.copy(error = friendly(e)) }
             }
         })
+    }
+
+    /**
+     * Forget everything about this masjid's reader: the device was unpaired or revoked, and the next
+     * server may use a different Stripe account. Unlike [disconnect] it writes nothing to the store —
+     * unpairing has already wiped that. Safe to call at any time, including before the SDK has started.
+     */
+    fun reset() {
+        epoch++
+        autoEnabled = false
+        autoTransport = ReaderTransport.Usb
+        autoSerial = null
+        autoLocationId = ""
+        autoConnecting = false
+        autoFailures = 0
+        connectedSerial = null
+        connectedTransport = null
+        connectRetrySerial = null
+        manualConnectRetries = 0
+        lastDiscovered = emptyList()
+        tokenCampaignId = ""
+        registeredAccountId = null
+        mainHandler.removeCallbacks(reconnectRunnable)
+        cancelDiscovery()
+        _state.value = ReaderUiState()
+        releaseReader()
+    }
+
+    /** Let the reader go, then drop the credentials that tied it to the old Stripe account. In that
+     *  order: clearing them while it is still connected is not honoured. */
+    private fun releaseReader() {
+        if (!Terminal.isInitialized()) return
+        val terminal = Terminal.getInstance()
+        if (terminal.connectedReader == null) {
+            runCatching { terminal.clearCachedCredentials() }
+            return
+        }
+        runCatching {
+            terminal.disconnectReader(object : Callback {
+                override fun onSuccess() { runCatching { terminal.clearCachedCredentials() } }
+                override fun onFailure(e: TerminalException) {
+                    repo?.log("error", "reader_disconnect_failed", "${e.errorCode} · ${e.errorMessage}")
+                }
+            })
+        }
     }
 
     /** Install a firmware update the reader reported. The reader is unusable while it installs. */

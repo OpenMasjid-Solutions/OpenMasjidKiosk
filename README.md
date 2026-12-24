@@ -352,11 +352,13 @@ cached status on the screen you use to cancel someone's standing order would be 
   notification shade, recents and Home are all gone.
 - **Soft kiosk with no computer at all**: being the Home app, a dead Back button, a bounce-back
   watchdog that reopens the kiosk if it's sent to the background, hidden system bars, and an
-  **opt-in accessibility helper** that closes the notification shade the instant it's pulled. The
-  maintenance screen walks a volunteer through the one-time setup. (Android's **screen pinning**
+  **opt-in accessibility helper** that closes the notification shade the instant it's pulled. (Android's **screen pinning**
   was used for this until 0.11.0 and has been removed — it blocked the Back/Home/Recents buttons,
   which hiding the navigation bar does properly, while silently forbidding the app from opening
   Android Settings, the permission prompts or the self-updater.)
+- **Finish setting up** — a skippable step straight after pairing lists each permission and the Home
+  app with one button each. Nothing is asked for at launch, and the tablet isn't locked until someone
+  taps **Start the kiosk**. The same list stays on the maintenance screen.
 - **Screen stays awake**, bars stay hidden, and the app self-recovers after a crash.
 - **Getting out:** **10 rapid taps on the background** of the giving screen → your **exit PIN** →
   the maintenance screen. (Anywhere that isn't a button — not a particular corner, since on a
@@ -366,8 +368,9 @@ cached status on the screen you use to cancel someone's standing order would be 
 - **Maintenance screen** — a ten-reading diagnostics panel (battery, power, reader,
   connection, app version, certificate, device id, server, last check-in, uptime), the card
   reader panel, **update the app**, **re-pair**, **Android settings**, **Return to kiosk** and
-  **Exit kiosk** (which really leaves, handing the Home role back to the tablet's own
-  launcher).
+  **Exit kiosk** (which really leaves for the tablet's own launcher, or opens Android's Home app
+  settings if the kiosk is still the Home app). On a device-owner tablet, **Remove full lock** gives
+  up device owner without a factory reset.
 - **In-app updates** — the tablet downloads the new version over its own pinned connection and
   hands it to the system installer, without ever leaving the lockdown for a browser.
 - **Built-in on-screen keyboard** that rotates with the screen, with a number strip, caps lock,
@@ -534,7 +537,8 @@ receipts, iOS app, offline payments, or Play Store distribution.
 - **Set an exit PIN on every kiosk.** Until you do, the 10-tap gesture opens the maintenance screen
   without asking for one. **Exit kiosk** stays hidden — but **Android settings** and **Re-pair** do
   not, and Android settings drops the lockdown. It is deliberate that a PIN-less kiosk isn't locked
-  out of its own reader setup; it is not deliberate that those two are reachable. Setting a PIN
+  out of its own reader setup; it is not deliberate that those two are reachable. On a device-owner
+  tablet, **Remove full lock** is reachable without a PIN too. Setting a PIN
   (Devices → Kiosk exit PIN) closes it completely. See
   [`docs/audit/ACTION_REQUIRED.md`](docs/audit/ACTION_REQUIRED.md) §9.
 - **The local admin password can't be changed once set** — there is no route or screen for it. If you

@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -33,6 +35,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import org.junit.Assert.assertEquals
@@ -65,6 +68,9 @@ class PairedSurfaceTest {
 
     private val chosen = mutableListOf<Long>()
     private var pinCancels = 0
+    private var starts = 0
+    private var canRemoveFullLock = true
+    private var fullLockRemovals = 0
     private var pinActivity = 0
     private var pinSubmitted: String? = null
     private lateinit var focus: FocusManager
@@ -87,6 +93,7 @@ class PairedSurfaceTest {
                             cardEntry = if (cardEntry) ({ Box(Modifier.fillMaxSize().testTag(CARD_FORM)) }) else null,
                             pin = { PinPad(PinState(), { pinSubmitted = it }, { pinCancels++ }, { pinActivity++ }) },
                             maintenance = { Maintenance() },
+                            setup = { SetupScreen(isDeviceOwner = false, onLeaveLockdown = {}, onOpenIntent = {}, onStart = { starts++ }) },
                             giving = {
                                 GivingScreen(
                                     giving = GivingState(),
@@ -118,10 +125,11 @@ class PairedSurfaceTest {
     @Composable
     private fun Maintenance() = MaintenanceScreen(
         diagnostics = Diagnostics(), reader = ReaderUiState(), locationId = "", noPinSet = false,
-        exitAllowed = true, isDeviceOwner = true, updating = false, onScanReaders = {},
+        exitAllowed = true, isDeviceOwner = true, canRemoveFullLock = canRemoveFullLock, updating = false, onScanReaders = {},
         onStopReaderScan = {}, onConnectReader = {}, onDisconnectReader = {}, onInstallReaderUpdate = {},
-        onDismissReaderError = {}, onReaderPermissionDenied = {}, onUpdateApp = {}, onSetHomeApp = {},
+        onDismissReaderError = {}, onReaderPermissionDenied = {}, onUpdateApp = {},
         onOpenSettings = {}, onLeaveLockdown = {}, onOpenIntent = {}, onReturn = {}, onRePair = {}, onExit = {},
+        onRemoveFullLock = { fullLockRemovals++ },
     )
 
     /** Tap a grid over the screen, at the given fractions of its width. */
@@ -190,7 +198,7 @@ class PairedSurfaceTest {
         assertEquals("every key must restart the inactivity timer", 7, pinActivity)
     }
 
-    @Test fun `a late card form never covers the PIN screen or maintenance`() {
+    @Test fun `a late card form never covers the PIN screen, maintenance or setup`() {
         var overlay by mutableStateOf(Overlay.Pin)
         compose.setContent {
             PairedSurface(
@@ -198,10 +206,11 @@ class PairedSurfaceTest {
                 cardEntry = { Box(Modifier.fillMaxSize().testTag(CARD_FORM)) },
                 pin = { Text("pin") },
                 maintenance = { Text("maintenance") },
+                setup = { Text("setup") },
                 giving = { Text("giving") },
             )
         }
-        for ((shown, text) in listOf(Overlay.Pin to "pin", Overlay.Maintenance to "maintenance")) {
+        for ((shown, text) in listOf(Overlay.Pin to "pin", Overlay.Maintenance to "maintenance", Overlay.Setup to "setup")) {
             overlay = shown
             compose.waitForIdle()
             compose.onNodeWithText(text).assertExists()
@@ -246,6 +255,30 @@ class PairedSurfaceTest {
     @Test fun `a screen reader finds no amount behind the maintenance screen`() {
         show(Overlay.Maintenance)
         assertTilesUnreachable()
+    }
+
+    @Test fun `setup is shown alone, with no amount reachable behind it`() {
+        show(Overlay.Setup)
+        assertTilesUnreachable()
+        tapGrid(listOf(0.05f, 0.12f, 0.2f, 0.8f, 0.88f, 0.95f))
+        assertEquals(emptyList<Long>(), chosen)
+        compose.onNodeWithText("Start the kiosk").performScrollTo().performClick()
+        assertEquals(1, starts)
+    }
+
+    @Test fun `removing the full lock takes a second, separate tap`() {
+        show(Overlay.Maintenance)
+        compose.onNode(hasText("Remove full lock") and hasClickAction()).performScrollTo().performClick()
+        assertEquals(0, fullLockRemovals)
+        compose.onNodeWithText("Yes, remove it").performScrollTo().performClick()
+        assertEquals(1, fullLockRemovals)
+    }
+
+    @Test fun `the full lock can't be removed when the lock rule says no`() {
+        canRemoveFullLock = false
+        show(Overlay.Maintenance)
+        compose.onNode(hasText("Remove full lock") and hasClickAction()).assertDoesNotExist()
+        compose.onNodeWithText("Exit kiosk").assertExists()
     }
 
     @Test fun `a screen reader finds no amount behind the card form`() {

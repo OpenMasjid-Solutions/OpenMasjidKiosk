@@ -28,9 +28,9 @@
 
     <!--
       Slice 5 — Stripe Reader M2 (Bluetooth + USB). The Terminal SDK needs these; they are
-      requested-and-explained inside the PIN-protected maintenance screen, with one exception:
-      on a tablet that is not device owner, MainActivity asks for ACCESS_FINE_LOCATION once at
-      launch so a USB reader can be discovered (device owner grants it silently, no dialog).
+      requested-and-explained from the permission checklist — on the setup step after pairing, and
+      in PIN-protected maintenance — one per tap, and never at launch. A device-owner tablet grants
+      them silently, with no dialog.
       Pairing uses a typed 6-digit code (no camera/QR), so no CAMERA permission.
         - Bluetooth on API 31+: BLUETOOTH_SCAN (neverForLocation) + BLUETOOTH_CONNECT
         - Bluetooth pre-31: legacy BLUETOOTH/BLUETOOTH_ADMIN + ACCESS_FINE_LOCATION (BLE scan)
@@ -46,9 +46,19 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Android 12+ wants approximate asked for alongside precise. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
+    <!-- Lets us see the tablet's other launchers, to hand Home back to one when the kiosk exits. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
 
     <application
         android:name=".KioskApp"
@@ -115,7 +125,8 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- Restart the kiosk after a reboot, even when not provisioned as device owner. -->
+        <!-- Restart the kiosk after a reboot on a tablet where it is not the Home app. (When it is,
+             Android starts it itself and this does nothing.) -->
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"

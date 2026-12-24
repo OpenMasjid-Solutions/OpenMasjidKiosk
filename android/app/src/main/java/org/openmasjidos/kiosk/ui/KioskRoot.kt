@@ -46,6 +46,7 @@ import org.openmasjidos.kiosk.ui.theme.bestTextOn
  * @param onLeaveLockdown drop screen pinning / Lock Task so a system dialog can appear (temporary —
  *   the Activity re-locks on its next resume). Used by every permission-checklist button.
  * @param onOpenIntent open an Android settings screen from the permission checklist.
+ * @param onRemoveFullLock give up device owner, so the tablet can be handed back without a factory reset.
  */
 @Composable
 fun KioskRoot(
@@ -54,10 +55,10 @@ fun KioskRoot(
     onExitKiosk: () -> Unit,
     onInstallApk: (String) -> Unit,
     onOpenBrowser: (String) -> Unit,
-    onSetHomeApp: () -> Unit,
     onOpenSettings: () -> Unit,
     onLeaveLockdown: () -> Unit,
     onOpenIntent: (android.content.Intent) -> Unit,
+    onRemoveFullLock: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -153,6 +154,7 @@ fun KioskRoot(
                         noPinSet = ui.config?.pinHash?.isNotBlank() != true,
                         exitAllowed = ui.exitAllowed,
                         isDeviceOwner = isDeviceOwner,
+                        canRemoveFullLock = isDeviceOwner && ui.mayRemoveFullLock,
                         updating = ui.updating,
                         onScanReaders = vm::scanForReaders,
                         onStopReaderScan = vm::stopReaderScan,
@@ -162,13 +164,21 @@ fun KioskRoot(
                         onDismissReaderError = vm::dismissReaderError,
                         onReaderPermissionDenied = vm::onReaderPermissionDenied,
                         onUpdateApp = vm::requestAppUpdate,
-                        onSetHomeApp = onSetHomeApp,
                         onOpenSettings = onOpenSettings,
                         onLeaveLockdown = onLeaveLockdown,
                         onOpenIntent = onOpenIntent,
                         onReturn = vm::closeOverlay,
                         onRePair = vm::rePair,
                         onExit = onExitKiosk,
+                        onRemoveFullLock = onRemoveFullLock,
+                    )
+                },
+                setup = {
+                    SetupScreen(
+                        isDeviceOwner = isDeviceOwner,
+                        onLeaveLockdown = onLeaveLockdown,
+                        onOpenIntent = onOpenIntent,
+                        onStart = vm::closeOverlay,
                     )
                 },
                 giving = { GivingHome(vm = vm, ui = ui) },

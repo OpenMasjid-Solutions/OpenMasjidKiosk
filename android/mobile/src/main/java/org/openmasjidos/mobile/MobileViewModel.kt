@@ -267,7 +267,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Forget this masjid entirely — the token, the address, the synced config. */
     fun unpair() {
-        viewModelScope.launch { store.clear() }
+        viewModelScope.launch {
+            store.clear()
+            ReaderManager.reset()
+        }
     }
 
     /**
@@ -284,6 +287,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             "A pairing code is 6 digits. Check it against the one in Devices and try again."
         PairResult.Reason.CODE_REJECTED ->
             "That code wasn’t accepted. Codes work once and expire after 10 minutes — ask for a fresh one in Devices."
+        PairResult.Reason.TOO_MANY_TRIES ->
+            "Too many tries. Wait a few minutes, then try again."
         PairResult.Reason.UNREACHABLE ->
             "Couldn’t reach that server. Check this phone has internet, and that the address is the one the masjid gave you."
         PairResult.Reason.CERT ->

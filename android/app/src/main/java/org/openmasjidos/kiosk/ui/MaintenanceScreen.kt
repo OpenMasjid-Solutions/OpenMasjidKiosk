@@ -50,6 +50,7 @@ import org.openmasjidos.kiosk.readers.ReaderConn
 import org.openmasjidos.kiosk.readers.ReaderTransport
 import org.openmasjidos.kiosk.readers.ReaderUiState
 import org.openmasjidos.kiosk.readers.readerPermissions
+import org.openmasjidos.kiosk.readers.withCoarseLocation
 import org.openmasjidos.kiosk.ui.theme.DangerDark
 import org.openmasjidos.kiosk.ui.theme.InkDark
 import org.openmasjidos.kiosk.ui.theme.InkMutedDark
@@ -69,6 +70,7 @@ fun MaintenanceScreen(
     noPinSet: Boolean,
     exitAllowed: Boolean,
     isDeviceOwner: Boolean,
+    canRemoveFullLock: Boolean,
     updating: Boolean,
     onScanReaders: (ReaderTransport) -> Unit,
     onStopReaderScan: () -> Unit,
@@ -78,7 +80,6 @@ fun MaintenanceScreen(
     onDismissReaderError: () -> Unit,
     onReaderPermissionDenied: () -> Unit,
     onUpdateApp: () -> Unit,
-    onSetHomeApp: () -> Unit,
     onOpenSettings: () -> Unit,
     /** Drop screen pinning / Lock Task so a system dialog or settings screen can actually appear.
      *  A temporary excursion — the Activity re-locks on its next resume. */
@@ -88,6 +89,7 @@ fun MaintenanceScreen(
     onReturn: () -> Unit,
     onRePair: () -> Unit,
     onExit: () -> Unit,
+    onRemoveFullLock: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     SceneSurface(modifier = modifier, contentAlignment = Alignment.TopCenter) {
@@ -119,7 +121,6 @@ fun MaintenanceScreen(
                     isDeviceOwner = isDeviceOwner,
                     onLeaveLockdown = onLeaveLockdown,
                     onOpenIntent = onOpenIntent,
-                    onSetHomeApp = onSetHomeApp,
                 )
             }
 
@@ -266,7 +267,43 @@ fun MaintenanceScreen(
             } else {
                 Banner(text = stringResource(R.string.maintenance_exit_needs_pin), tone = InkMutedDark)
             }
+
+            if (canRemoveFullLock) {
+                Spacer(Modifier.height(28.dp))
+                SectionCard(title = stringResource(R.string.owner_remove_title)) { RemoveFullLock(onRemoveFullLock) }
+            }
         }
+    }
+}
+
+/** Two taps, inline: a dialog is a window of its own and would ignore the kiosk's screen rotation. */
+@Composable
+private fun RemoveFullLock(onRemove: () -> Unit) {
+    var confirming by remember { mutableStateOf(false) }
+    Text(
+        text = stringResource(if (confirming) R.string.owner_remove_confirm else R.string.owner_remove_body),
+        style = MaterialTheme.typography.bodyMedium,
+        color = InkDark,
+    )
+    Spacer(Modifier.height(12.dp))
+    if (confirming) {
+        // Keep it first, so a double tap on the button below can't confirm.
+        OutlinedButton(
+            onClick = { confirming = false },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.owner_remove_keep), color = InkDark) }
+        Spacer(Modifier.height(8.dp))
+    }
+    OutlinedButton(
+        onClick = { if (confirming) onRemove() else confirming = true },
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            stringResource(if (confirming) R.string.owner_remove_yes else R.string.owner_remove_button),
+            color = DangerDark,
+        )
     }
 }
 
@@ -373,7 +410,7 @@ private fun ReaderControls(
             // Temporary excursion — the Activity re-locks when focus returns.
             onLeaveLockdown()
             pending = t
-            permLauncher.launch(perms)
+            permLauncher.launch(withCoarseLocation(perms.toList()).toTypedArray())
         }
     }
 
