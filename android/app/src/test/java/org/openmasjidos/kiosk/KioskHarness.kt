@@ -23,7 +23,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.openmasjidos.kiosk.local.Campaign
 import org.openmasjidos.kiosk.local.DeviceStore
 import org.openmasjidos.kiosk.local.KioskConfig
+import org.openmasjidos.kiosk.readers.ReaderConn
 import org.openmasjidos.kiosk.readers.ReaderManager
+import org.openmasjidos.kiosk.readers.ReaderUiState
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 
@@ -71,7 +73,7 @@ internal fun onStore(work: suspend DeviceStore.() -> Unit) {
     job.getCompletionExceptionOrNull()?.let { throw it }
 }
 
-private fun field(owner: Any, name: String) = owner.javaClass.getDeclaredField(name).apply { isAccessible = true }
+internal fun field(owner: Any, name: String) = owner.javaClass.getDeclaredField(name).apply { isAccessible = true }
 
 /** Force private ViewModel state that only a PIN, a server or a download can produce. */
 internal fun KioskViewModel.poke(vararg values: Pair<String, Any?>) {
@@ -102,12 +104,21 @@ internal var readerStarted: Boolean
     get() = field(ReaderManager, "repo").get(ReaderManager) != null
     set(value) { check(!value); field(ReaderManager, "repo").set(ReaderManager, null) }
 
+/** Pretend a reader is connected, or not. There is none, and [ShadowTerminal] keeps Stripe's SDK off. */
+@Suppress("UNCHECKED_CAST")
+internal fun pretendReader(conn: ReaderConn) {
+    (field(ReaderManager, "_state").get(ReaderManager) as MutableStateFlow<ReaderUiState>).value = ReaderUiState(conn = conn)
+    settle()
+}
+
 /** A masjid server, as far as pairing and heartbeats go, with a throwaway certificate. */
 internal class FakeServer : AutoCloseable {
     @Volatile var pairStatus = 200
     @Volatile var revoked = false
     /** While set, /pair is received but not answered. */
     @Volatile var holdPairing = false
+    /** A path that is received but not answered while set. */
+    @Volatile var held: String? = null
     val requests = CopyOnWriteArrayList<String>()
 
     private val tls = SSLContext.getInstance("TLS").apply { init(keys, null, null) }.socketFactory
@@ -137,6 +148,7 @@ internal class FakeServer : AutoCloseable {
             .firstOrNull { it.startsWith("content-length:", true) }?.substringAfter(':')?.trim()?.toInt() ?: 0
         repeat(length) { input.read() }
         requests += path
+        while (path == held) Thread.sleep(5)
         val (status, body) = when (path) {
             "/api/kiosk/pair" -> {
                 while (holdPairing) Thread.sleep(5)
@@ -151,7 +163,7 @@ internal class FakeServer : AutoCloseable {
         }
     }
 
-    override fun close() { holdPairing = false; socket.close() }
+    override fun close() { holdPairing = false; held = null; socket.close() }
 
     private companion object {
         val keys by lazy {

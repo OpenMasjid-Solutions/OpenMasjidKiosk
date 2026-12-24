@@ -93,10 +93,9 @@ class DonorInfoThresholdTest {
 
     @Test fun `with name and email off, only a large enough gift asks`() {
         start(CONFIG)
+        assertWentAhead(choose(24_999))
         assertEquals(GivingStep.Details, choose(25_000))
         assertEquals(GivingStep.Details, choose(25_001))
-        // Last: a payment request canceled mid-failure can still put its error over the next gift.
-        assertWentAhead(choose(24_999))
     }
 
     @Test fun `switched off, no gift asks`() {

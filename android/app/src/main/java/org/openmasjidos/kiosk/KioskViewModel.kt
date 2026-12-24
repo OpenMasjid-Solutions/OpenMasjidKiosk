@@ -14,6 +14,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -534,6 +535,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- Giving flow (donor-facing) ----------------------------------------------------
 
+    /** The request or payment in progress. Canceling it does not stop its last network call: that can still
+     *  come back with a FAILURE instead of a cancellation, after the next gift has started. So everything
+     *  launched here calls ensureActive() before it acts on a failure. */
     private var givingJob: Job? = null
 
     /** Set while the tuition flow is paused on the fee-confirm screen, waiting for the parent to
@@ -872,6 +876,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 null
             }
             if (conn != null && !ReaderManager.registerFor(campaign.id, conn.accountId, conn.locationId)) {
+                ensureActive()
                 // Could not put the reader on that account — fall back to typed entry rather than
                 // failing the donation. The donor still gives; they just type the card.
                 repo.log("warn", "reader_account_switch_failed", campaign.title)
@@ -895,6 +900,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 null
             }
             if (pi == null) {
+                ensureActive()
                 repo.log("warn", "donation_create_failed", "$kind · $createWhy")
                 updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "Couldn’t start the payment. Please try again.") }
                 repo.flushLogs()
@@ -915,6 +921,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             }
             ReaderManager.clearPrompt()
             if (piId == null) {
+                ensureActive()
                 // The "tap your card" prompt appearing for a split second and then vanishing lands
                 // HERE, so this line is the one that explains it.
                 repo.log("warn", "donation_collect_failed", pi.id + " · " + collectWhy)
@@ -978,6 +985,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             // server always injects it now) so a blank field on the PI can't strand keyed entry.
             val pk = pi?.publishableKey?.takeIf { it.isNotBlank() } ?: ui.value.config?.publishableKey?.takeIf { it.isNotBlank() }
             if (pi == null || pi.clientSecret.isBlank() || pk.isNullOrBlank()) {
+                ensureActive()
                 repo.log(
                     "warn",
                     "donation_create_failed",
@@ -1090,6 +1098,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         givingJob?.cancel()
         givingJob = viewModelScope.launch {
             val res = runCatching { repo.tuitionIdentify(c.id, t.studentCode.trim()) }.getOrNull()
+            ensureActive()
             when {
                 res == null -> updateTuition { it.copy(looking = false, error = "Tuition is temporarily unavailable — please try again.") }
                 !res.found -> updateTuition { it.copy(looking = false, notFound = true) }
@@ -1132,6 +1141,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         givingJob?.cancel()
         givingJob = viewModelScope.launch {
             val res = runCatching { repo.tuitionLookup(c.id, t.studentCode.trim()) }.getOrNull()
+            ensureActive()
             when {
                 res == null -> updateTuition { it.copy(looking = false, error = "Tuition is temporarily unavailable — please try again.") }
                 // Vanishingly rare (identify just matched it) — send them back to the ID screen rather
@@ -1297,6 +1307,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 null
             }
             if (pi == null) {
+                ensureActive()
                 repo.log("warn", "tuition_create_failed", "")
                 updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "Couldn’t start the payment. Please try again.") }
                 repo.flushLogs()
@@ -1348,6 +1359,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 null
             }
             if (conn != null && !ReaderManager.registerFor("", conn.accountId, conn.locationId)) {
+                ensureActive()
                 repo.log("warn", "reader_account_switch_failed", "tuition")
                 updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "The card reader couldn’t get ready — no charge was made. Try again?") }
                 repo.flushLogs()
@@ -1364,6 +1376,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             }
             ReaderManager.clearPrompt()
             if (piId == null) {
+                ensureActive()
                 repo.log("warn", "tuition_collect_failed", pi.id)
                 updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "That didn’t go through — no charge was made. Try again?") }
                 repo.flushLogs()
