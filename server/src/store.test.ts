@@ -371,6 +371,13 @@ test('upgrading a legacy campaign with force_cover_fees=1 (pre-`type`) maps it t
   const d = s!.getCampaign('cmp_d')!;
   assert.equal(d.type, 'donation'); // a non-forced legacy row stays a donation
   assert.equal(d.forceCoverFees, false);
+  // Donor details for larger gifts: off for every campaign that predates it, and savable from then on.
+  assert.equal(z.donorInfoThresholdMinor, 0);
+  assert.equal(s!.requiresDonorInfo(d, 1_000_000), false);
+  s!.updateCampaign('cmp_d', { donorInfoThresholdMinor: 25_000 });
+  s!.close();
+  s = new Store(dbPath); // the upgrade runs again on every start and must not reset it
+  assert.equal(s.getCampaign('cmp_d')!.donorInfoThresholdMinor, 25_000);
   s!.close();
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -617,7 +624,7 @@ test('new campaigns and unsaved giving defaults start in the CURRENT currency’
 test('changing the currency’s scale rescales every saved amount, so "5" still means five', () => {
   const s = freshStore();
   const main = s.getMainCampaign()!;
-  const zakat = s.createCampaign({ title: 'Zakat', presetsMinor: [2_500], customMinMinor: 200, customMaxMinor: 90_000 });
+  const zakat = s.createCampaign({ title: 'Zakat', presetsMinor: [2_500], customMinMinor: 200, customMaxMinor: 90_000, donorInfoThresholdMinor: 25_000 });
   s.setGiving({ presetsMinor: [500, 1_500], customMinMinor: 100, customMaxMinor: 50_000, largeAmountThresholdMinor: 100_000, celebrateThresholdMinor: 0 });
   const v0 = s.getConfigVersion();
 
@@ -628,6 +635,8 @@ test('changing the currency’s scale rescales every saved amount, so "5" still 
   assert.equal(s.getCampaign(main.id)!.customMinMinor, 1_000);
   assert.deepEqual(s.getCampaign(zakat.id)!.presetsMinor, [25_000]);
   assert.equal(s.getCampaign(zakat.id)!.customMaxMinor, 900_000);
+  assert.equal(s.getCampaign(zakat.id)!.donorInfoThresholdMinor, 250_000, 'still 250, now in dinars');
+  assert.equal(s.getCampaign(main.id)!.donorInfoThresholdMinor, 0, 'off stays off');
   let g = s.getGiving();
   assert.deepEqual(g.presetsMinor, [5_000, 15_000]);
   assert.equal(g.customMinMinor, 1_000);
@@ -641,6 +650,7 @@ test('changing the currency’s scale rescales every saved amount, so "5" still 
   s.setCurrency('JPY');
   assert.deepEqual(s.getCampaign(zakat.id)!.presetsMinor, [1, 2], '0.5 and 1 KWD both round to ¥1 — one tile, not two');
   assert.equal(s.getCampaign(zakat.id)!.customMinMinor, 1, 'never a zero minimum');
+  assert.equal(s.getCampaign(zakat.id)!.donorInfoThresholdMinor, 250);
   g = s.getGiving();
   assert.deepEqual(g.presetsMinor, [5, 15]);
   assert.equal(g.largeAmountThresholdMinor, 1_000);
@@ -666,4 +676,35 @@ test('a rescale never double-scales defaults that were never saved, whichever or
   assert.equal(after.rescaleAmountsForCurrency('USD', 'JPY'), true);
   assert.deepEqual(after.getGiving().presetsMinor, [5, 10, 20, 50, 100, 250]);
   assert.deepEqual(after.getMainCampaign()!.presetsMinor, [5, 10, 20, 50, 100, 250]);
+});
+
+test('donor details for larger gifts: off by default, per campaign, at or above the amount', () => {
+  const s = freshStore();
+  assert.equal(s.getMainCampaign()!.donorInfoThresholdMinor, 0);
+  const off = s.createCampaign({ title: 'Off' });
+  assert.equal(off.donorInfoThresholdMinor, 0, 'a new campaign starts with it off');
+  assert.equal(s.requiresDonorInfo(off, 10_000_000), false);
+
+  const v = s.getConfigVersion();
+  const on = s.updateCampaign(s.createCampaign({ title: 'On' }).id, { donorInfoThresholdMinor: 25_000 })!;
+  assert.ok(s.getConfigVersion() > v, 'tablets refetch it');
+  assert.equal(s.requiresDonorInfo(on, 24_999), false);
+  assert.equal(s.requiresDonorInfo(on, 25_000), true, 'AT the amount counts');
+  assert.equal(s.requiresDonorInfo(on, 25_001), true);
+
+  // An edit that doesn't mention it leaves it alone; 0 switches it off; nonsense is off, never negative.
+  assert.equal(s.updateCampaign(on.id, { title: 'Renamed' })!.donorInfoThresholdMinor, 25_000);
+  const sent = s.getKioskConfig().config.campaigns as { id: string; donorInfoThresholdMinor: number }[];
+  assert.equal(sent.find((c) => c.id === on.id)!.donorInfoThresholdMinor, 25_000);
+  assert.equal(sent.find((c) => c.id === off.id)!.donorInfoThresholdMinor, 0);
+  assert.equal(s.updateCampaign(on.id, { donorInfoThresholdMinor: -5 })!.donorInfoThresholdMinor, 0);
+  assert.equal(s.updateCampaign(on.id, { donorInfoThresholdMinor: 0 })!.donorInfoThresholdMinor, 0);
+});
+
+test('a currency change moves the donor-details amount even when it is the only amount that moves', () => {
+  const s = freshStore();
+  // One-unit amounts all stay 1 going to yen, so only the threshold tells the rescale to save this row.
+  const c = s.createCampaign({ title: 'X', presetsMinor: [1], customMinMinor: 1, customMaxMinor: 1, donorInfoThresholdMinor: 25_000 });
+  s.rescaleAmountsForCurrency('USD', 'JPY');
+  assert.equal(s.getCampaign(c.id)!.donorInfoThresholdMinor, 250);
 });

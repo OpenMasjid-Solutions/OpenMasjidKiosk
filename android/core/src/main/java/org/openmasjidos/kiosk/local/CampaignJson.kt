@@ -44,6 +44,7 @@ object CampaignJson {
             monthlyEnabled = o.optBoolean("monthlyEnabled", false),
             coverFees = o.optBoolean("coverFees", false),
             forceCoverFees = o.optBoolean("forceCoverFees", false),
+            donorInfoThresholdMinor = o.optLong("donorInfoThresholdMinor", 0),
             thankYouMessage = o.optString("thankYouMessage", ""),
             theme = o.optString("theme", "auto"),
             isMain = o.optBoolean("isMain", false),
@@ -74,6 +75,7 @@ object CampaignJson {
                     .put("monthlyEnabled", c.monthlyEnabled)
                     .put("coverFees", c.coverFees)
                     .put("forceCoverFees", c.forceCoverFees)
+                    .put("donorInfoThresholdMinor", c.donorInfoThresholdMinor)
                     .put("thankYouMessage", c.thankYouMessage)
                     .put("theme", c.theme)
                     .put("isMain", c.isMain)

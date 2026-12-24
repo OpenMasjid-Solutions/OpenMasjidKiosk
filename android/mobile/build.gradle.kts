@@ -92,6 +92,9 @@ android {
         compose = true
     }
 
+    // Robolectric needs the merged manifest and resources to run the screens on the JVM.
+    testOptions { unitTests.isIncludeAndroidResources = true }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -119,4 +122,11 @@ dependencies {
     implementation(libs.androidx.activity.compose)
 
     debugImplementation(libs.androidx.ui.tooling)
+
+    // Tests (mobile/src/test, run by CI's `android` job), set up as in the kiosk's build file.
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation(libs.androidx.ui.test.manifest)
 }

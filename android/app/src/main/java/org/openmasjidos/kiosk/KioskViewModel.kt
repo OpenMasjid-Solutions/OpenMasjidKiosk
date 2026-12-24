@@ -29,6 +29,7 @@ import org.openmasjidos.kiosk.local.Campaign
 import org.openmasjidos.kiosk.local.Diagnostics
 import org.openmasjidos.kiosk.local.KioskConfig
 import org.openmasjidos.kiosk.local.PairingRecord
+import org.openmasjidos.kiosk.local.isDonorEmail
 import org.openmasjidos.kiosk.kiosk.DeviceStatus
 import org.openmasjidos.kiosk.net.ApiException
 import org.openmasjidos.kiosk.net.HeartbeatOutcome
@@ -764,8 +765,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         proceedAfterAmount(amt)
     }
 
-    /** Decide the next step for a chosen amount: the details step for name/email prompts, monthly, OR
-     *  when the campaign covers fees (its toggle/Zakat note lives there); otherwise straight to card.
+    /** Decide the next step for a chosen amount: the details step for name/email prompts, monthly, a gift
+     *  large enough that this campaign requires donor details, OR when the campaign covers fees (its
+     *  toggle/Zakat note lives there); otherwise straight to card.
      *  A Zakat (forceCoverFees) campaign always covers the fee, so we set that on the giving state. */
     private fun proceedAfterAmount(amountMinor: Long) {
         val cfg = ui.value.config
@@ -773,6 +775,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         val monthly = local.value.giving.monthly
         val forced = campaign?.forceCoverFees == true
         val wantsDetails = monthly ||
+            campaign?.requiresDonorInfo(amountMinor) == true ||
             (cfg?.namePolicy ?: "off") != "off" ||
             (cfg?.emailPolicy ?: "off") != "off" ||
             campaign?.coverFees == true
@@ -787,19 +790,21 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         if (!wantsDetails) startCollect()
     }
 
-    /** Continue from the details step (validating required name/email; both required for monthly). */
+    /** Continue from the details step (validating required name/email; both required for monthly and for
+     *  a gift at or above the campaign's donor-info amount). */
     fun submitDetails() {
         if (paymentsBlocked()) return
         val cfg = ui.value.config
         val g = local.value.giving
-        val nameRequired = g.monthly || cfg?.namePolicy == "required"
-        val emailRequired = g.monthly || cfg?.emailPolicy == "required"
+        val bothRequired = g.monthly || activeCampaign()?.requiresDonorInfo(g.amountMinor) == true
+        val nameRequired = bothRequired || cfg?.namePolicy == "required"
+        val emailRequired = bothRequired || cfg?.emailPolicy == "required"
         when {
             nameRequired && g.donorName.isBlank() ->
                 updateGiving { it.copy(error = "Please enter your name.") }
-            emailRequired && !isEmail(g.donorEmail) ->
+            emailRequired && !isDonorEmail(g.donorEmail) ->
                 updateGiving { it.copy(error = "Please enter a valid email for your receipt.") }
-            g.donorEmail.isNotBlank() && !isEmail(g.donorEmail) ->
+            g.donorEmail.isNotBlank() && !isDonorEmail(g.donorEmail) ->
                 updateGiving { it.copy(error = "That email doesn’t look right.") }
             else -> {
                 updateGiving { it.copy(error = null, step = GivingStep.Card) }
@@ -1022,11 +1027,6 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-    }
-
-    private fun isEmail(s: String): Boolean {
-        val t = s.trim()
-        return t.length in 3..200 && t.contains('@') && t.substringAfter('@').contains('.')
     }
 
     // ── Tuition (students/billing) — a `tuition` campaign shells out to OpenMasjid Students ──────

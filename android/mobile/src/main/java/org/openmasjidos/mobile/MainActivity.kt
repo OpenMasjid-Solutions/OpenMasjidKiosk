@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
                                 collect = collect,
                                 onChooseCampaign = vm::chooseCampaign,
                                 onTake = vm::takePayment,
+                                onSubmitDetails = vm::submitDetails,
                                 onCancelCollect = vm::cancelCollect,
                                 onResetCollect = vm::resetCollect,
                                 onTransport = vm::setTransport,

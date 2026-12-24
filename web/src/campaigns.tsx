@@ -777,6 +777,8 @@ function CampaignEditor({
   const [coverFees, setCoverFees] = useState(campaign?.coverFees ?? false);
   const [forceCoverFees, setForceCoverFees] = useState(campaign?.forceCoverFees ?? false);
   const [monthlyEnabled, setMonthlyEnabled] = useState(campaign?.monthlyEnabled ?? true);
+  const [donorInfoOn, setDonorInfoOn] = useState((campaign?.donorInfoThresholdMinor ?? 0) > 0);
+  const [donorInfoAt, setDonorInfoAt] = useState(campaign?.donorInfoThresholdMinor ? toMajorStr(campaign.donorInfoThresholdMinor, currency) : '250');
   const [thankYou, setThankYou] = useState(campaign?.thankYouMessage ?? '');
   const [live, setLive] = useState(campaign ? campaign.live : true);
   const [tab, setTab] = useState<CampaignTabId>('design');
@@ -885,6 +887,13 @@ function CampaignEditor({
       setErr('The maximum custom amount must be at least the minimum.');
       return;
     }
+    const donorInfoThresholdMinor = donorInfoOn ? toMinor(donorInfoAt, currency) : 0;
+    // 0 means off on the server, so a blank box must not quietly switch the rule off.
+    if (type !== 'tuition' && donorInfoOn && donorInfoThresholdMinor === 0) {
+      setTab('amounts');
+      setErr('Enter the amount that needs a name and email, or switch that option off.');
+      return;
+    }
     const patch: CampaignPatch = {
       title: t,
       type,
@@ -904,6 +913,7 @@ function CampaignEditor({
       // re-derives this authoritatively (deriveFees) — this just keeps the client in sync.
       coverFees: type === 'donation' ? coverFees : forceCoverFees,
       forceCoverFees,
+      donorInfoThresholdMinor,
       thankYouMessage: thankYou,
       deviceIds,
       stripeAccountId,
@@ -1138,6 +1148,30 @@ function CampaignEditor({
                       checked={monthlyEnabled}
                       onChange={setMonthlyEnabled}
                     />
+
+                    <Toggle
+                      label="Require donor details for larger gifts"
+                      hint="The donor must give a name and email before paying, even if those are optional or not asked for in Kiosk settings. Update your kiosks and phones first — older versions can’t ask, so they can’t take these gifts."
+                      checked={donorInfoOn}
+                      onChange={setDonorInfoOn}
+                    />
+                    {donorInfoOn && (
+                      <div className="field" style={{ maxWidth: '20rem' }}>
+                        <label className="label" htmlFor="c-donor-info">Require name and email at or above <span className="faint">({currency})</span></label>
+                        <div className="preset-input">
+                          <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
+                          <input
+                            id="c-donor-info"
+                            className="input"
+                            dir="ltr"
+                            value={donorInfoAt}
+                            inputMode="decimal"
+                            placeholder="e.g. 250"
+                            onChange={(e) => setDonorInfoAt(e.target.value.replace(/[^\d.,]/g, ''))}
+                          />
+                        </div>
+                      </div>
+                    )}
                   </>
                 ))}
 

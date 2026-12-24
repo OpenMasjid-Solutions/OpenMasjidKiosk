@@ -31,6 +31,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
@@ -40,6 +42,7 @@ import org.openmasjidos.kiosk.ui.factorFor
 import org.openmasjidos.kiosk.ui.formatMoney
 import org.openmasjidos.kiosk.ui.typedDecimals
 import org.openmasjidos.mobile.Collect
+import org.openmasjidos.mobile.shownCampaign
 import java.math.RoundingMode
 import java.text.DecimalFormatSymbols
 
@@ -52,8 +55,8 @@ import java.text.DecimalFormatSymbols
  * volunteer doing it fifty times in an evening with people waiting. So: no attract screen, presets
  * one tap away, a keyboard for anything else, and a result that clears itself out of the way.
  *
- * Monthly giving is deliberately absent. It needs a name and an email, and nobody fills a form in
- * at a fundraising table — that belongs on the kiosk or the website.
+ * A name and email are asked for only when the campaign requires them for a gift this size. Monthly
+ * giving is deliberately absent: it always needs both, so it belongs on the kiosk or the website.
  */
 @Composable
 fun CollectScreen(
@@ -64,10 +67,11 @@ fun CollectScreen(
     readerReady: Boolean,
     onChooseCampaign: (String) -> Unit,
     onTake: (Long) -> Unit,
+    onSubmitDetails: (name: String, email: String) -> Unit,
     onCancel: () -> Unit,
     onReset: () -> Unit,
 ) {
-    val campaign = campaigns.firstOrNull { it.id == chosenCampaignId } ?: campaigns.firstOrNull()
+    val campaign = shownCampaign(campaigns, chosenCampaignId)
 
     when (state) {
         is Collect.Idle, is Collect.Failed -> AmountEntry(
@@ -79,6 +83,15 @@ fun CollectScreen(
             failure = (state as? Collect.Failed)?.message,
             onChooseCampaign = onChooseCampaign,
             onTake = onTake,
+        )
+
+        is Collect.Details -> DonorDetails(
+            amountMinor = state.amountMinor,
+            thresholdMinor = campaign?.donorInfoThresholdMinor ?: 0,
+            currency = currency,
+            error = state.error,
+            onSubmit = onSubmitDetails,
+            onCancel = onCancel,
         )
 
         is Collect.Preparing -> Busy("Starting the payment…")
@@ -106,7 +119,7 @@ fun CollectScreen(
                     "${formatMoney(state.amountMinor, state.currency)} received",
                     style = MaterialTheme.typography.headlineMedium,
                     // The server's answer arrives on its own, seconds after the card was read. The
-                    // amount and nothing else is announced — this app never holds a donor's name.
+                    // amount and nothing else is announced, never a donor's name.
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 // A deliberate tap rather than a timer. The volunteer decides when they have
@@ -119,6 +132,57 @@ fun CollectScreen(
                         .height(52.dp),
                 ) { Text("Next donation") }
             }
+        }
+    }
+}
+
+/** What is typed lives only as long as this step, so the next donor never sees it. */
+@Composable
+private fun DonorDetails(
+    amountMinor: Long,
+    thresholdMinor: Long,
+    currency: String,
+    error: String?,
+    onSubmit: (name: String, email: String) -> Unit,
+    onCancel: () -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(formatMoney(amountMinor, currency), style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "For gifts of ${formatMoney(thresholdMinor, currency)} or more, the masjid needs the donor’s " +
+                    "name and email for its records and their receipt.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(120) },
+                label = { Text("Name (required)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = email,
+                onValueChange = { email = it.take(200) },
+                label = { Text("Email (required)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
+                textStyle = LocalTextStyle.current.merge(TextStyle(textDirection = TextDirection.Ltr)),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            error?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+            Button(onClick = { onSubmit(name, email) }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Continue") }
+            OutlinedButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
         }
     }
 }

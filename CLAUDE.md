@@ -394,7 +394,7 @@ GiveALittle-grade simplicity — a passer-by donates in under 10 seconds without
 - **Attract screen:** the admin's wallpaper/design, masjid name, gentle motion, "**Tap to donate**".
 - **Amounts:** a grid of **six admin-configured preset tiles** + "**Other amount**" (big custom number pad, min/max enforced). Huge type, thumb-size targets, currency from config.
 - **Frequency:** One-time (default) / **Monthly** toggle. Monthly explains itself in one sentence and requires name + email.
-- **Details step:** optional **name & email** for one-time donations (admin can set: off / optional / required; email enables a receipt) — skippable in one tap when optional. **Required for monthly, always.**
+- **Details step:** optional **name & email** for one-time donations (admin can set: off / optional / required; email enables a receipt) — skippable in one tap when optional. **Required for monthly, always**, and for a gift at or above the campaign's `donorInfoThresholdMinor` (0 = off, the default; judged on the chosen amount before fees; enforced in the app **and** on the server, and the phone app asks too).
 - **Card step:** "Tap, insert or swipe" with a calm reader animation; clear cancel; sensible timeouts back to attract.
 - **Success:** the **custom thank-you message** from the admin (e.g. "JazākAllāhu khayran — your donation supports Al-Noor Masjid"), an understated celebratory moment, auto-return after ~8 s.
 - **Errors:** one friendly line + retry ("That didn't go through — no charge was made. Try again?"). Never a raw error. Declines are worded neutrally.

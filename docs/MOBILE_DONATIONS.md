@@ -29,7 +29,7 @@ wall tablet and wrong for a phone somebody puts back in their pocket and takes a
 **`applicationId` is `org.openmasjidos.mobile`.** Separate from the kiosk's, so both can be
 installed on one device without either replacing the other.
 
-**No monthly giving.** A standing order needs a name and an email address, and nobody fills in a
+**No monthly giving.** A standing order always needs a name and an email address, and nobody wants a
 form at a fundraising table with a queue behind them. Monthly belongs on the kiosk or the website.
 
 **No Google Play.** It is bundled into the server image and downloaded from the masjid's own server,
@@ -66,6 +66,11 @@ hostname verification. There is no "remote?" switch for anyone to set wrong.
 ## Taking a donation
 
 Pick the fund, tap a preset or type any amount, hand the reader over, next person.
+
+**Larger gifts may ask for a name and email.** If the masjid switched on "Require donor details for
+larger gifts" for that campaign, a gift at or above their amount asks for both before the card. Smaller
+gifts never ask. An older version of this app can't ask, so its larger gifts are refused before any
+card is taken: download the current one from `/new`.
 
 **A donation is recorded only after the masjid's own server has confirmed it with Stripe.** The
 phone reports what the reader did and is told the outcome; it never decides that money moved. That

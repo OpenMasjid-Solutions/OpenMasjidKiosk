@@ -71,9 +71,12 @@ collect school fees, and manage a fleet of tablets across more than one site.
 - **One-time or monthly**, as a toggle. Monthly is declined kindly when no reader is
   connected, since a reusable card can only come from a card-present tap.
 - **The details step is skipped when it isn't needed.** A donor only sees name/email if you
-  ask for them, if they chose monthly, or if the appeal offers fee-covering — otherwise it's
-  amount → card in one tap.
+  ask for them, if they chose monthly, if the gift is large enough to need them, or if the
+  appeal offers fee-covering — otherwise it's amount → card in one tap.
 - **Optional name and email**, each independently set to *off*, *optional* or *required*.
+- **Donor details for larger gifts**, optionally: per appeal, require a name and email for any gift
+  at or above an amount you set ($250 to start with). Off by default. The server refuses a gift that
+  skips it, so **update your kiosks and phones before switching it on** — older versions can't ask.
 - **Cover the card fee.** Donors can add the estimated fee so the masjid nets the full gift. It
   is offered as a choice on one-time gifts. **Zakat appeals always cover it** — including monthly
   ones, where the grossed-up amount is what recurs, so the zakat arrives whole every month.

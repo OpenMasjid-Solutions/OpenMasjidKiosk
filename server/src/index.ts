@@ -1557,6 +1557,7 @@ async function main(): Promise<void> {
       monthlyEnabled: z.boolean().optional(),
       coverFees: z.boolean().optional(),
       forceCoverFees: z.boolean().optional(),
+      donorInfoThresholdMinor: z.number().int().min(0).optional(),
       thankYouMessage: z.string().max(500).optional(),
       theme: z.enum(['auto', 'light', 'dark']).optional(),
       stripeAccountId: z.string().max(120).optional(),
@@ -2785,7 +2786,8 @@ ${body}
     idempotencyKey: z.string().trim().min(8).max(255).optional(),
   });
 
-  /** A light email sanity check for the monthly gate (Stripe validates for real on the receipt). */
+  /** A light email sanity check for the monthly and larger-gift gates (Stripe validates for real on the
+   *  receipt). The Android apps use the same pattern (isDonorEmail in Models.kt). */
   const looksLikeEmail = (e: string): boolean => e.length >= 3 && e.length <= 200 && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e);
 
   // Create the PaymentIntent the reader will collect + confirm. The amount is validated
@@ -2809,6 +2811,11 @@ ${body}
     if (campaign.type === 'tuition') return reply.code(400).send({ error: 'Tuition is paid on its own screen (Student ID).' });
     // Amount is validated against THIS campaign's presets/custom bounds — never trust the tablet.
     if (!store.isAllowedAmountForCampaign(campaign, amountMinor)) return reply.code(400).send({ error: 'That amount isn’t available.' });
+    // Enforced here as well as on the tablet, so an app too old to know the rule can't skip it. Before
+    // any Stripe call, so nothing is charged. The phone app shows this sentence as it is.
+    if (store.requiresDonorInfo(campaign, amountMinor) && (!donorName || !looksLikeEmail(donorEmail))) {
+      return reply.code(400).send({ error: 'Please add your name and a valid email for a gift of this size.' });
+    }
     // Resolve the campaign's Stripe account (its own, or the primary/reader account when unset).
     const acct = await resolveAccountById(campaign.stripeAccountId);
     if (!acct) return reply.code(400).send({ error: 'This appeal’s Stripe account isn’t available.' });

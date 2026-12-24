@@ -25,7 +25,7 @@ bouncycastle = "1.78.1"      # SCrypt PIN verification (lightweight crypto API, 
 # Slice 5 (card reader): Stripe Terminal SDK for the M2 over Bluetooth AND USB. The umbrella
 # artifact bundles the core + physical-reader (BT/USB) support. minSdk floor is 26 (we're 26).
 stripeterminal = "5.6.0"
-# Tests only (JVM unit tests under app/src/test) — none of these reach a release APK.
+# Tests only (JVM unit tests under app/src/test and mobile/src/test) — none of these reach a release APK.
 junit = "4.13.2"
 robolectric = "4.14.1"
 # Keyed/manual card entry needs NO Stripe SDK: it runs Stripe.js in the WebView above

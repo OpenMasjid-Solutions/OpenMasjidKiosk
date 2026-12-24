@@ -56,13 +56,24 @@ data class Campaign(
     /** Zakat-only: the card fee is ALWAYS added and the donor is told it's required because this is
      *  Zakat (the full Zakat must reach the masjid). Implies [coverFees]. */
     val forceCoverFees: Boolean = false,
+    /** A gift of at least this many MINOR units needs the donor's name and email. 0 = off. */
+    val donorInfoThresholdMinor: Long = 0,
     /** '' inherits the global default thank-you. */
     val thankYouMessage: String = "",
     /** Kiosk appearance for this tab: 'auto' (bright by default), 'light', or 'dark'. */
     val theme: String = "auto",
     val isMain: Boolean = false,
     val readerCapable: Boolean = true,
-)
+) {
+    /** Judged on the amount the donor chose, before any card fee. The server applies the same rule. */
+    fun requiresDonorInfo(amountMinor: Long): Boolean =
+        donorInfoThresholdMinor > 0 && amountMinor >= donorInfoThresholdMinor
+}
+
+private val EMAIL = Regex("[^@\\s]+@[^@\\s]+\\.[^@\\s]+")
+
+/** The server's own check (looksLikeEmail in index.ts), so a donor is told here, not refused there. */
+fun isDonorEmail(s: String): Boolean = s.trim().let { it.length <= 200 && EMAIL.matches(it) }
 
 /**
  * The versioned config pushed by the server (`GET /api/kiosk/config`): the exit PIN, currency,

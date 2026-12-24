@@ -556,10 +556,12 @@ private fun DetailsStep(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val nameOn = giving.monthly || (config?.namePolicy ?: "off") != "off"
-    val emailOn = giving.monthly || (config?.emailPolicy ?: "off") != "off"
-    val nameReq = giving.monthly || config?.namePolicy == "required"
-    val emailReq = giving.monthly || config?.emailPolicy == "required"
+    val largeGift = campaign.requiresDonorInfo(giving.amountMinor)
+    val bothReq = giving.monthly || largeGift
+    val nameOn = bothReq || (config?.namePolicy ?: "off") != "off"
+    val emailOn = bothReq || (config?.emailPolicy ?: "off") != "off"
+    val nameReq = bothReq || config?.namePolicy == "required"
+    val emailReq = bothReq || config?.emailPolicy == "required"
     // The field our in-app keyboard edits — NOTHING is selected until the donor taps a field. A
     // keyboard that opens by itself reads as "you must fill this in", and donors were stopping at an
     // optional name/email instead of going straight to Continue. Tapping a field opens it.
@@ -578,9 +580,14 @@ private fun DetailsStep(
             Text("Your details", style = MaterialTheme.typography.headlineSmall, color = style.onScene)
             Spacer(Modifier.height(6.dp))
             Text(
-                if (giving.monthly) "For your monthly giving and receipts." else "For your receipt — optional unless marked required.",
+                when {
+                    giving.monthly -> "For your monthly giving and receipts."
+                    largeGift -> "For gifts of ${formatMoney(campaign.donorInfoThresholdMinor, currency)} or more, the masjid needs your name and email for its records and your receipt."
+                    else -> "For your receipt — optional unless marked required."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = style.onSceneMuted,
+                textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(18.dp))
             if (nameOn) {

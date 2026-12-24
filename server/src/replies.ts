@@ -123,6 +123,7 @@ export const CAMPAIGN_FIELD_WORDS: FieldWords = {
   presetsMinor: 'Each suggested amount must be a whole number more than zero.',
   customMinMinor: 'The smallest amount a donor can type must be more than zero.',
   customMaxMinor: 'The largest amount a donor can type must be more than zero.',
+  donorInfoThresholdMinor: 'The amount that needs a name and email must be a whole number, zero or more.',
   thankYouMessage: 'Keep the thank-you message under 500 characters.',
   theme: 'Choose Auto, Bright or Dark for the campaign’s appearance.',
   stripeAccountId: 'That Stripe account isn’t available any more. Reload the page and choose it again.',

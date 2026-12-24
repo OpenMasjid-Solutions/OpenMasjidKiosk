@@ -37,7 +37,7 @@ is always the last release and only the maintainer moves it. See the Branching p
 ```bash
 cd server && npm install && npm run build && npm run typecheck:tests && npm test
 cd web    && npm install && npm run build               # tsc + vite build
-cd android && ./gradlew :app:testDebugUnitTest assembleDebug  # needs JDK 17+ and the Android SDK
+cd android && ./gradlew :app:testDebugUnitTest :mobile:testDebugUnitTest assembleDebug  # needs JDK 17+ and the Android SDK
 ```
 
 CI runs the first two and the Android tests on every pull request and on every push to `dev` and `main` that builds an

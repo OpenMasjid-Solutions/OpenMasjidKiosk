@@ -244,6 +244,8 @@ export interface Campaign {
   /** REQUIRE donors to cover the card fee (they can't opt out). Intended for Zakat, so the full
    *  zakat amount reaches the masjid. Implies cover-fees is offered. */
   forceCoverFees: boolean;
+  /** A gift of at least this many MINOR units needs the donor's name and email. 0 = off. */
+  donorInfoThresholdMinor: number;
   /** Per-campaign thank-you; '' inherits the global default message. */
   thankYouMessage: string;
   /** Kiosk appearance for this campaign's tab: 'light' (bright), 'dark', or 'auto' (bright unless a
@@ -282,6 +284,7 @@ const CAMPAIGN_DEFAULTS: Omit<Campaign, 'id' | 'title' | 'sortOrder' | 'createdA
   monthlyEnabled: true,
   coverFees: false,
   forceCoverFees: false,
+  donorInfoThresholdMinor: 0,
   thankYouMessage: '',
   theme: 'auto',
   deviceIds: [],
@@ -628,6 +631,7 @@ export class Store {
         monthly_enabled INTEGER NOT NULL DEFAULT 1,
         cover_fees INTEGER NOT NULL DEFAULT 0,
         force_cover_fees INTEGER NOT NULL DEFAULT 0,
+        donor_info_threshold_minor INTEGER NOT NULL DEFAULT 0,
         thank_you_message TEXT NOT NULL DEFAULT '',
         theme TEXT NOT NULL DEFAULT 'auto',
         stripe_account_id TEXT NOT NULL DEFAULT '',
@@ -772,6 +776,8 @@ export class Store {
       }
       // Per-campaign device targeting (which kiosks show this campaign; '[]' = all).
       if (!cols.includes('device_ids')) this.db.exec("ALTER TABLE campaigns ADD COLUMN device_ids TEXT NOT NULL DEFAULT '[]'");
+      // Name and email required at or above this amount (0 = off).
+      if (!cols.includes('donor_info_threshold_minor')) this.db.exec('ALTER TABLE campaigns ADD COLUMN donor_info_threshold_minor INTEGER NOT NULL DEFAULT 0');
     }
     // Per-device screen orientation + NFC-reader side (both set from the web UI).
     {
@@ -914,8 +920,8 @@ export class Store {
    * (5 dollars is not 5 dinar), which is the admin's call — so the caller reports that a rescale
    * happened, and the panel can ask them to look the amounts over.
    *
-   * Every campaign's presets and custom bounds, and the global giving settings' presets, bounds and
-   * two thresholds. Only fields actually SAVED in the giving settings are touched: an unsaved field
+   * Every campaign's presets, custom bounds and donor-info threshold, and the global giving
+   * settings' presets, bounds and two thresholds. Only fields actually SAVED in the giving settings are touched: an unsaved field
    * is derived from the defaults in the current currency's scale on every read, so rescaling it too
    * would scale it twice.
    *
@@ -946,10 +952,12 @@ export class Store {
           presetsMinor: scaleList(c.presetsMinor),
           customMinMinor: scale(c.customMinMinor),
           customMaxMinor: scale(c.customMaxMinor),
+          donorInfoThresholdMinor: scale(c.donorInfoThresholdMinor),
         };
         if (
           next.customMinMinor !== c.customMinMinor ||
           next.customMaxMinor !== c.customMaxMinor ||
+          next.donorInfoThresholdMinor !== c.donorInfoThresholdMinor ||
           next.presetsMinor.join(',') !== c.presetsMinor.join(',')
         ) {
           this.writeCampaign(this.sanitizeCampaign(next, currency));
@@ -1553,6 +1561,7 @@ export class Store {
       monthlyEnabled: !!r.monthly_enabled,
       coverFees: !!r.cover_fees,
       forceCoverFees: !!r.force_cover_fees,
+      donorInfoThresholdMinor: Number(r.donor_info_threshold_minor),
       thankYouMessage: String(r.thank_you_message),
       theme: String(r.theme || 'auto'),
       deviceIds,
@@ -1624,6 +1633,7 @@ export class Store {
       monthlyEnabled: c.monthlyEnabled !== false,
       coverFees,
       forceCoverFees,
+      donorInfoThresholdMinor: Math.max(0, Math.round(Number(c.donorInfoThresholdMinor) || 0)),
       thankYouMessage: String(c.thankYouMessage ?? '').slice(0, 500),
       theme: (['auto', 'light', 'dark'] as const).includes(c.theme as 'auto' | 'light' | 'dark') ? c.theme : 'auto',
       deviceIds,
@@ -1637,10 +1647,10 @@ export class Store {
       .prepare(
         `INSERT INTO campaigns (id, title, type, description, primary_color, accent_color, background_image, cover_image, logo,
            presets_minor, allow_custom, custom_min_minor, custom_max_minor, monthly_enabled, cover_fees,
-           force_cover_fees, thank_you_message, theme, device_ids, stripe_account_id, live, is_main, sort_order, created_at)
+           force_cover_fees, donor_info_threshold_minor, thank_you_message, theme, device_ids, stripe_account_id, live, is_main, sort_order, created_at)
          VALUES (@id, @title, @type, @description, @primaryColor, @accentColor, @backgroundImage, @coverImage, @logo,
            @presetsJson, @allowCustom, @customMinMinor, @customMaxMinor, @monthlyEnabled, @coverFees,
-           @forceCoverFees, @thankYouMessage, @theme, @deviceIdsJson, @stripeAccountId, @live, @isMain, @sortOrder, @createdAt)
+           @forceCoverFees, @donorInfoThresholdMinor, @thankYouMessage, @theme, @deviceIdsJson, @stripeAccountId, @live, @isMain, @sortOrder, @createdAt)
          ON CONFLICT(id) DO UPDATE SET title=excluded.title, type=excluded.type, description=excluded.description,
            primary_color=excluded.primary_color,
            accent_color=excluded.accent_color, background_image=excluded.background_image,
@@ -1648,6 +1658,7 @@ export class Store {
            allow_custom=excluded.allow_custom, custom_min_minor=excluded.custom_min_minor,
            custom_max_minor=excluded.custom_max_minor, monthly_enabled=excluded.monthly_enabled,
            cover_fees=excluded.cover_fees, force_cover_fees=excluded.force_cover_fees,
+           donor_info_threshold_minor=excluded.donor_info_threshold_minor,
            thank_you_message=excluded.thank_you_message,
            theme=excluded.theme, device_ids=excluded.device_ids, stripe_account_id=excluded.stripe_account_id, live=excluded.live,
            is_main=excluded.is_main, sort_order=excluded.sort_order`,
@@ -1669,6 +1680,7 @@ export class Store {
         monthlyEnabled: c.monthlyEnabled ? 1 : 0,
         coverFees: c.coverFees ? 1 : 0,
         forceCoverFees: c.forceCoverFees ? 1 : 0,
+        donorInfoThresholdMinor: c.donorInfoThresholdMinor,
         thankYouMessage: c.thankYouMessage,
         theme: c.theme,
         deviceIdsJson: JSON.stringify(c.deviceIds ?? []),
@@ -1798,6 +1810,12 @@ export class Store {
     if (amountMinor % minorStep(this.getCurrency()) !== 0) return false; // e.g. 5.125 KWD, USh 100.50
     if (c.presetsMinor.includes(amountMinor)) return true;
     return c.allowCustom && amountMinor >= c.customMinMinor && amountMinor <= c.customMaxMinor;
+  }
+
+  /** Whether a gift this size needs the donor's name and email: at or above the campaign's threshold,
+   *  on the amount the donor chose (before any card fee). The tablet applies the same rule. */
+  requiresDonorInfo(c: Campaign, amountMinor: number): boolean {
+    return c.donorInfoThresholdMinor > 0 && amountMinor >= c.donorInfoThresholdMinor;
   }
 
   /** Remember which Stripe account a PaymentIntent was created on, so /complete verifies it with
@@ -2344,6 +2362,7 @@ export class Store {
         monthlyEnabled: c.monthlyEnabled,
         coverFees: c.coverFees,
         forceCoverFees: c.forceCoverFees,
+        donorInfoThresholdMinor: c.donorInfoThresholdMinor,
         thankYouMessage: c.thankYouMessage || g.thankYouMessage,
         theme: c.theme || 'auto',
         isMain: c.isMain,

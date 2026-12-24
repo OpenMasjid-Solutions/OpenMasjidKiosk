@@ -117,7 +117,7 @@ jobs:
           fi
           echo "ok — nothing in dist/ is fetched from another host"
 
-  # The kiosk app's screens and ViewModel, run on the JVM (Robolectric) — no tablet, reader or Stripe
+  # Both Android apps' screens and ViewModels, run on the JVM (Robolectric) — no tablet, reader or Stripe
   # key, so no payment can happen. They exist because a tap beside the exit-PIN keypad once started a
   # real payment on the amount tile underneath it.
   android:
@@ -141,5 +141,5 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Run the kiosk app's tests
-        run: ./gradlew --no-daemon :app:testDebugUnitTest
+      - name: Run the kiosk and phone apps' tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :mobile:testDebugUnitTest

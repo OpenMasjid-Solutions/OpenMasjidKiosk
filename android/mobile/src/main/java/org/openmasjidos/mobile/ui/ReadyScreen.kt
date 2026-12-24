@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -54,6 +55,7 @@ fun ReadyScreen(
     collect: Collect,
     onChooseCampaign: (String) -> Unit,
     onTake: (Long) -> Unit,
+    onSubmitDetails: (String, String) -> Unit,
     onCancelCollect: () -> Unit,
     onResetCollect: () -> Unit,
     onTransport: (ReaderTransport) -> Unit,
@@ -70,6 +72,7 @@ fun ReadyScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
+            .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 24.dp, vertical = 28.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -84,6 +87,7 @@ fun ReadyScreen(
             readerReady = reader.conn == ReaderConn.Connected,
             onChooseCampaign = onChooseCampaign,
             onTake = onTake,
+            onSubmitDetails = onSubmitDetails,
             onCancel = onCancelCollect,
             onReset = onResetCollect,
         )

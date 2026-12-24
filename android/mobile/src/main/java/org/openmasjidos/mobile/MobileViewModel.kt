@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.openmasjidos.kiosk.local.DeviceStore
 import org.openmasjidos.kiosk.local.PairingRecord
+import org.openmasjidos.kiosk.local.isDonorEmail
+import org.openmasjidos.kiosk.net.ApiException
 import org.openmasjidos.kiosk.net.KioskRepository
 import org.openmasjidos.kiosk.net.PairResult
 import org.openmasjidos.kiosk.local.Campaign
@@ -45,13 +47,15 @@ sealed interface Screen {
  * Where one collection has got to.
  *
  * Deliberately short. At an event the volunteer takes a donation, hands the phone back, and takes
- * another — so there is no attract screen, no details step and no long thank-you. The kiosk's flow
- * is built for a stranger walking up to a wall unaided; this one is built for someone doing it
- * fifty times an hour with a queue.
+ * another — so there is no attract screen and no long thank-you, and [Details] appears only for a gift
+ * large enough that the campaign requires it. The kiosk's flow is built for a stranger walking up to a
+ * wall unaided; this one is built for someone doing it fifty times an hour with a queue.
  */
 sealed interface Collect {
     /** Entering an amount. */
     data object Idle : Collect
+    /** This gift needs the donor's name and email before a card is taken. */
+    data class Details(val amountMinor: Long, val error: String? = null) : Collect
     /** Server is minting the PaymentIntent. */
     data object Preparing : Collect
     /** Reader is armed; the donor taps. [prompt] is the reader's own instruction, if it gave one. */
@@ -62,6 +66,16 @@ sealed interface Collect {
     /** A finished sentence, never an exception. */
     data class Failed(val message: String) : Collect
 }
+
+/** The fund on screen: the one the volunteer picked, else the first. */
+internal fun shownCampaign(campaigns: List<Campaign>, chosenId: String): Campaign? =
+    campaigns.firstOrNull { it.id == chosenId } ?: campaigns.firstOrNull()
+
+/** What to say when a payment couldn't be started. A 400 is the server refusing this gift in a finished
+ *  sentence ("Please add your name…"); anything else is most likely the connection. */
+internal fun startFailure(e: Throwable): String =
+    (e as? ApiException)?.takeIf { it.status == 400 }?.message
+        ?: "Couldn’t start the payment. Check this phone still has internet, then try again."
 
 /** What the pairing form is doing right now. */
 data class PairUi(
@@ -167,8 +181,8 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
      * told the outcome. That is the same invariant the kiosk holds and it is not negotiable: a
      * device in a volunteer's hand is the last thing that should be trusted about a payment.
      *
-     * `monthly = false` throughout. A standing order needs a name and an email, which is a form
-     * nobody fills in at a fundraising table; monthly giving belongs on the kiosk or the website.
+     * `monthly = false` throughout. Monthly giving belongs on the kiosk or the website; the only gift
+     * this app asks a name and email for is one the campaign requires them for ([Collect.Details]).
      */
     fun takePayment(amountMinor: Long) {
         if (_collect.value !is Collect.Idle && _collect.value !is Collect.Failed) return
@@ -177,6 +191,30 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             _collect.value = Collect.Failed("Connect a card reader first.")
             return
         }
+        if (shownCampaign(campaigns.value, _chosenCampaign.value)?.requiresDonorInfo(amountMinor) == true) {
+            _collect.value = Collect.Details(amountMinor)
+            return
+        }
+        charge(amountMinor, null, null)
+    }
+
+    /** Continue from the details step: both are required there, and the server checks them again. */
+    fun submitDetails(name: String, email: String) {
+        val details = _collect.value as? Collect.Details ?: return
+        val error = when {
+            name.isBlank() -> "Please enter the donor’s name."
+            !isDonorEmail(email) -> "Please enter a valid email for their receipt."
+            reader.value.conn != ReaderConn.Connected -> "Connect a card reader first."
+            else -> null
+        }
+        if (error != null) _collect.value = details.copy(error = error)
+        else charge(details.amountMinor, name.trim(), email.trim())
+    }
+
+    private fun charge(amountMinor: Long, donorName: String?, donorEmail: String?) {
+        // The fund on screen, by name. Left blank, the server falls back to the main campaign — which may
+        // be one this phone doesn't show (tuition, or another Stripe account).
+        val campaignId = shownCampaign(campaigns.value, _chosenCampaign.value)?.id
         _collect.value = Collect.Preparing
         viewModelScope.launch {
             // A fresh key per ATTEMPT. If the network drops after the server created the intent,
@@ -185,16 +223,18 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             val created = runCatching {
                 repo.createPaymentIntent(
                     amountMinor = amountMinor,
-                    campaignId = _chosenCampaign.value.ifBlank { null },
-                    donorName = null,
-                    donorEmail = null,
+                    campaignId = campaignId,
+                    donorName = donorName,
+                    donorEmail = donorEmail,
                     monthly = false,
                     manual = false,
                     coverFees = false,
                     idempotencyKey = key,
                 )
             }.getOrElse {
-                _collect.value = Collect.Failed("Couldn’t start the payment. Check this phone still has internet, then try again.")
+                _collect.value = Collect.Failed(startFailure(it))
+                // Config is otherwise only fetched at launch, so a refusal usually means ours is old.
+                if (it is ApiException) runCatching { repo.fetchConfig() }
                 return@launch
             }
 

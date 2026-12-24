@@ -711,6 +711,8 @@ export interface Campaign {
   /** Zakat-only: forces every donation on this campaign to cover the card fee (the donor is
    *  told fees must be covered because it's Zakat). Implies coverFees. */
   forceCoverFees: boolean;
+  /** A gift of at least this many MINOR units needs the donor's name and email. 0 = off. */
+  donorInfoThresholdMinor: number;
   /** '' inherits the global default thank-you. */
   thankYouMessage: string;
   /** Kiosk appearance for this tab. */
@@ -744,6 +746,7 @@ export type CampaignPatch = Partial<
     | 'monthlyEnabled'
     | 'coverFees'
     | 'forceCoverFees'
+    | 'donorInfoThresholdMinor'
     | 'thankYouMessage'
     | 'theme'
     | 'deviceIds'
