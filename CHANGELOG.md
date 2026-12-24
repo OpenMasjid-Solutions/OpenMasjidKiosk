@@ -7,6 +7,34 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
+### 0.15.0-dev.3
+**Update the tablets and volunteers' phones after installing this build.**
+
+- **Fixed (kiosk, money): a tap beside the exit-PIN keypad could start a real payment.** The PIN pad and
+  maintenance were drawn over the giving screen, whose amount tiles stayed live underneath. Only one
+  screen exists at a time now, and no payment can start behind either of them or in the half second after
+  one closes. Opening the PIN pad cancels a gift still waiting for a card; a card already read is always
+  finished. The PIN pad also closes itself after 60 seconds without a key press.
+- **Setting up, updating and leaving a kiosk no longer fight Android.** Nothing is asked for at launch.
+  Pairing opens a "Finish setting up" step that can be skipped, with one Android screen per tap. The
+  kiosk no longer pulls itself back over Android's settings, a permission screen or an update.
+  - Exit goes to the tablet's own launcher, or to Android's Home settings when the kiosk is the Home app.
+  - New in maintenance: **Remove full lock** releases a device-owner tablet without a factory reset.
+  - The card reader starts only once the kiosk is paired, and unpairing lets go of it.
+  - Pairing says so when it is refused for too many tries.
+- **New: require a name and email for larger gifts.** Campaigns → a campaign → Amounts, off by default.
+  At or above the amount you set (before card fees), the kiosk and the phone app ask for a name and a
+  valid email, and the server refuses the payment without them. Monthly gifts always need both, as
+  before; tuition is not affected. An app that has not been updated does not know to ask, so its larger
+  gifts are refused once this is on.
+- **Fixed (phone app):** if nobody had picked a campaign, a gift went to the main campaign even when the
+  screen showed another one. It now goes to the one on screen.
+- **Fixed (kiosk): an error from a canceled gift could appear over the next donor's.** Canceling did not
+  stop the request already sent, and its late failure replaced whatever was on screen. The same fix
+  covers typed cards, the reader, tuition payments and the Student ID lookup.
+- **CI:** both Android apps now have tests, and nothing publishes unless they pass. Stripe's reader SDK
+  never starts in the kiosk's tests, which is what used to make two of them fail now and then.
+
 ### 0.15.0-dev.2
 - **CI:** `.github/workflows/cla.yml` now documents the repository Actions policy the CLA check
   depends on. Since 2 December 2026 GitHub blocks `pull_request_target` on public repositories unless
