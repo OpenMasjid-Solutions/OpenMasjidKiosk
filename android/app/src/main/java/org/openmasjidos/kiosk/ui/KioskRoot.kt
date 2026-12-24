@@ -26,9 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import org.openmasjidos.kiosk.KioskViewModel
-import org.openmasjidos.kiosk.Overlay
+import org.openmasjidos.kiosk.ManualEntry
+import org.openmasjidos.kiosk.ManualResult
 import org.openmasjidos.kiosk.Phase
 import org.openmasjidos.kiosk.R
+import org.openmasjidos.kiosk.UiState
 import org.openmasjidos.kiosk.ui.theme.InkMutedDark
 import org.openmasjidos.kiosk.ui.theme.bestTextOn
 
@@ -95,7 +97,7 @@ fun KioskRoot(
     //  the same config flow and re-asserts on resume, which is more robust than a one-shot effect here.)
 
     // Keyed/manual card entry runs Stripe.js Card Element (card fields only — no Link/bank) in an in-app
-    // WebView (ManualCardWebView), presented as a full-screen overlay below when a keyed PaymentIntent is
+    // WebView (ManualCardWebView), which replaces the giving screen below while a keyed PaymentIntent is
     // pending. Unlike Stripe's PaymentSheet (which opens an external Chrome Custom Tab for 3DS that a
     // device-owner Lock Task kiosk blocks), the WebView keeps everything in-app. The VM verifies the
     // result server-side before recording, same as the reader. The PAN is entered into Stripe's iframe,
@@ -128,16 +130,23 @@ fun KioskRoot(
                 onExit = onExitKiosk,
             )
 
-            else -> { // Paired — boot straight into the giving home (campaign tabs; no attract screen)
-                GivingHome(vm = vm, ui = ui)
-                when (ui.overlay) {
-                    Overlay.None -> Unit // maintenance is reached by 10 rapid taps on the giving-screen background
-                    Overlay.Pin -> PinPad(
+            // Paired — boot straight into the giving home (campaign tabs; no attract screen). Maintenance
+            // is reached by 10 rapid taps on the giving-screen background.
+            else -> PairedSurface(
+                overlay = ui.overlay,
+                // Keyed card entry (Stripe.js Card Element in a WebView), full-screen while a keyed
+                // PaymentIntent is pending. Stays in-app, so Lock Task never blocks it.
+                cardEntry = manual?.let { m -> { CardEntry(m, ui, vm::onManualResult) } },
+                pin = {
+                    PinPad(
                         state = ui.pin,
                         onSubmit = vm::submitPin,
                         onCancel = vm::closeOverlay,
+                        onActivity = vm::onUserActivity,
                     )
-                    Overlay.Maintenance -> MaintenanceScreen(
+                },
+                maintenance = {
+                    MaintenanceScreen(
                         diagnostics = ui.diagnostics,
                         reader = ui.reader,
                         locationId = ui.config?.locationId.orEmpty(),
@@ -161,32 +170,34 @@ fun KioskRoot(
                         onRePair = vm::rePair,
                         onExit = onExitKiosk,
                     )
-                }
-            }
-        }
-        // Keyed card entry (Stripe.js Card Element in a WebView) — a full-screen overlay on top of
-        // everything while a keyed PaymentIntent is pending. Stays in-app, so Lock Task never blocks it.
-        manual?.let { m ->
-            // The page paints its Pay button in the campaign's accent, so it is handed the INK for that
-            // fill too, worked out here by the same rule as every accent button on the giving screen
-            // (bestTextOn). Set the ink with the fill, or not at all (spec §3): the page used to keep a
-            // fixed near-black, which on a deep custom accent measured 1.8:1. The accent goes through
-            // accentOf as well, so a blank or malformed campaign colour becomes the kiosk default here
-            // exactly as it does on the giving screen, instead of reaching the page as-is.
-            val accent = accentOf(ui.activeCampaign)
-            // The masjid's own currency when the PaymentIntent names none; dollars only as a last resort.
-            val currency = m.currency.ifBlank { ui.config?.currency.orEmpty() }.ifBlank { "USD" }
-            ManualCardWebView(
-                clientSecret = m.clientSecret,
-                publishableKey = m.publishableKey,
-                accentHex = accent.toHex(),
-                onAccentHex = bestTextOn(accent).toHex(),
-                payLabel = if (m.chargeMinor > 0) "Pay ${formatMoney(m.chargeMinor, currency)}" else "Pay",
-                amountLabel = ui.config?.masjidName?.takeIf { it.isNotBlank() } ?: "",
-                onResult = vm::onManualResult,
+                },
+                giving = { GivingHome(vm = vm, ui = ui) },
             )
         }
     }
+}
+
+/** The keyed-entry card form, painted in the active campaign's colours. */
+@Composable
+private fun CardEntry(m: ManualEntry, ui: UiState, onResult: (ManualResult, String?) -> Unit) {
+    // The page paints its Pay button in the campaign's accent, so it is handed the INK for that
+    // fill too, worked out here by the same rule as every accent button on the giving screen
+    // (bestTextOn). Set the ink with the fill, or not at all (spec §3): the page used to keep a
+    // fixed near-black, which on a deep custom accent measured 1.8:1. The accent goes through
+    // accentOf as well, so a blank or malformed campaign colour becomes the kiosk default here
+    // exactly as it does on the giving screen, instead of reaching the page as-is.
+    val accent = accentOf(ui.activeCampaign)
+    // The masjid's own currency when the PaymentIntent names none; dollars only as a last resort.
+    val currency = m.currency.ifBlank { ui.config?.currency.orEmpty() }.ifBlank { "USD" }
+    ManualCardWebView(
+        clientSecret = m.clientSecret,
+        publishableKey = m.publishableKey,
+        accentHex = accent.toHex(),
+        onAccentHex = bestTextOn(accent).toHex(),
+        payLabel = if (m.chargeMinor > 0) "Pay ${formatMoney(m.chargeMinor, currency)}" else "Pay",
+        amountLabel = ui.config?.masjidName?.takeIf { it.isNotBlank() } ?: "",
+        onResult = onResult,
+    )
 }
 
 /** "#rrggbb" for an opaque colour, for handing a campaign colour to the keyed-entry web page. */

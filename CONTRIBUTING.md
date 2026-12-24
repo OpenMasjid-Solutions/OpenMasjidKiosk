@@ -37,14 +37,14 @@ is always the last release and only the maintainer moves it. See the Branching p
 ```bash
 cd server && npm install && npm run build && npm run typecheck:tests && npm test
 cd web    && npm install && npm run build               # tsc + vite build
-cd android && ./gradlew assembleDebug                    # needs JDK 17+ and the Android SDK
+cd android && ./gradlew :app:testDebugUnitTest assembleDebug  # needs JDK 17+ and the Android SDK
 ```
 
-CI runs the first two on every pull request and on every push to `dev` and `main` that builds an
+CI runs the first two and the Android tests on every pull request and on every push to `dev` and `main` that builds an
 image (`.github/workflows/test.yml`, called from `build-image.yml`, whose `paths-ignore` skips a
-push that touches only docs, `LICENSE`, `screenshots/` or `docker-compose.yml`), and **no image is published unless they pass**. The Android build
-runs as part of the image pipeline — and since there is no Android SDK on most dev machines, that
-job is in practice the only compile check the Kotlin gets.
+push that touches only docs, `LICENSE`, `screenshots/` or `docker-compose.yml`), and **no image is published unless they pass**. The APKs are
+built as part of the image pipeline — and since there is no Android SDK on most dev machines, CI is
+in practice the only compile check the Kotlin gets.
 
 `npm run typecheck:tests` is separate from `npm run build` on purpose: `tsconfig.json` excludes
 `*.test.ts` (they run from source under tsx, which strips types without checking them), so the tests

@@ -5,6 +5,7 @@ package org.openmasjidos.kiosk
 
 import android.app.Application
 import android.os.Build
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -396,7 +397,12 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { runCatching { repo.fetchConfig() } }
         viewModelScope.launch {
             repo.pairing.collect { pairing ->
-                if (pairing != null) startHeartbeatLoop() else stopHeartbeatLoop()
+                if (pairing != null) {
+                    startHeartbeatLoop()
+                } else {
+                    stopHeartbeatLoop()
+                    stopPayment()
+                }
             }
         }
         // Keep the kiosk's reader connected with no setup, as soon as a card-reader Location is
@@ -517,8 +523,33 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun updateGiving(f: (GivingState) -> GivingState) = local.update { it.copy(giving = f(it.giving)) }
 
+    /** Until when (SystemClock.elapsedRealtime) taps start nothing — see [holdTaps]. */
+    private var tapsHeldUntilMs = 0L
+
+    /** Ignore payment taps for a moment after the screen under a finger changes, so the second half of a
+     *  double tap on Cancel can't land on the amount tile that has just appeared there. */
+    private fun holdTaps() {
+        tapsHeldUntilMs = SystemClock.elapsedRealtime() + TAP_HOLD_MS
+    }
+
+    /** Whether starting a payment is refused right now. Every donor action that starts or advances one
+     *  checks this first. Reads [local], never [ui], which lags it by a frame. */
+    private fun paymentsBlocked(): Boolean {
+        val l = local.value
+        return l.overlay != Overlay.None || l.rePair != null || SystemClock.elapsedRealtime() < tapsHeldUntilMs
+    }
+
+    /** Drop a donation that has not reached a card yet, because PIN / maintenance / a lockout is taking
+     *  over the screen. A card already read is money in flight and always runs to its end. */
+    private fun stopPayment() {
+        val step = local.value.giving.step
+        if (step == GivingStep.Processing || step == GivingStep.Thanks || PaymentController.confirming) return
+        cancelGiving()
+    }
+
     /** The parent accepted the tuition + processing-fee total, so the reader may be armed. */
     fun confirmTuitionFee() {
+        if (paymentsBlocked()) return
         feeGate?.complete(true)
     }
 
@@ -554,6 +585,20 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     fun onUserActivity() {
         if (local.value.giving.step == GivingStep.Amount) rescheduleAutoReturn()
         rescheduleIdleReset()
+        reschedulePinTimeout()
+    }
+
+    private var pinTimeoutJob: Job? = null
+
+    /** Close a PIN pad nobody has touched for a minute, so an accidental or abandoned one doesn't keep
+     *  donors out. Re-armed when it opens and on every key. */
+    private fun reschedulePinTimeout() {
+        pinTimeoutJob?.cancel()
+        if (local.value.overlay != Overlay.Pin) return
+        pinTimeoutJob = viewModelScope.launch {
+            delay(PIN_IDLE_MS)
+            if (local.value.overlay == Overlay.Pin) closeOverlay()
+        }
     }
 
     /** Reset an ABANDONED donation (Details/Card/Error left untouched) back to a fresh giving screen,
@@ -607,6 +652,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
      *  keyed on the campaign id, which doesn't change). Wiping it left the Fees tab headed with the
      *  bare campaign title after every timeout. Everything about the FAMILY goes. */
     private fun resetGiving() {
+        holdTaps()
         tuitionHardResetJob?.cancel()
         val shell = local.value.giving.tuition
         updateGiving {
@@ -675,6 +721,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     /** Pick an amount (minor units). For a large gift (≥ the admin's threshold) we first suggest a
      *  cheaper way to give (bank transfer / Zelle); otherwise proceed to details/card. */
     fun chooseAmount(amountMinor: Long) {
+        if (paymentsBlocked()) return
         if (amountMinor <= 0) return
         cancelAutoReturn() // a donation is starting — don't yank the donor back to the main tab
         val cfg = ui.value.config
@@ -691,6 +738,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** From the large-donation suggestion, the donor chose to give by card anyway. */
     fun proceedDespiteLargeAmount() {
+        if (paymentsBlocked()) return
         val amt = local.value.giving.amountMinor
         if (amt <= 0) { resetGiving(); return }
         proceedAfterAmount(amt)
@@ -721,6 +769,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Continue from the details step (validating required name/email; both required for monthly). */
     fun submitDetails() {
+        if (paymentsBlocked()) return
         val cfg = ui.value.config
         val g = local.value.giving
         val nameRequired = g.monthly || cfg?.namePolicy == "required"
@@ -919,7 +968,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** From the Card step (with a reader connected) the donor chose to type their card instead. The
      *  button is only shown when manual entry is enabled, so this just starts the keyed flow. */
-    fun enterManually() = startManualCollect()
+    fun enterManually() {
+        if (paymentsBlocked()) return
+        startManualCollect()
+    }
 
     /** The UI finished presenting the manual card form — verify with Stripe + record, or handle a
      *  cancel/failure. Never trusts the sheet's word: a donation is recorded only after /complete. */
@@ -1174,6 +1226,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     fun payTuitionAmount(amountMinor: Long, studentKey: String = "") = payTuitionInternal(amountMinor, studentKey)
 
     private fun payTuitionInternal(amountMinor: Long?, studentKey: String) {
+        if (paymentsBlocked()) return
         val t = local.value.giving.tuition ?: return
         val readerConnected = ui.value.reader.conn == ReaderConn.Connected
         if (!readerConnected) {
@@ -1358,6 +1411,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             local.update {
                 it.copy(overlay = if (hasPin) Overlay.Pin else Overlay.Maintenance, maintUnlockedViaPin = false)
             }
+            stopPayment()
+            reschedulePinTimeout()
         }
     }
 
@@ -1369,6 +1424,11 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             local.update { it.copy(pin = it.pin.copy(verifying = true, wrong = false)) }
             val ok = hash.isNotBlank() && repo.verifyPin(pin, hash)
+            // Cancelled (or timed out) while checking: closeOverlay cleared `verifying`, so this answer
+            // belongs to a pad that is gone and must not open maintenance. A WRONG one still counts
+            // below, or Cancel would be a way round the backoff.
+            val abandoned = local.value.let { it.overlay != Overlay.Pin || !it.pin.verifying }
+            if (ok && abandoned) return@launch
             if (ok) {
                 repo.log("info", "kiosk_unlocked")
                 local.update { it.copy(overlay = Overlay.Maintenance, pin = PinState(), maintUnlockedViaPin = true) }
@@ -1376,21 +1436,25 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 val attempts = local.value.pin.attempts + 1
                 val until = backoffUntil(attempts)
-                local.update { it.copy(pin = it.pin.copy(verifying = false, wrong = true, attempts = attempts, lockedUntilMs = until)) }
+                local.update { it.copy(pin = it.pin.copy(verifying = false, wrong = !abandoned, attempts = attempts, lockedUntilMs = until)) }
                 runCatching { repo.store.savePinLockout(attempts, until) }
                 repo.log("warn", "pin_failed")
             }
         }
     }
 
-    fun closeOverlay() = local.update {
-        it.copy(overlay = Overlay.None, pin = it.pin.copy(wrong = false), maintUnlockedViaPin = false)
+    fun closeOverlay() {
+        holdTaps()
+        local.update {
+            it.copy(overlay = Overlay.None, pin = it.pin.copy(verifying = false, wrong = false), maintUnlockedViaPin = false)
+        }
     }
 
     /** Wipe the local pairing and return to the pairing screen (re-pair / after revoke). */
     fun rePair() {
         viewModelScope.launch {
             repo.clearPairing()
+            holdTaps()
             local.update {
                 it.copy(
                     overlay = Overlay.None,
@@ -1428,8 +1492,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                         // repo already wiped the pairing → the pairing flow flips us to Unpaired,
                         // returning the volunteer to the pairing screen (no lockout for a revoke).
                         local.update { it.copy(online = false) }
-                    HeartbeatOutcome.CertMismatch ->
+                    HeartbeatOutcome.CertMismatch -> {
                         local.update { it.copy(rePair = RePairReason.CertChanged, online = false) }
+                        stopPayment()
+                    }
                     HeartbeatOutcome.NetworkError ->
                         local.update { it.copy(online = false) }
                     HeartbeatOutcome.NotPaired -> return@launch
@@ -1537,6 +1603,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // window below. Bumped from 7 → 10 to further lock the kiosk down.
         const val SECRET_TAPS = 10
         const val SECRET_WINDOW_MS = 3_000L
+        // How long payment taps are ignored after an overlay closes or the flow resets (holdTaps).
+        const val TAP_HOLD_MS = 500L
+        // How long the PIN pad stays up with no key pressed.
+        const val PIN_IDLE_MS = 60_000L
         const val FREE_ATTEMPTS = 3
         const val BACKOFF_BASE_SECONDS = 5L
         const val MAX_BACKOFF_SECONDS = 300L

@@ -115,10 +115,10 @@ Built since the slice plan ran out, each worth knowing about architecturally:
 ## What CI checks (and what it still cannot)
 
 `.github/workflows/test.yml` runs the server suite (`tsc`, `tsc -p tsconfig.test.json`,
-`node --test`) and the web build on every push to `dev`/`main` **and on every pull request**, and
+`node --test`), the web build and the kiosk app's JVM tests (Robolectric) on every push to `dev`/`main` **and on every pull request**, and
 `build-image.yml` will not publish an image unless it is green. (On a push it runs from
 `build-image.yml`, so a push touching only that workflow's `paths-ignore` files — docs, `LICENSE`,
-`screenshots/`, `docker-compose.yml` — runs neither.)
+`screenshots/`, `docker-compose.yml` — runs none of them.)
 
 That gate is new as of 0.12.0, and its absence is worth recording rather than quietly fixing: for
 the whole of 0.1.0–0.11.0 **CI never ran `npm test` at all.** The Dockerfile's `npm run build`

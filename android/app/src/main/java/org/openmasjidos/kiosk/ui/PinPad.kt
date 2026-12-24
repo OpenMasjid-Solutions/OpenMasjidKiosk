@@ -55,12 +55,14 @@ private const val MAX_PIN_LENGTH = 12
  * screen's background — not a corner, which on a multi-appeal kiosk is a campaign tab).
  * The entered digits live in local state and are handed to the ViewModel for OFFLINE scrypt
  * verification. Backoff/lockout is enforced by [state.lockedUntilMs] (computed in the VM).
+ * [onActivity] fires on every key, so the VM can close a pad nobody is using.
  */
 @Composable
 fun PinPad(
     state: PinState,
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
+    onActivity: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var entry by remember { mutableStateOf("") }
@@ -132,6 +134,7 @@ fun PinPad(
                     Row(horizontalArrangement = Arrangement.spacedBy(KEY_GAP)) {
                         row.forEach { d ->
                             Key(label = d, enabled = enabled) {
+                                onActivity()
                                 if (entry.length < MAX_PIN_LENGTH) entry += d
                             }
                         }
@@ -152,9 +155,11 @@ fun PinPad(
                         enabled = enabled && entry.isNotEmpty(),
                         modifier = Modifier.weight(1f),
                     ) {
+                        onActivity()
                         entry = entry.dropLast(1)
                     }
                     Key(label = "0", enabled = enabled) {
+                        onActivity()
                         if (entry.length < MAX_PIN_LENGTH) entry += "0"
                     }
                     SmallKey(
@@ -163,6 +168,7 @@ fun PinPad(
                         emphasised = true,
                         modifier = Modifier.weight(1f),
                     ) {
+                        onActivity()
                         onSubmit(entry)
                     }
                 }

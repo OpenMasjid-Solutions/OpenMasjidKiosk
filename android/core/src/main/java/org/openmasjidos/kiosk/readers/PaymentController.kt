@@ -28,6 +28,10 @@ object PaymentController {
 
     @Volatile private var collectCancelable: Cancelable? = null
 
+    /** True from the card being read until Stripe answers: too late to cancel, so callers must not. */
+    @Volatile var confirming = false
+        private set
+
     /**
      * retrieve(clientSecret) → collectPaymentMethod (reader prompts tap/insert/swipe) →
      * confirmPaymentIntent. Returns the confirmed PaymentIntent id; throws [TerminalException]
@@ -52,7 +56,12 @@ object PaymentController {
         // a tab switch) did not stop the SDK confirming, it only stopped the app from finishing — an
         // authorised card the server was never told about. The caller completes it, as its own
         // NonCancellable block intends.
-        val confirmed = withContext(NonCancellable) { confirm(collected) }
+        confirming = true
+        val confirmed = try {
+            withContext(NonCancellable) { confirm(collected) }
+        } finally {
+            confirming = false
+        }
         // The SDK types the id as nullable; a confirmed PI always has one. Treat a null as failure
         // (the caller runCatching { … } maps the thrown error to the "try again" path).
         return confirmed.id ?: error("Confirmed payment has no id")

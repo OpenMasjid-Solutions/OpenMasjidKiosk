@@ -25,6 +25,9 @@ bouncycastle = "1.78.1"      # SCrypt PIN verification (lightweight crypto API, 
 # Slice 5 (card reader): Stripe Terminal SDK for the M2 over Bluetooth AND USB. The umbrella
 # artifact bundles the core + physical-reader (BT/USB) support. minSdk floor is 26 (we're 26).
 stripeterminal = "5.6.0"
+# Tests only (JVM unit tests under app/src/test) — none of these reach a release APK.
+junit = "4.13.2"
+robolectric = "4.14.1"
 # Keyed/manual card entry needs NO Stripe SDK: it runs Stripe.js in the WebView above
 # (androidxWebkit + assets/kioskpay.html). `stripepayments = "20.44.0"` (the PaymentSheet umbrella
 # artifact) was removed on 2026-08-17 — it had outlived that migration and no source file ever
@@ -52,6 +55,12 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 bouncycastle = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
 # Slice 5: Stripe Terminal Android SDK (Bluetooth + USB M2 reader, connection tokens, updates).
 stripe-terminal = { group = "com.stripe", name = "stripeterminal", version.ref = "stripeterminal" }
+
+# Tests only:
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+androidx-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+androidx-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

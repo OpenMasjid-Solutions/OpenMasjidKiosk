@@ -116,3 +116,30 @@ jobs:
             exit 1
           fi
           echo "ok — nothing in dist/ is fetched from another host"
+
+  # The kiosk app's screens and ViewModel, run on the JVM (Robolectric) — no tablet, reader or Stripe
+  # key, so no payment can happen. They exist because a tap beside the exit-PIN keypad once started a
+  # real payment on the amount tile underneath it.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # a stuck test must fail the run, not hold up a release for six hours
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-java@d7793b545071e98d581d3bf084a51c3213318a07 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        with:
+          packages: platform-tools # the default list asks for `tools`, which no longer exists
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Run the kiosk app's tests
+        run: ./gradlew --no-daemon :app:testDebugUnitTest
