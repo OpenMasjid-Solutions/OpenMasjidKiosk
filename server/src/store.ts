@@ -1478,6 +1478,15 @@ export class Store {
     this.setRaw('remote_adoption', on ? '1' : '0');
   }
 
+  /** Whether an admin may open a kiosk's screen from Admin → Devices. ON unless switched off: it still
+   *  needs the Accessibility permission, which someone turns on at the tablet itself. */
+  getRemoteScreen(): boolean {
+    return this.getRaw('remote_screen') !== '0';
+  }
+  setRemoteScreen(on: boolean): void {
+    this.setRaw('remote_screen', on ? '1' : '0');
+  }
+
   /** GIVING_DEFAULTS in the CURRENT currency's scale — the only form in which anything reads them. For
    *  a 2-decimal currency this is GIVING_DEFAULTS exactly. */
   private givingDefaults(): GivingConfig {

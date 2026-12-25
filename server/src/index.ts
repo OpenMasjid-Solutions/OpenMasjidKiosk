@@ -45,6 +45,7 @@ import {
 import { escapeHtml, renderMonthlyStarted, renderReceipt, renderRefund, type ReceiptContext } from './email';
 import { studentsInfo, studentsIdentify, studentsLookup, recordStudentPayment, checkStudentPayment, createTuitionSession, getTuitionSession, computeTuitionAmount, studentKey, dueCents, billingConfigured, grossUpForStudentsFee, kioskFeeRate, MIN_TUITION_CENTS, MAX_TUITION_CENTS } from './students';
 import { GlobalAttemptBudget, LoginLimiter } from './rateLimit';
+import { END_WORDS, REMOTE_ACTIONS, RemoteScreens, TABLET_STATES } from './remote-screen';
 import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply, validFollowUpToken } from './commands';
 import { blockedOverTunnel } from './tunnel';
 import { CSV_BOM, donationCsvRows, toCsv } from './csv';
@@ -301,12 +302,12 @@ async function main(): Promise<void> {
     target: string,
     detail: string,
   ): Promise<void> => {
-    let actor = 'admin (local password)';
-    if (ssoConfigured()) {
-      const who = await probePlatform(req.headers.cookie).catch(() => null);
-      actor = who?.username ? `${who.username} (OpenMasjidOS)` : 'admin (signed in, name unknown)';
-    }
-    store.recordAudit({ action, target, detail, actor, source: req.socket.remoteAddress ?? '' });
+    store.recordAudit({ action, target, detail, actor: await actorOf(req), source: req.socket.remoteAddress ?? '' });
+  };
+  const actorOf = async (req: import('fastify').FastifyRequest): Promise<string> => {
+    if (!ssoConfigured()) return 'admin (local password)';
+    const who = await probePlatform(req.headers.cookie).catch(() => null);
+    return who?.username ? `${who.username} (OpenMasjidOS)` : 'admin (signed in, name unknown)';
   };
   /** Over the tunnel, only OpenMasjidOS's word counts — asked on every request (cached 45 s), never a
    *  session of ours. The platform's ingress strips every platform cookie and puts back this app's
@@ -1407,10 +1408,118 @@ async function main(): Promise<void> {
   const deviceView = (d: Device) => ({
     ...d,
     online: !!d.lastSeen && Date.now() - Date.parse(d.lastSeen) < ONLINE_MS,
+    remoteScreen: remoteReady.get(d.id) ?? '',
   });
 
   // Admin: list the fleet.
-  app.get('/api/admin/devices', { preHandler: requireAdmin }, async () => ({ data: { devices: store.listDevices().map(deviceView) } }));
+  app.get('/api/admin/devices', { preHandler: requireAdmin }, async () => ({
+    data: { devices: store.listDevices().map(deviceView), remoteScreenAllowed: store.getRemoteScreen() },
+  }));
+
+  // ── Remote screen: an admin sees and controls a tablet ──────────────────────
+  // See remote-screen.ts. Plain requests, so requireAdmin and authDevice judge every single one.
+  /** What each tablet last said about it ('ready' | 'off' | 'unsupported'); '' = an older kiosk app. */
+  const remoteReady = new Map<string, string>();
+  const remotes = new RemoteScreens((s, reason, ms) => {
+    const name = store.getDevice(s.deviceId)?.name ?? '';
+    const lasted = `${Math.floor(ms / 60_000)} min ${Math.floor((ms % 60_000) / 1000)} s`;
+    store.recordAudit({
+      action: 'remote_screen_ended',
+      target: s.deviceId,
+      detail: `screen of kiosk "${name}" closed after ${lasted} — ${END_WORDS[reason]}`,
+      actor: s.actor,
+      source: s.source,
+    });
+    store.addLogs(s.deviceId, [{ level: 'info', event: 'remote_screen_ended', detail: `${s.actor}, ${lasted}: ${END_WORDS[reason]}` }]);
+  });
+  setInterval(() => remotes.sweep(), 1000).unref();
+  const remoteIds = (req: import('fastify').FastifyRequest) => req.params as { id: string; session: string };
+
+  app.put('/api/admin/remote-screen', { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = z.object({ allow: z.boolean() }).safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Please try again.' });
+    store.setRemoteScreen(parsed.data.allow);
+    if (!parsed.data.allow) remotes.endAll('switched_off');
+    await audit(req, 'remote_screen_setting', '', parsed.data.allow ? 'remote screen switched on' : 'remote screen switched off');
+    return { data: { remoteScreenAllowed: store.getRemoteScreen() } };
+  });
+
+  app.post('/api/admin/devices/:id/remote', { preHandler: requireAdmin }, async (req, reply) => {
+    const { id } = remoteIds(req);
+    const parsed = z.object({ takeOver: z.boolean().optional() }).safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'Please try again.' });
+    const actor = await actorOf(req);
+    const d = store.getDevice(id);
+    if (!d || d.revoked) return reply.code(404).send({ error: 'Kiosk not found.' });
+    if (!store.getRemoteScreen()) return reply.code(403).send({ error: 'Remote screen is switched off on this page.' });
+    const view = deviceView(d);
+    if (!view.online) return reply.code(409).send({ error: 'This kiosk is offline, so its screen can’t be opened.' });
+    if (view.remoteScreen !== 'ready') return reply.code(409).send({ error: 'Remote screen isn’t turned on at this tablet yet.' });
+    const started = remotes.start(id, actor, req.socket.remoteAddress ?? '', parsed.data.takeOver === true);
+    if ('busy' in started) return { data: { busy: started.busy } };
+    store.recordAudit({ action: 'remote_screen_started', target: id, detail: `screen of kiosk "${d.name}" opened`, actor, source: req.socket.remoteAddress ?? '' });
+    store.addLogs(id, [{ level: 'info', event: 'remote_screen_started', detail: actor }]);
+    return { data: { session: started.session.id } };
+  });
+
+  app.delete('/api/admin/devices/:id/remote/:session', { preHandler: requireAdmin }, async (req) => {
+    const { id, session } = remoteIds(req);
+    remotes.end(id, 'disconnected', session);
+    return { data: { ok: true } };
+  });
+
+  // The newest picture (as a JPEG, its details in headers) or, without one, the state as JSON.
+  app.get('/api/admin/devices/:id/remote/:session/frame', { preHandler: requireAdmin }, async (req, reply) => {
+    const { id, session } = remoteIds(req);
+    const after = Number((req.query as { after?: string }).after) || 0;
+    const v = await remotes.view(id, session, after, 10_000);
+    reply.header('cache-control', 'no-store');
+    const { frame, ...about } = v;
+    if (!frame) return { data: about };
+    reply.header('x-remote-about', JSON.stringify(about));
+    return reply.type('image/jpeg').send(frame);
+  });
+
+  const at = z.number().min(0).max(1);
+  const picture = z.number().int().min(0);
+  const RemoteInput = z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('tap'), picture, x: at, y: at }),
+    z.object({ kind: z.literal('drag'), picture, x: at, y: at, x2: at, y2: at, ms: z.number().int().min(50).max(1000) }),
+    z.object({ kind: z.literal('action'), picture, action: z.enum(REMOTE_ACTIONS) }),
+    z.object({ kind: z.literal('stay') }),
+  ]);
+  app.post('/api/admin/devices/:id/remote/:session/input', { preHandler: requireAdmin }, async (req, reply) => {
+    const { id, session } = remoteIds(req);
+    const parsed = RemoteInput.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'That didn’t reach the kiosk. Please try again.' });
+    const did = remotes.input(id, session, parsed.data);
+    if (did === 'ok') return { data: { ok: true } };
+    const why = { ended: 'The connection to the kiosk has ended.', paused: 'The kiosk is private right now, so nothing was pressed.', busy: 'The kiosk is still catching up. Please wait a moment.' };
+    return reply.code(409).send({ error: why[did] });
+  });
+
+  // The tablet's side: one request after another, each bringing its screen and taking back what the
+  // admin did. A JPEG body is a new picture, no body means nothing changed or nothing may be shown.
+  await app.register(async (tablet) => {
+    tablet.addContentTypeParser('image/jpeg', { parseAs: 'buffer', bodyLimit: 512 * 1024 }, (_req, body, done) => done(null, body));
+    const About = z.object({
+      state: z.enum(TABLET_STATES),
+      picture: z.coerce.number().int().min(0).default(0),
+      rotation: z.coerce.number().refine((r) => [0, 90, 180, 270].includes(r)).default(0),
+      wait: z.coerce.number().int().min(0).max(1500).default(1000),
+    });
+    tablet.post('/api/kiosk/remote/:session', async (req, reply) => {
+      const d = authDevice(req, reply);
+      if (!d) return;
+      const about = About.safeParse(req.query);
+      const jpeg = Buffer.isBuffer(req.body) ? req.body : null;
+      const isJpeg = jpeg !== null && jpeg.length > 3 && jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg[2] === 0xff;
+      if (!about.success || (jpeg && !isJpeg)) return reply.code(400).send({ error: 'That wasn’t a screen report.' });
+      const { state, picture: n, rotation, wait } = about.data;
+      const commands = await remotes.report(d.id, remoteIds(req).session, { state, frame: state === 'live' ? jpeg : null, picture: n, rotation }, wait);
+      return { data: { ended: commands === null, commands: commands ?? [] } };
+    });
+  });
 
   // Admin: mint a single-use 6-digit pairing code (TTL 10 min) to type into a tablet.
   app.post('/api/admin/devices/pair-code', { preHandler: requireAdmin }, async () => ({ data: store.createPairingCode(makePairingCode()) }));
@@ -1463,6 +1572,8 @@ async function main(): Promise<void> {
     const id = (req.params as { id: string }).id;
     const name = store.getDevice(id)?.name ?? '';
     store.revokeDevice(id);
+    remotes.end(id, 'kiosk_removed');
+    remoteReady.delete(id);
     await audit(req, 'device.revoke', id, name ? `kiosk "${name}" removed — its token no longer works` : 'kiosk removed');
     return { data: { ok: true } };
   });
@@ -2497,6 +2608,7 @@ ${body}
     // (This field outlived the "open update" flag it was added for, and went unread until 0.14.0.)
     // Absent, from an older tablet, counts as foreground — which is what that tablet always got.
     foreground: z.boolean().optional(),
+    remoteScreen: z.enum(['ready', 'off', 'unsupported']).optional(),
   });
   // ── Reader-offline alert (derived from the heartbeat's readerStatus) ─────────
   // The tablet already reports its reader status every heartbeat, so we detect a real outage here —
@@ -2561,6 +2673,7 @@ ${body}
     const parsed = HeartbeatBody.safeParse(req.body ?? {});
     if (parsed.success) {
       store.updateHeartbeat(d.id, parsed.data);
+      if (parsed.data.foreground !== false) remoteReady.set(d.id, parsed.data.remoteScreen ?? '');
       // Watch the reported reader status for a sustained outage (fail-soft; never blocks the beat).
       if (parsed.data.readerStatus) noteReaderStatus(d.id, d.name, parsed.data.readerStatus, d.readerSerial);
     }
@@ -2570,6 +2683,8 @@ ${body}
         identify: parsed.success && parsed.data.foreground === false ? false : store.consumeIdentify(d.id),
         latestAppVersion: config.version, // the APK version bundled in this server image (info only)
         revoked: false,
+        // Only the running kiosk can show its screen, never the background check-in.
+        remote: parsed.success && parsed.data.foreground === false ? '' : remotes.wanted(d.id),
       },
     };
   });
