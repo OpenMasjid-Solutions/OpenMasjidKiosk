@@ -194,6 +194,29 @@ fun kioskPermissionRows(context: Context): List<PermRow> {
     return rows
 }
 
+/**
+ * Google Play Protect, which can block updates that don't come from the Play Store and warn about the
+ * remote screen's permission: "on", "off", "none" (no Play Store on this tablet) or "unknown". An app can
+ * only read this, never change it, and Android may refuse to say.
+ */
+fun playProtect(context: Context): String {
+    if (runCatching { context.packageManager.getPackageInfo(PLAY_STORE, 0) }.isFailure) return "none"
+    return when (runCatching { Settings.Global.getInt(context.contentResolver, "package_verifier_user_consent") }.getOrNull()) {
+        1 -> "on"
+        0, -1 -> "off"
+        else -> "unknown"
+    }
+}
+
+/** Play Protect's own page, or the Play Store it can be reached from (profile picture → Play Protect). */
+fun playProtectIntent(context: Context): Intent? {
+    val page = Intent().setComponent(ComponentName("com.google.android.gms", "com.google.android.gms.security.settings.VerifyAppsSettingsActivity"))
+    val found = runCatching { context.packageManager.resolveActivity(page, 0) }.getOrNull()?.activityInfo
+    return if (found?.exported == true) page else context.packageManager.getLaunchIntentForPackage(PLAY_STORE)
+}
+
+private const val PLAY_STORE = "com.android.vending"
+
 /** "3 of 7 set" — required rows only, so an optional switch never reads as a broken kiosk. */
 fun requiredSet(rows: List<PermRow>): Int = rows.count { it.required && it.state == PermState.Granted }
 

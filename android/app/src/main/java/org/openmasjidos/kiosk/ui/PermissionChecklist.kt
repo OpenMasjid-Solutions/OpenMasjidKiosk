@@ -51,6 +51,8 @@ import org.openmasjidos.kiosk.kiosk.PermFix
 import org.openmasjidos.kiosk.kiosk.PermRow
 import org.openmasjidos.kiosk.kiosk.PermState
 import org.openmasjidos.kiosk.kiosk.kioskPermissionRows
+import org.openmasjidos.kiosk.kiosk.playProtect
+import org.openmasjidos.kiosk.kiosk.playProtectIntent
 import org.openmasjidos.kiosk.kiosk.requiredMissingFirst
 import org.openmasjidos.kiosk.kiosk.requiredSet
 import org.openmasjidos.kiosk.kiosk.requiredTotal
@@ -72,6 +74,9 @@ import org.openmasjidos.kiosk.ui.theme.WarningDark
  */
 class KioskPermissions(
     val rows: List<PermRow>,
+    /** Play Protect is on, or may be ([org.openmasjidos.kiosk.kiosk.playProtect]). */
+    val playProtect: String,
+    val openPlayProtect: () -> Unit,
     private val blocked: Set<String>,
     private val onAsk: (List<String>) -> Unit,
     private val onOpen: (PermRow) -> Unit,
@@ -114,6 +119,8 @@ fun rememberKioskPermissions(
 
     val rows = remember(refresh, isDeviceOwner) { kioskPermissionRows(context) }
 
+    val protect = remember(refresh) { playProtect(context) }
+
     // Permissions Android will no longer show a dialog for, because they were denied twice (or the
     // tablet's policy blocks them). Without this the button would be a dead end: launch() returns
     // "denied" instantly, nothing appears on screen, and the row never turns green no matter how
@@ -137,6 +144,11 @@ fun rememberKioskPermissions(
 
     return KioskPermissions(
         rows = rows,
+        playProtect = protect,
+        openPlayProtect = {
+            onLeaveLockdown()
+            playProtectIntent(context)?.let(onOpenIntent)
+        },
         blocked = blocked,
         onAsk = {
             onLeaveLockdown()
@@ -170,6 +182,21 @@ fun PermissionChecklist(permissions: KioskPermissions, isDeviceOwner: Boolean) {
     }
 
     Spacer(Modifier.height(12.dp))
+
+    // Not one of the counted rows: the kiosk works with it on, and Android may not say whether it is.
+    if (permissions.playProtect == "on" || permissions.playProtect == "unknown") {
+        val on = permissions.playProtect == "on"
+        SectionCard(
+            title = stringResource(R.string.play_protect_title),
+            trailing = {
+                Pill(stringResource(if (on) R.string.play_protect_on else R.string.perm_state_unknown), WarningDark)
+                PrimaryButton(stringResource(R.string.play_protect_open), onClick = permissions.openPlayProtect)
+            },
+        ) {
+            Hint(stringResource(if (on) R.string.play_protect_body else R.string.play_protect_body_unknown))
+        }
+        Spacer(Modifier.height(12.dp))
+    }
 
     val optional = rows.filter { !it.required }
     var open by remember { mutableStateOf(false) }

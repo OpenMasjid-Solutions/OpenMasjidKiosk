@@ -12,6 +12,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -28,15 +29,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.openmasjidos.kiosk.local.Campaign
 import org.openmasjidos.kiosk.local.Diagnostics
 import org.openmasjidos.kiosk.local.KioskConfig
 import org.openmasjidos.kiosk.local.PairingRecord
 import org.openmasjidos.kiosk.local.isDonorEmail
 import org.openmasjidos.kiosk.kiosk.DeviceStatus
+import org.openmasjidos.kiosk.kiosk.KioskController
+import org.openmasjidos.kiosk.kiosk.NotInstalled
 import org.openmasjidos.kiosk.kiosk.RemoteKiosk
 import org.openmasjidos.kiosk.kiosk.RemoteScreen
 import org.openmasjidos.kiosk.kiosk.RemoteState
+import org.openmasjidos.kiosk.kiosk.installSilently
+import org.openmasjidos.kiosk.kiosk.playProtect
 import org.openmasjidos.kiosk.net.ApiException
 import org.openmasjidos.kiosk.net.Finish
 import org.openmasjidos.kiosk.net.HeartbeatOutcome
@@ -47,6 +53,7 @@ import org.openmasjidos.kiosk.readers.ReaderConn
 import org.openmasjidos.kiosk.readers.ReaderManager
 import org.openmasjidos.kiosk.readers.ReaderTransport
 import org.openmasjidos.kiosk.readers.ReaderUiState
+import java.io.File
 import java.util.UUID
 import org.openmasjidos.kiosk.ui.orientationDegrees
 import org.openmasjidos.kiosk.work.HeartbeatWorker
@@ -338,8 +345,10 @@ data class UiState(
     /** A downloaded APK is ready to install IN-APP (no browser): the UI hands this path to the system
      *  installer, then calls [KioskViewModel.consumeInstallApk]. */
     val installApkPath: String? = null,
-    /** True while the update APK is downloading, so the maintenance button can show progress. */
+    /** True while an update is on its way, so the maintenance button can show it. */
     val updating: Boolean = false,
+    /** Android is replacing this app without asking anyone, and will close it any second. */
+    val installing: Boolean = false,
 ) {
     /** THE lock rule: true only when a donor may be using this screen. Lock Task, the hidden system
      *  bars, the shade guard and the leave-watchdog all follow it. */
@@ -389,13 +398,13 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         /** When a donation is under way, when its return-to-menu countdown started (null = off). */
         val idleReturnStartedMs: Long? = null,
         val latestAppVersion: String = "",
-        // Set when the admin (webui) or a maintainer (10-tap menu) asks this kiosk to update; the UI
-        // opens the APK link in the browser to install (FALLBACK when the in-app download failed).
+        // The UI opens the APK link in the browser to install (FALLBACK when a maintainer's in-app
+        // download failed; an update asked for from the panel never does this).
         val openUpdatePending: Boolean = false,
-        // In-app update: path of a downloaded APK ready to hand to the system installer, and whether a
-        // download is currently in flight (so the maintenance button shows "Downloading…").
+        // In-app update: path of a downloaded APK ready to hand to the system installer.
         val installApkPath: String? = null,
         val updating: Boolean = false,
+        val installing: Boolean = false,
     )
 
     /** No overlay, no exit rights, a fresh PIN pad: nothing opened under one pairing outlives it. */
@@ -428,6 +437,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 pairing.serverUrl.trimEnd('/') + "/download/openmasjidkiosk.apk" else null,
             installApkPath = l.installApkPath,
             updating = l.updating,
+            installing = l.installing,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), UiState())
 
@@ -465,6 +475,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                     startHeartbeatLoop()
                 } else {
                     stopHeartbeatLoop()
+                    panelUpdate?.cancel()
                     stopPayment()
                     ReaderManager.reset()
                     local.update { it.lockedAgain() }
@@ -554,29 +565,103 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     fun onReaderPermissionDenied() =
         ReaderManager.reportError(appContext.getString(R.string.reader_permission_denied))
 
-    // ---- App update (browser install) --------------------------------------------------
-    // Android can't update an ordinary app itself, so "update" = open the server's APK link in the
-    // browser (Chrome) so a person can download + install it — the same path used to install the app
-    // the first time. Triggered either by a maintainer in the 10-tap menu or by the admin from the
-    // webui (delivered on the heartbeat). Both just flip [Local.openUpdatePending]; the UI turns that
-    // into [UiState.openUpdateUrl], opens the browser, then calls [consumeOpenUpdate].
+    // ---- App update --------------------------------------------------------------------
+    // The APK always comes from our own server through the pinned client. A fully locked (device owner)
+    // tablet then installs it by itself; on any other, Android asks a person ("Update"). Asked for by a
+    // maintainer in Kiosk Settings, or by an admin from the panel (on the heartbeat).
 
-    /** Maintainer tapped "Update app". Prefer an IN-APP update: download the APK via the pinned client
-     *  and hand it to the system installer (no browser, so the kiosk lockdown isn't broken by leaving
-     *  to Chrome). Falls back to opening the APK link in the browser only if the download fails.
-     *  Guarded so a double-tap can't start two downloads. */
+    /** Maintainer tapped "Update app". If the download fails, the APK link opens in the browser instead. */
     fun requestAppUpdate() {
         if (local.value.updating) return
         repo.log("info", "app_update_requested", "maintenance")
         local.update { it.copy(updating = true) }
         viewModelScope.launch {
-            val file = repo.downloadUpdateApk()
-            if (file != null) {
-                local.update { it.copy(updating = false, installApkPath = file.absolutePath) }
-            } else {
-                repo.log("warn", "app_update_download_failed", "falling back to browser install")
-                local.update { it.copy(updating = false, openUpdatePending = true) }
+            val file = downloadUpdate()
+            // Whatever stops a silent install, Android's own installer tells the maintainer standing here.
+            if (file != null && KioskController.isDeviceOwner(appContext)) installNow(file)
+            if (file == null) repo.log("warn", "app_update_download_failed", "falling back to browser install")
+            local.update { it.copy(updating = false, installApkPath = file?.absolutePath, openUpdatePending = file == null) }
+        }
+    }
+
+    /** The server's APK, if what arrived really is this app. */
+    private suspend fun downloadUpdate(): File? = repo.downloadUpdateApk()?.takeIf { file ->
+        withContext(Dispatchers.IO) {
+            runCatching { appContext.packageManager.getPackageArchiveInfo(file.path, 0) }.getOrNull()?.packageName == appContext.packageName
+        }
+    }
+
+    /** Device owner only. Returns only if it did NOT work; otherwise Android closes the app in here. */
+    private suspend fun installNow(file: File): NotInstalled {
+        // A card read just before the maintainer came in is still being finished behind Kiosk Settings.
+        while (remote.remoteState() != RemoteState.Live) delay(IDLE_LOOK_MS)
+        local.update { it.copy(installing = true) }
+        return try {
+            installSilently(appContext, file).also { repo.log("warn", "app_update_install_failed", it.why) }
+        } finally {
+            holdTaps()
+            local.update { it.copy(installing = false) }
+        }
+    }
+
+    private var panelUpdate: Job? = null
+
+    /** How far an update asked for from the panel has got, for the next check-in. Null = nothing to say. */
+    private var updateStep: String? = null
+
+    /** An admin asked for this kiosk to be updated. NEVER while a donor is using it: it waits for exactly
+     *  the screens the remote screen may show, before the download and again before the install. */
+    private fun updateFromPanel(version: String) {
+        if (version.isBlank() || local.value.updating || panelUpdate?.isActive == true) return
+        if (!isNewerVersion(version, DeviceStatus.appVersion(appContext))) return
+        local.update { it.copy(updating = true) }
+        panelUpdate = viewModelScope.launch {
+            try {
+                updateStep = "waiting"
+                heldFor(RemoteScreen.CALM_MS, ::unused)
+                updateStep = "downloading"
+                val file = downloadUpdate()
+                if (file == null) {
+                    repo.log("warn", "app_update_download_failed")
+                    updateStep = "failed"
+                    return@launch
+                }
+                updateStep = "waiting"
+                heldFor(RemoteScreen.CALM_MS, ::unused)
+                if (KioskController.isDeviceOwner(appContext)) {
+                    updateStep = "installing"
+                    if (!installNow(file).needsPerson) {
+                        updateStep = "failed"
+                        return@launch
+                    }
+                }
+                updateStep = "prompt"
+                holdTaps(PROMPT_OPENS_MS) // until Android's prompt covers the screen
+                local.update { it.copy(installApkPath = file.absolutePath) }
+                // It can't stay up for ever: donors can't give past it. An admin tapping it from afar has longer.
+                while (withTimeoutOrNull(PROMPT_MS) { delay(PROMPT_OPENS_MS); heldFor(PROMPT_GONE_MS) { RemoteScreen.kioskInFront } } == null) {
+                    if (remoteJob?.isActive == true) continue
+                    RemoteScreen.bringBack(remote)
+                    break
+                }
+                repo.log("info", "app_update_not_installed")
+                updateStep = "closed"
+            } finally {
+                local.update { it.copy(updating = false) }
             }
+        }
+    }
+
+    /** Nobody is giving, paying, typing a PIN or setting up here, and the reader isn't updating itself. */
+    private fun unused() = RemoteScreen.kioskInFront && remote.remoteState() == RemoteState.Live &&
+        ReaderManager.state.value.conn != ReaderConn.Updating
+
+    /** Wait until [ok] has been true for [ms] without a break. */
+    private suspend fun heldFor(ms: Long, ok: () -> Boolean) {
+        var since = SystemClock.elapsedRealtime()
+        while (true) {
+            if (!ok()) since = SystemClock.elapsedRealtime() else if (SystemClock.elapsedRealtime() - since >= ms) return
+            delay(IDLE_LOOK_MS)
         }
     }
 
@@ -618,7 +703,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
      *  checks this first. Reads [local], never [ui], which lags it by a frame. */
     private fun paymentsBlocked(): Boolean {
         val l = local.value
-        return l.overlay != Overlay.None || l.rePair != null || remoteTouching || SystemClock.elapsedRealtime() < tapsHeldUntilMs
+        return l.overlay != Overlay.None || l.rePair != null || l.installing || remoteTouching || SystemClock.elapsedRealtime() < tapsHeldUntilMs
     }
 
     /** Drop a donation that has not reached a card yet, because PIN / maintenance / a lockout is taking
@@ -1671,6 +1756,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 val battery = DeviceStatus.battery(appContext)
                 local.update { it.copy(battery = battery.level, charging = battery.charging) }
                 val reader = ReaderManager.statusForHeartbeat()
+                val step = updateStep
                 when (val outcome = repo.heartbeat(
                     battery.level,
                     battery.charging,
@@ -1678,6 +1764,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                     readerSerial = reader.serial,
                     readerBattery = reader.battery,
                     remoteScreen = RemoteScreen.readiness(),
+                    playProtect = playProtect(appContext),
+                    isDeviceOwner = KioskController.isDeviceOwner(appContext),
+                    updateStep = step,
                 )) {
                     is HeartbeatOutcome.Ok -> {
                         local.update {
@@ -1685,6 +1774,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                         }
                         if (outcome.identify) flashIdentify()
                         joinRemote(outcome.remote)
+                        // Told how it ended: once is enough, and the next request starts afresh.
+                        if (panelUpdate?.isActive != true && updateStep == step) updateStep = null
+                        updateFromPanel(outcome.update)
                         // On its own: a slow answer about a payment must not hold up the next check-in.
                         viewModelScope.launch { repo.retryUnfinished() }
                     }
@@ -1783,6 +1875,12 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         const val REMOTE_TAP_HOLD_MS = 1_000L
         // How long the PIN pad stays up with no key pressed.
         const val PIN_IDLE_MS = 60_000L
+        const val IDLE_LOOK_MS = 250L
+        // Android's Update prompt: how long it may take to appear, how long the kiosk must be back in front
+        // for it to be gone (the "install unknown apps" setting comes first on some), how long it may stay.
+        const val PROMPT_OPENS_MS = 5_000L
+        const val PROMPT_GONE_MS = 3_000L
+        const val PROMPT_MS = 5 * 60_000L
         const val FREE_ATTEMPTS = 3
         const val BACKOFF_BASE_SECONDS = 5L
         const val MAX_BACKOFF_SECONDS = 300L

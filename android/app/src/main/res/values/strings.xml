@@ -115,6 +115,7 @@
     <string name="maintenance_update_body">Version %1$s is available (this kiosk is on %2$s).</string>
     <string name="maintenance_update_how">Downloads from your masjid server. The kiosk comes back by itself.</string>
     <string name="maintenance_update_button">Update app</string>
+    <string name="kiosk_updating">Updating this kiosk. It will be back in a minute…</string>
     <string name="maintenance_update_downloading">Downloading update…</string>
     <string name="maintenance_exit">Exit kiosk</string>
     <string name="exit_choose_home">Choose another Home app, or Home will reopen the kiosk.</string>
@@ -159,6 +160,12 @@
     <string name="perm_intro_done">Everything this kiosk needs to take cards, update itself, and stay open on the wall.</string>
     <string name="perm_intro_missing">Tap a button to open the exact Android prompt or setting. The kiosk returns here automatically.</string>
     <string name="perm_fix_next">Fix next missing</string>
+    <!-- Google Play Protect -->
+    <string name="play_protect_title">Google Play Protect</string>
+    <string name="play_protect_on">On</string>
+    <string name="play_protect_open">Open Play Protect</string>
+    <string name="play_protect_body">Play Protect is on. It can block kiosk updates and remote control. Tap Open Play Protect, tap the gear (⚙) at the top, then turn off “Scan apps with Play Protect”.</string>
+    <string name="play_protect_body_unknown">This tablet won\'t say whether Play Protect is on. If it is, it can block kiosk updates and remote control. Tap Open Play Protect, tap the gear (⚙) at the top, and check that “Scan apps with Play Protect” is off.</string>
     <string name="perm_optional_title">Optional extras &amp; tighter lockdown</string>
     <string name="perm_optional_intro">Remote screen, Bluetooth switch, notification shade lock, hiding the navigation bar, and the full kiosk lock.</string>
     <string name="perm_optional_show">Show %1$d optional ▾</string>

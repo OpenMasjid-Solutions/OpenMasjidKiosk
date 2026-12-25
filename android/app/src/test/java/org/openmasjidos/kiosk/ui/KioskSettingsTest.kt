@@ -28,6 +28,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openmasjidos.kiosk.R
+import org.openmasjidos.kiosk.kiosk.playProtect
+import org.openmasjidos.kiosk.kiosk.playProtectIntent
 import org.openmasjidos.kiosk.local.Diagnostics
 import org.openmasjidos.kiosk.readers.ReaderConn
 import org.openmasjidos.kiosk.readers.ReaderTransport
@@ -207,6 +210,57 @@ class KioskSettingsTest {
         compose.onNodeWithText("1 required permission missing").assertIsDisplayed()
         tap("Fix permissions")
         compose.onNodeWithText("Required permissions").assertIsDisplayed()
+    }
+
+    /** [consent] is what Android has written down: null = it won't say. */
+    private fun playStore(consent: Int?) {
+        shadowOf(app.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = "com.android.vending" })
+        if (consent != null) Settings.Global.putInt(app.contentResolver, "package_verifier_user_consent", consent)
+    }
+
+    @Test fun `Play Protect is read as Android writes it down`() {
+        assertEquals("no Play Store", "none", playProtect(app))
+        playStore(null)
+        assertEquals("unknown", playProtect(app))
+        for ((consent, said) in listOf(1 to "on", 0 to "off", -1 to "off", 7 to "unknown")) {
+            playStore(consent)
+            assertEquals(said, playProtect(app))
+        }
+        Settings.Global.putString(app.contentResolver, "package_verifier_user_consent", "yes")
+        assertEquals("unknown", playProtect(app))
+    }
+
+    private val playProtectPage = android.content.ComponentName("com.google.android.gms", "com.google.android.gms.security.settings.VerifyAppsSettingsActivity")
+
+    @Test fun `with Play Protect on, the checklist says so and opens its page`() {
+        playStore(1)
+        shadowOf(app.packageManager).addOrUpdateActivity(android.content.pm.ActivityInfo().apply {
+            packageName = playProtectPage.packageName; name = playProtectPage.className; exported = true
+        })
+        show()
+        compose.onNodeWithText(app.getString(R.string.play_protect_body)).assertExists()
+        compose.onNodeWithText(" of 5 set", substring = true).assertExists()
+        events.clear()
+        tap(app.getString(R.string.play_protect_open))
+        assertEquals(listOf("unlock", "open"), events)
+        assertEquals(playProtectPage, opened.single().component)
+    }
+
+    @Test fun `without that page it opens the Play Store, and nothing is shown with Play Protect off`() {
+        playStore(null)
+        val store = android.content.ComponentName("com.android.vending", "com.android.vending.Store")
+        shadowOf(app.packageManager).apply {
+            addActivityIfNotPresent(store)
+            addIntentFilterForActivity(store, android.content.IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        }
+        assertEquals("com.android.vending", playProtectIntent(app)?.component?.packageName)
+        show()
+        compose.onNodeWithText(app.getString(R.string.play_protect_body_unknown)).assertExists()
+        playStore(0)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+        compose.onNodeWithText(app.getString(R.string.play_protect_title)).assertDoesNotExist()
     }
 
     @Test fun `re-pairing takes a second, separate tap`() {

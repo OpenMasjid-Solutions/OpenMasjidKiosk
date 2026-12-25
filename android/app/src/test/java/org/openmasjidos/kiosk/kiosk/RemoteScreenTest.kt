@@ -295,6 +295,23 @@ class RemoteScreenTest {
         assertEquals("paused_private", kiosk.sent.first { it.startsWith("paused") }.substringBefore('/'))
     }
 
+    @Test fun `the notice makes way for Android's own prompts, whose buttons ignore a covered tap`() {
+        connect()
+        passTime(1_000)
+        assertEquals(true, tablet.pill)
+        RemoteScreen.kioskInFront(false)
+        RemoteScreen.appInFront("prompt")
+        passTime(3_000)
+        assertNull(tablet.pill)
+        kiosk.gets(tap(picture = kiosk.pictures.size))
+        passTime(1_000)
+        assertTrue("the prompt can still be tapped", tablet.did.any { it.startsWith("stroke") })
+        RemoteScreen.kioskInFront(true)
+        passTime(3_000)
+        assertEquals(true, tablet.pill)
+        for (app in listOf("com.android.packageinstaller", "com.google.android.packageinstaller")) assertTrue(app, ShadeGuardService().isPrompt(app))
+    }
+
     @Test fun `Recents and Home drop the lock first, unless Home is the kiosk`() {
         kiosk.gets(action("recents"))
         val session = connect()

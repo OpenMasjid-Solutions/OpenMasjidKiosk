@@ -211,11 +211,11 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
         pill?.let { runCatching { windows.removeView(it) } }
         pill = null
         if (watched == null) return
-        val gravity = when (rotation) { // the top of what the kiosk draws
-            90 -> Gravity.RIGHT or Gravity.CENTER_VERTICAL
-            180 -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            270 -> Gravity.LEFT or Gravity.CENTER_VERTICAL
-            else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        val gravity = when (rotation) { // the top right corner of what the kiosk draws
+            90 -> Gravity.BOTTOM or Gravity.RIGHT
+            180 -> Gravity.BOTTOM or Gravity.LEFT
+            270 -> Gravity.TOP or Gravity.LEFT
+            else -> Gravity.TOP or Gravity.RIGHT
         }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -233,9 +233,9 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
     private inner class Pill(val watched: Boolean, val turn: Int) : TextView(this) {
         init {
             setText(if (watched) R.string.remote_pill else R.string.remote_pill_paused)
-            textSize = 15f
+            textSize = 13f
             setTextColor(Color.WHITE)
-            val pad = (12 * resources.displayMetrics.density).toInt()
+            val pad = (8 * resources.displayMetrics.density).toInt()
             setPadding(pad * 2, pad / 2, pad * 2, pad / 2)
             background = GradientDrawable().apply { cornerRadius = pad * 2f; setColor(if (watched) 0xFFB91C1C.toInt() else 0xFF374151.toInt()) }
         }

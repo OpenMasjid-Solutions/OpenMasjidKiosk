@@ -115,7 +115,10 @@ fun KioskRoot(
             // A re-pair lockout overrides everything — fail closed.
             ui.rePair != null -> RePairScreen(reason = ui.rePair!!, onRePair = vm::rePair)
 
-            ui.phase == Phase.Loading -> LoadingScreen()
+            ui.phase == Phase.Loading -> LoadingScreen(R.string.loading)
+
+            // Nothing to press: Android is about to close the app and start the new one.
+            ui.installing -> LoadingScreen(R.string.kiosk_updating)
 
             // NOT a kiosk yet: no server, no config, no donor flow and no exit PIN to check. The
             // screen is deliberately left unpinned (KioskController.enterKiosk), and it carries a
@@ -223,13 +226,13 @@ private fun CardEntry(
 private fun Color.toHex(): String = String.format(Locale.US, "#%06x", toArgb() and 0xFFFFFF)
 
 @Composable
-private fun LoadingScreen() {
+private fun LoadingScreen(text: Int) {
     SceneSurface {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.height(16.dp))
             Text(
-                text = stringResource(R.string.loading),
+                text = stringResource(text),
                 style = MaterialTheme.typography.bodyMedium,
                 color = InkMutedDark,
             )

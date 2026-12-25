@@ -15,14 +15,19 @@ import org.openmasjidos.kiosk.kiosk.isDefaultHome
  *
  * When we are the Home app Android starts us itself, so this stays out of the way: a second start is
  * how a tablet ended up with two copies of the kiosk.
+ *
+ * And after an update of the app itself, which closes it. Android doesn't reliably restart a Home app it
+ * has just replaced, so then we do ask, as the Home button would, which never makes a second copy.
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED && isDefaultHome(context) != true) {
-            val launch = Intent(context, MainActivity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(launch)
+        val home = isDefaultHome(context) == true
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED -> if (home) return
+            Intent.ACTION_MY_PACKAGE_REPLACED -> Unit
+            else -> return
         }
+        val launch = if (home) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME) else Intent(context, MainActivity::class.java)
+        context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

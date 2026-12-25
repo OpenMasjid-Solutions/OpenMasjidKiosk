@@ -40,7 +40,7 @@ sealed interface PairResult {
 
 /** Outcome of a heartbeat, driving the foreground loop and WorkManager backstop. */
 sealed interface HeartbeatOutcome {
-    data class Ok(val identify: Boolean, val latestAppVersion: String, val remote: String = "") : HeartbeatOutcome
+    data class Ok(val identify: Boolean, val latestAppVersion: String, val remote: String = "", val update: String = "") : HeartbeatOutcome
     data object Revoked : HeartbeatOutcome       // server removed this device → wipe + re-pair
     data object CertMismatch : HeartbeatOutcome  // pinned cert changed → fail closed, re-pair
     data object NotPaired : HeartbeatOutcome
@@ -193,6 +193,10 @@ class KioskRepository(context: Context) {
         foreground: Boolean = true,
         /** Whether an admin could open this screen: "ready", "off" or "unsupported". */
         remoteScreen: String? = null,
+        playProtect: String? = null,
+        isDeviceOwner: Boolean? = null,
+        /** How far an update an admin asked for has got (the server's UPDATE_STEPS). */
+        updateStep: String? = null,
     ): HeartbeatOutcome = withContext(Dispatchers.IO) {
         val p = store.pairing.first() ?: return@withContext HeartbeatOutcome.NotPaired
         val localVersion = store.config.first()?.version ?: 0
@@ -210,6 +214,9 @@ class KioskRepository(context: Context) {
                 readerBattery = readerBattery,
                 foreground = foreground,
                 remoteScreen = remoteScreen,
+                playProtect = playProtect,
+                isDeviceOwner = isDeviceOwner,
+                updateStep = updateStep,
             )
             if (resp.revoked) {
                 log("warn", "revoked")
@@ -223,7 +230,7 @@ class KioskRepository(context: Context) {
             if (resp.configVersion != localVersion) {
                 runCatching { fetchConfig() }
             }
-            HeartbeatOutcome.Ok(resp.identify, resp.latestAppVersion, resp.remote)
+            HeartbeatOutcome.Ok(resp.identify, resp.latestAppVersion, resp.remote, resp.update)
         } catch (e: IOException) {
             if (PinnedHttp.isCertMismatch(e)) HeartbeatOutcome.CertMismatch
             else HeartbeatOutcome.NetworkError

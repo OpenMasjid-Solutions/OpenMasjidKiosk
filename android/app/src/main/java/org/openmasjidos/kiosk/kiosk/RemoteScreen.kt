@@ -97,7 +97,8 @@ object RemoteScreen {
     /** The kiosk was left with Exit: don't bring it back. */
     private var exited = false
 
-    private var kioskInFront = false
+    var kioskInFront = false
+        private set
 
     /** The app in front since the kiosk last was, by its window events. Null = not known. */
     private var appInFront: String? = null
@@ -181,7 +182,9 @@ object RemoteScreen {
                 val tablet = tablet ?: break
                 val beganMs = now()
                 var state = look()
-                tablet.pill(state == RemoteState.Live, rotation(kiosk))
+                // Android ignores a tap on its Update and Allow buttons while anything lies over its prompt.
+                val onPrompt = !kioskInFront && appInFront?.let(tablet::isPrompt) == true
+                tablet.pill(if (onPrompt) null else state == RemoteState.Live, rotation(kiosk))
                 var jpeg: ByteArray? = null
                 if (state == RemoteState.Live) {
                     val before = epoch
@@ -295,7 +298,7 @@ object RemoteScreen {
         delay(300)
     }
 
-    private suspend fun bringBack(kiosk: RemoteKiosk) {
+    suspend fun bringBack(kiosk: RemoteKiosk) {
         if (kioskInFront) return
         kiosk.comeToFront()
         if (backWithin(2_000)) return

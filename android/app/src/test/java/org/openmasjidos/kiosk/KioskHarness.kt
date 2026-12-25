@@ -125,6 +125,10 @@ internal class FakeServer : AutoCloseable {
     /** What to answer for a path instead of the below: status and body. */
     val answers = ConcurrentHashMap<String, Pair<Int, String>>()
     val requests = CopyOnWriteArrayList<String>()
+    /** Every check-in's body, oldest first. */
+    val said = CopyOnWriteArrayList<String>()
+    /** How long each byte of the app takes to arrive. */
+    @Volatile var apkByteMs = 1_000L
 
     private val tls = SSLContext.getInstance("TLS").apply { init(keys, null, null) }.socketFactory
     private val socket = ServerSocket(0)
@@ -151,11 +155,12 @@ internal class FakeServer : AutoCloseable {
         val path = line().split(' ')[1]
         val length = generateSequence { line().ifEmpty { null } }.toList()
             .firstOrNull { it.startsWith("content-length:", true) }?.substringAfter(':')?.trim()?.toInt() ?: 0
-        repeat(length) { input.read() }
+        val body = ByteArray(length) { input.read().toByte() }.decodeToString()
+        if (path == "/api/kiosk/heartbeat") said += body
         requests += path
         while (path == held) Thread.sleep(5)
         if (path == "/download/openmasjidkiosk.apk") return trickle(client.getOutputStream())
-        val (status, body) = answers[path] ?: when (path) {
+        val (status, reply) = answers[path] ?: when (path) {
             "/api/kiosk/pair" -> {
                 while (holdPairing) Thread.sleep(5)
                 pairStatus to """{"deviceToken":"t","deviceId":"d","configVersion":1}"""
@@ -164,15 +169,15 @@ internal class FakeServer : AutoCloseable {
             else -> 404 to "{}"
         }
         client.getOutputStream().apply {
-            write("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
+            write("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${reply.toByteArray().size}\r\nConnection: close\r\n\r\n$reply".toByteArray())
             flush()
         }
     }
 
-    /** A byte a second: slow, but never stalled. */
+    /** A byte a second, unless told otherwise: slow, but never stalled. */
     private fun trickle(out: java.io.OutputStream) {
         out.write("HTTP/1.1 200 X\r\nContent-Length: $APK_BYTES\r\nConnection: close\r\n\r\n".toByteArray())
-        repeat(APK_BYTES) { Thread.sleep(1_000); out.write(0); out.flush() }
+        repeat(APK_BYTES) { Thread.sleep(apkByteMs); out.write(0); out.flush() }
     }
 
     override fun close() { holdPairing = false; held = null; socket.close() }

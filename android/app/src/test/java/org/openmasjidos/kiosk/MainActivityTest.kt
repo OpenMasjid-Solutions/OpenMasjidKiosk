@@ -246,4 +246,18 @@ class MainActivityTest {
         kioskIsHome()
         assertNull("Android starts the Home app itself", boot())
     }
+
+    @Test fun `after an update the new version starts, as the Home button would when it is Home`() {
+        fun updated(): Intent? {
+            BootReceiver().onReceive(testApp(), Intent(Intent.ACTION_MY_PACKAGE_REPLACED))
+            return shadowOf(testApp()).nextStartedActivity
+        }
+        assertEquals(MainActivity::class.java.name, updated()?.component?.className)
+        kioskIsHome()
+        assertTrue(updated()!!.hasCategory(Intent.CATEGORY_HOME))
+        BootReceiver().onReceive(testApp(), Intent("something.else"))
+        assertNull(shadowOf(testApp()).nextStartedActivity)
+        val asked = testApp().packageManager.queryBroadcastReceivers(Intent(Intent.ACTION_MY_PACKAGE_REPLACED).setPackage(testApp().packageName), 0)
+        assertEquals(listOf(BootReceiver::class.java.name), asked.map { it.activityInfo.name })
+    }
 }

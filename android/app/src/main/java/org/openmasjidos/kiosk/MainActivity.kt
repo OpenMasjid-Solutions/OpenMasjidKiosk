@@ -357,8 +357,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         beginExcursion()
-        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
         val opened = runCatching {
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             startActivity(
                 Intent(Intent.ACTION_VIEW)
                     .setDataAndType(uri, "application/vnd.android.package-archive")

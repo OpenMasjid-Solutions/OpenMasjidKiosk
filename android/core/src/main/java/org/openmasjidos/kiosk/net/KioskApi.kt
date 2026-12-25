@@ -180,6 +180,8 @@ data class HeartbeatResponse(
     val revoked: Boolean,
     /** The remote-screen session an admin has opened for this kiosk, or blank. */
     val remote: String = "",
+    /** The version an admin asked this kiosk to update to, or blank. */
+    val update: String = "",
 )
 
 /** One thing the admin did on the remote screen. Positions are 0..1 across the tablet's real screen. */
@@ -262,6 +264,9 @@ class KioskApi(private val client: OkHttpClient) {
         readerBattery: Int?,
         foreground: Boolean,
         remoteScreen: String? = null,
+        playProtect: String? = null,
+        isDeviceOwner: Boolean? = null,
+        updateStep: String? = null,
     ): HeartbeatResponse {
         val body = JSONObject()
             .put("appVersion", appVersion)
@@ -273,6 +278,9 @@ class KioskApi(private val client: OkHttpClient) {
         if (readerSerial != null) body.put("readerSerial", readerSerial)
         if (readerBattery != null) body.put("readerBattery", readerBattery)
         if (remoteScreen != null) body.put("remoteScreen", remoteScreen)
+        if (playProtect != null) body.put("playProtect", playProtect)
+        if (isDeviceOwner != null) body.put("isDeviceOwner", isDeviceOwner)
+        if (updateStep != null) body.put("updateStep", updateStep)
         val json = post(baseUrl, "/api/kiosk/heartbeat", body, token)
         return HeartbeatResponse(
             configVersion = json.optInt("configVersion", configVersion),
@@ -280,6 +288,7 @@ class KioskApi(private val client: OkHttpClient) {
             latestAppVersion = json.optString("latestAppVersion", ""),
             revoked = json.optBoolean("revoked", false),
             remote = json.text("remote"),
+            update = json.optJSONObject("update")?.text("version").orEmpty(),
         )
     }
 
