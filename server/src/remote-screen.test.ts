@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { COMMAND_TTL_MS, CONNECT_MS, IDLE_MS, LOST_MS, MAX_COMMANDS, RemoteScreens, type RemoteCommand } from './remote-screen';
 import { hashPassword } from './auth';
 import { GOOD, boot, call, sessionCookie, shutDown } from './testing/harness';
-import { onPicture } from '../../web/src/remoteMap';
+import { onPicture, wheelSwipe } from '../../web/src/remoteMap';
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const tap: RemoteCommand = { kind: 'tap', picture: 1, x: 0.5, y: 0.5 };
@@ -131,6 +131,43 @@ test('a click lands on the same spot of the tablet however the kiosk is turned',
   assert.deepEqual(onPicture(-0.2, 1.4, 0), { x: 0, y: 1 }, 'a drag that leaves the picture stops at its edge');
 });
 
+test('the wheel swipes the way the page should move, and stays on the screen', () => {
+  assert.deepEqual(wheelSwipe(0.5, 0.25), { from: 0.5, to: 0.25 }, 'wheel down = finger up');
+  assert.deepEqual(wheelSwipe(0.5, -0.25), { from: 0.5, to: 0.75 });
+  for (const y of [0, 0.03, 0.5, 1]) for (const by of [-9, -0.3, 0.3, 9]) {
+    const { from, to } = wheelSwipe(y, by);
+    assert.ok(Math.min(from, to) >= 0.0499 && Math.max(from, to) <= 0.9501, 'clear of the edges, where Android has gestures of its own');
+    assert.ok((from - to) * by > 0 && Math.abs(from - to) >= 0.1999, `${y} ${by} hardly moves`);
+  }
+});
+
+test('full tablet control: its buttons and typing need it, and typing needs an app in front', async () => {
+  const { r, start } = setUp();
+  const opened: string[] = [];
+  const full = new RemoteScreens(() => {}, () => 1, (s, app) => opened.push(`${s.actor} ${app}`));
+  const text: RemoteCommand = { kind: 'text', picture: 1, text: 'salaam' };
+  const enter: RemoteCommand = { kind: 'key', picture: 1, key: 'enter' };
+  const android: RemoteCommand = { kind: 'action', picture: 1, action: 'android' };
+  const plain = start();
+  await r.report('k1', plain, { ...live(), app: 'Settings' }, 0);
+  for (const c of [text, enter, android]) assert.equal(r.input('k1', plain, c), 'not_full');
+  assert.equal((await r.view('k1', plain, 0, 0)).app, '', 'nor is an app named');
+
+  const got = full.start('k1', 'amina', '', false, true);
+  const id = 'session' in got ? got.session.id : '';
+  await full.report('k1', id, live(), 0);
+  assert.equal(full.input('k1', id, android), 'ok');
+  assert.equal(full.input('k1', id, text), 'no_app', 'the kiosk itself is in front');
+  for (const app of ['Settings', 'Play Store', 'Settings', '']) await full.report('k1', id, { ...live(), app }, 0);
+  await full.report('k1', id, { ...live(), app: 'Settings' }, 0);
+  assert.deepEqual(opened, ['amina Settings', 'amina Play Store'], 'each once');
+  assert.equal((await full.view('k1', id, 0, 0)).app, 'Settings');
+  assert.equal(full.input('k1', id, text), 'ok');
+  assert.deepEqual(await full.report('k1', id, { ...paused, app: 'Settings' }, 0), [], 'a donor: what was typed is dropped');
+  assert.equal(full.input('k1', id, text), 'paused');
+  assert.equal(full.input('k1', id, android), 'paused');
+});
+
 // ── Against the real server ──
 const PASSWORD = 'correct horse battery';
 const TOKEN = 'ab'.repeat(32);
@@ -187,7 +224,7 @@ test('a whole session: picture, tap, pause, disconnect — and the audit trail s
   assert.equal((await beat({ remoteScreen: 'ready' }, OTHER)).json.data?.remote, '', 'nor another kiosk');
 
   const at = `/api/admin/devices/${kiosk}/remote/${session}`;
-  assert.deepEqual(await (await report(session, 'state=live&picture=3&rotation=90', JPEG)).json(), { data: { ended: false, commands: [] } });
+  assert.deepEqual(await (await report(session, 'state=live&picture=3&rotation=90', JPEG)).json(), { data: { ended: false, commands: [], full: false } });
   const seen = await fetch(`http://127.0.0.1:${port}${at}/frame?after=0`, { headers: admin });
   assert.equal(seen.headers.get('content-type'), 'image/jpeg');
   assert.equal(seen.headers.get('cache-control'), 'no-store');
@@ -198,7 +235,7 @@ test('a whole session: picture, tap, pause, disconnect — and the audit trail s
   assert.equal((await call(port, 'POST', `${at}/input`, admin, { kind: 'tap', picture: 3, x: 1.2, y: 0 })).status, 400);
   assert.equal((await call(port, 'POST', `${at}/input`, admin, { kind: 'action', picture: 3, action: 'wipe' })).status, 400);
   assert.equal((await call(port, 'POST', `${at}/input`, admin, { kind: 'tap', picture: 3, x: 0.2, y: 0.4 })).status, 200);
-  assert.deepEqual(await (await report(session, 'state=live')).json(), { data: { ended: false, commands: [{ kind: 'tap', picture: 3, x: 0.2, y: 0.4 }] } });
+  assert.deepEqual(await (await report(session, 'state=live')).json(), { data: { ended: false, commands: [{ kind: 'tap', picture: 3, x: 0.2, y: 0.4 }], full: false } });
 
   // A picture sent along with a paused state is thrown away, not kept.
   await report(session, 'state=paused_for_payment', JPEG);
@@ -207,7 +244,7 @@ test('a whole session: picture, tap, pause, disconnect — and the audit trail s
   assert.equal((await call(port, 'POST', `${at}/input`, admin, { kind: 'tap', picture: 3, x: 0.2, y: 0.4 })).status, 409);
 
   await call(port, 'DELETE', at, admin);
-  assert.deepEqual(await (await report(session, 'state=live', JPEG)).json(), { data: { ended: true, commands: [] } });
+  assert.deepEqual(await (await report(session, 'state=live', JPEG)).json(), { data: { ended: true, commands: [], full: false } });
   assert.equal((await call(port, 'GET', `${at}/frame?after=0`, admin)).json.data?.reason, 'disconnected');
   const [ended, started] = await audit();
   assert.deepEqual([started.action, ended.action], ['remote_screen_started', 'remote_screen_ended']);
@@ -241,6 +278,58 @@ test('nobody else gets in: signed out, another page, another kiosk, a body that 
   assert.equal((await from(admin.cookie)).status, 401);
   assert.equal((await from(`omos_session=${GOOD}`)).status, 200);
   assert.match((await audit())[0].actor, /^hasan \(OpenMasjidOS\)$/);
+});
+
+test('full tablet control is off until switched on, and needs a tablet that can always come back', { timeout: 60_000 }, async () => {
+  const put = (body: unknown, headers = admin) => call(port, 'PUT', '/api/admin/remote-screen', headers, body);
+  const start = async (headers = admin) => (await open({ takeOver: true }, headers)).json.data as { session: string; full: boolean; typing: boolean; fullWhyNot: string };
+  const able = { remoteScreen: 'ready', fullControl: 'ready', remoteTyping: true };
+  await put({ allow: true });
+  await beat(able);
+  const list = (await call(port, 'GET', '/api/admin/devices', admin)).json.data as { remoteFullAllowed: boolean };
+  assert.equal(list.remoteFullAllowed, false);
+  assert.deepEqual({ ...(await start()), session: '' }, { session: '', full: false, typing: false, fullWhyNot: '' });
+
+  assert.equal((await put({ full: true }, {})).status, 401);
+  assert.equal((await put({ full: true })).json.data?.remoteFullAllowed, true);
+  assert.equal((await put({})).json.data?.remoteScreenAllowed, true, 'and the other switch is untouched');
+  await beat();
+  assert.equal((await start()).fullWhyNot, 'old_app');
+  await beat({ remoteScreen: 'ready', fullControl: 'needs_home' });
+  assert.deepEqual({ ...(await start()), session: '' }, { session: '', full: false, typing: false, fullWhyNot: 'needs_home' });
+  await beat({ remoteScreen: 'ready', fullControl: 'a word from a newer app' });
+  assert.equal((await start()).full, false);
+
+  await beat(able);
+  const { session, full, typing } = await start();
+  assert.deepEqual([full, typing], [true, true]);
+  const at = `/api/admin/devices/${kiosk}/remote/${session}`;
+  const input = (body: unknown) => call(port, 'POST', `${at}/input`, admin, body);
+  await report(session, `state=live&picture=1&app=${encodeURIComponent('Android\n Settings')}`, JPEG);
+  const secret = 'wifi-pass-9431';
+  assert.equal((await input({ kind: 'text', picture: 1, text: 'x'.repeat(201) })).status, 400);
+  assert.equal((await input({ kind: 'key', picture: 1, key: 'power' })).status, 400);
+  assert.equal((await input({ kind: 'text', picture: 1, text: secret })).status, 200);
+  assert.deepEqual(await (await report(session, 'state=live&app=Settings')).json(), { data: { ended: false, commands: [{ kind: 'text', picture: 1, text: secret }], full: true } });
+
+  assert.equal((await put({ full: false })).status, 200);
+  assert.equal((await call(port, 'GET', `${at}/frame`, admin)).json.data?.reason, 'full_off');
+  const trail = JSON.stringify([(await call(port, 'GET', '/api/admin/audit', admin)).json, (await call(port, 'GET', `/api/admin/devices/${kiosk}/logs`, admin)).json]);
+  assert.ok(!trail.includes(secret), 'what was typed is written nowhere');
+  for (const words of ['full tablet control switched on', 'full tablet control switched off', 'full control of kiosk', 'Android Settings', 'full tablet control was switched off']) assert.ok(trail.includes(words), words);
+});
+
+test('from outside the masjid too, on OpenMasjidOS’s word; and it ends when the permission goes', { timeout: 60_000 }, async () => {
+  const able = { remoteScreen: 'ready', fullControl: 'ready' };
+  await beat(able);
+  await call(port, 'PUT', '/api/admin/remote-screen', admin, { full: true });
+  const tunnel = { 'cf-ray': 'x', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'apps.example.org' };
+  const from = (cookie: string) => call(port, 'POST', `/kiosk/api/admin/devices/${kiosk}/remote`, { ...tunnel, cookie }, { takeOver: true });
+  assert.equal((await from(admin.cookie)).status, 401);
+  const session = (await from(`omos_session=${GOOD}`)).json.data as { session: string; full: boolean };
+  assert.equal(session.full, true);
+  await beat({ remoteScreen: 'off' });
+  assert.equal((await call(port, 'GET', `/api/admin/devices/${kiosk}/remote/${session.session}/frame`, admin)).json.data?.reason, 'service_off');
 });
 
 test('removing the kiosk, or switching the feature off, ends it', { timeout: 60_000 }, async () => {

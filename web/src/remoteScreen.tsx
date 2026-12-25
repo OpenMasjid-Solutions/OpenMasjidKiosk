@@ -8,8 +8,8 @@
  * on what the admin does. Each picture has a number, and a tap names the one it was aimed at, so the
  * tablet can drop a tap whose screen has already gone.
  */
-import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ArrowLeft, ChevronsUp, Home, PlugZap, RotateCcw, Settings, SquareStack } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type WheelEvent as ReactWheelEvent } from 'react';
+import { ArrowLeft, Bell, ChevronsUp, CornerDownLeft, Delete, Home, PlugZap, RotateCcw, Settings, SlidersHorizontal, Smartphone, SquareStack } from 'lucide-react';
 import {
   ApiError,
   endRemoteScreen,
@@ -20,15 +20,19 @@ import {
   type Device,
   type RemoteAction,
   type RemoteInput,
+  type RemoteSession,
   type RemoteView,
 } from './api';
 import { Modal } from './modal';
-import { onPicture } from './remoteMap';
+import { onPicture, wheelSwipe } from './remoteMap';
 import { ResultLine } from './ui';
 
 const IDLE_MS = 5 * 60_000;
 /** A press that moved less than this many pixels is a tap. */
 const TAP_SLOP = 8;
+/** Held this long without moving, it is a long press. */
+const HOLD_MS = 500;
+const WHEEL_MS = 400;
 
 const ENDED: Record<string, string> = {
   disconnected: 'Disconnected.',
@@ -38,13 +42,19 @@ const ENDED: Record<string, string> = {
   taken_over: 'Someone else took over this kiosk’s screen.',
   kiosk_removed: 'This kiosk was removed.',
   switched_off: 'Remote screen was switched off on the Kiosks page.',
+  full_off: 'Full tablet control was switched off on the Kiosks page.',
+  service_off:
+    'The permission for this was turned off on the tablet, so it can’t be shown any more. Someone has to turn it on again there: Kiosk Settings → Permissions → Remote screen and shade lock.',
 };
 
-const ACTIONS: { action: RemoteAction; label: string; icon: typeof Home; flip?: boolean }[] = [
+const ACTIONS: { action: RemoteAction; label: string; icon: typeof Home; flip?: boolean; full?: boolean }[] = [
   { action: 'back', label: 'Back', icon: ArrowLeft, flip: true },
   { action: 'home', label: 'Home', icon: Home },
   { action: 'recents', label: 'Recent apps', icon: SquareStack },
+  { action: 'notifications', label: 'Notifications', icon: Bell, full: true },
+  { action: 'quick', label: 'Quick Settings', icon: SlidersHorizontal, full: true },
   { action: 'shade', label: 'Close shade', icon: ChevronsUp },
+  { action: 'android', label: 'Android Settings', icon: Smartphone, full: true },
   { action: 'settings', label: 'Kiosk Settings', icon: Settings },
   { action: 'return', label: 'Return to kiosk', icon: RotateCcw },
 ];
@@ -55,6 +65,9 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [attempt, setAttempt] = useState({ n: 0, takeOver: false });
   const [session, setSession] = useState('');
+  const [can, setCan] = useState<Omit<RemoteSession, 'session'>>({ full: false, typing: false, fullWhyNot: '' });
+  const [app, setApp] = useState('');
+  const [typed, setTyped] = useState('');
   const [busyWith, setBusyWith] = useState('');
   /** Why there is no session (any more), in words. */
   const [over, setOver] = useState('');
@@ -72,6 +85,8 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
     let waiting: AbortController | null = null;
     shown.current = { picture: 0, rotation: 0, times: [], idleAt: Date.now() + IDLE_MS };
     setSession('');
+    setApp('');
+    setTyped('');
     setBusyWith('');
     setOver('');
     setState('connecting');
@@ -100,6 +115,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
           after = about.seq;
           shown.current.idleAt = Date.now() + about.idleLeftMs;
           setState(about.state);
+          setApp(about.app);
           if (about.state !== 'live') wipe(canvasRef.current);
           else if (bitmap) {
             draw(canvasRef.current, bitmap, about.rotation);
@@ -124,6 +140,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
         if (!alive) return endRemoteScreen(device.id, r.session);
         mine = r.session;
         setSession(mine);
+        setCan(r);
         return watch();
       })
       .catch((e) => alive && finish(errorText(e)));
@@ -159,6 +176,9 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
     remoteInput(device.id, session, input).catch((e) => setInputErr(errorText(e)));
   };
 
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
   const live = state === 'live' && !!session;
   const allowed = (a: RemoteAction) => live || (a === 'return' && !!session && state === 'paused_private');
 
@@ -178,10 +198,41 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
     press.current = null;
     if (!p || !live || !p.picture) return;
     const from = place(p.x, p.y);
-    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < TAP_SLOP) return send({ kind: 'tap', picture: p.picture, ...from });
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < TAP_SLOP) {
+      if (Date.now() - p.at < HOLD_MS) return send({ kind: 'tap', picture: p.picture, ...from });
+      return send({ kind: 'drag', picture: p.picture, ...from, x2: from.x, y2: from.y, ms: 1000 });
+    }
     const to = place(e.clientX, e.clientY);
     const ms = Math.min(1000, Math.max(50, Date.now() - p.at));
     send({ kind: 'drag', picture: p.picture, ...from, x2: to.x, y2: to.y, ms });
+  };
+
+  // The wheel comes in many small turns; the tablet gets one swipe for all of them.
+  const wheel = useRef({ by: 0, timer: 0 });
+  useEffect(() => () => clearTimeout(wheel.current.timer), []);
+  const onWheel = (e: ReactWheelEvent<HTMLCanvasElement>) => {
+    if (!live || e.ctrlKey || !e.deltaY) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const { clientX, clientY } = e;
+    wheel.current.by += (e.deltaMode ? e.deltaY * 30 : e.deltaY) / r.height;
+    if (wheel.current.timer) return;
+    wheel.current.timer = window.setTimeout(() => {
+      const { by } = wheel.current;
+      wheel.current = { by: 0, timer: 0 };
+      if (!by || !canvasRef.current || !shown.current.picture) return;
+      const { from, to } = wheelSwipe((clientY - r.top) / r.height, by);
+      const a = place(clientX, r.top + from * r.height);
+      const b = place(clientX, r.top + to * r.height);
+      sendRef.current({ kind: 'drag', picture: shown.current.picture, ...a, x2: b.x, y2: b.y, ms: 300 });
+    }, WHEEL_MS);
+  };
+
+  const canType = live && !!app;
+  const type = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canType || !typed) return;
+    send({ kind: 'text', picture: shown.current.picture, text: typed });
+    setTyped('');
   };
 
   const name = device.name || 'Kiosk';
@@ -207,6 +258,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
             {name} — screen
           </h3>
           <p className="muted">
+            {can.full && !!session && <strong>Full tablet control{app && `: ${app}`} · </strong>}
             {live && !reconnecting
               ? rate
                 ? `Connected · ${rate < 1 ? 'less than 1 picture' : `${Math.round(rate)} picture${Math.round(rate) === 1 ? '' : 's'}`} a second`
@@ -235,6 +287,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
           onPointerDown={onDown}
           onPointerUp={onUp}
           onPointerCancel={() => (press.current = null)}
+          onWheel={onWheel}
         />
         <div className={banner ? 'remote-banner' : 'sr-only'} role="status">
           {banner && <p>{banner}</p>}
@@ -262,7 +315,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
       {inputErr && <ResultLine ok={false}>{inputErr}</ResultLine>}
 
       <div className="remote-actions" role="group" aria-label="Kiosk buttons">
-        {ACTIONS.map(({ action, label, icon: Icon, flip }) => (
+        {ACTIONS.filter((a) => can.full || !a.full).map(({ action, label, icon: Icon, flip }) => (
           <button
             key={action}
             type="button"
@@ -274,10 +327,53 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
           </button>
         ))}
       </div>
+      {can.typing &&
+        (window.isSecureContext ? (
+          <form className="remote-type" onSubmit={type}>
+            <input
+              className="input"
+              type="text"
+              dir="auto"
+              value={typed}
+              maxLength={200}
+              autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-label="Type on the tablet"
+              placeholder={app ? 'Tap a box on the tablet, then type here' : 'Open an app on the tablet to type'}
+              onChange={(e) => setTyped(e.target.value)}
+            />
+            <button type="submit" className="btn btn--primary btn--sm" aria-disabled={!canType || !typed}>
+              Type
+            </button>
+            <button type="button" className="btn btn--ghost btn--sm" aria-disabled={!canType} onClick={() => canType && send({ kind: 'key', picture: shown.current.picture, key: 'enter' })}>
+              <CornerDownLeft size={14} className="rtl-flip" aria-hidden="true" /> Enter
+            </button>
+            <button type="button" className="btn btn--ghost btn--sm" aria-disabled={!canType} onClick={() => canType && send({ kind: 'key', picture: shown.current.picture, key: 'backspace' })}>
+              <Delete size={14} className="rtl-flip" aria-hidden="true" /> Backspace
+            </button>
+          </form>
+        ) : (
+          <p className="hint">Typing from here is off, because this page isn’t open over https and a password could be seen on the network. Use the keyboard on the tablet’s screen.</p>
+        ))}
       <p className="hint">
-        Click to tap, drag to swipe. Be careful with <strong>Wi-Fi</strong>: if you move the tablet to a network that doesn’t work, you lose it here
-        and someone has to fix it at the tablet. Disconnecting puts the giving screen back and locks it.
+        Click to tap, drag to swipe, hold to press and hold, and turn the wheel to scroll. Be careful with <strong>Wi-Fi</strong>: if you move the tablet
+        to a network that doesn’t work, you lose it here and someone has to fix it at the tablet. Disconnecting puts the giving screen back and locks it.
       </p>
+      {can.full && (
+        <p className="hint">
+          <strong>Don’t</strong> turn off <strong>Remote screen and shade lock</strong> under Accessibility, press <strong>Force stop</strong> on the
+          kiosk app, choose another Home app, or set a screen lock. Each of them can leave the tablet out of reach until someone goes to it.
+        </p>
+      )}
+      {!!session && can.fullWhyNot === 'needs_home' && (
+        <p className="hint">
+          Full tablet control isn’t available on this one yet. At the tablet, open Kiosk Settings → Permissions and make OpenMasjid Kiosk the Home app, so
+          that it can always come back by itself.
+        </p>
+      )}
+      {!!session && can.fullWhyNot === 'old_app' && <p className="hint">Update the kiosk app on this tablet for full tablet control.</p>}
     </Modal>
   );
 }

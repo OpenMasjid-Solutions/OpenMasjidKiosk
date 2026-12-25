@@ -566,6 +566,9 @@ export interface Device {
   playProtect: 'on' | 'off' | 'none' | 'unknown' | '';
   /** Fully locked, so it can install an update by itself. null = its app is too old to be updated from here. */
   isDeviceOwner: boolean | null;
+  /** Full tablet control: 'needs_home' = the kiosk isn't the tablet's Home app or fully locked, so Android
+   *  might not let it come back; '' = no remote screen, or its app is older than this. */
+  fullControl: 'ready' | 'needs_home' | '';
   /** How far an update asked for from here has got; '' = none. */
   update: DeviceUpdate | '';
 }
@@ -596,16 +599,31 @@ export interface PairCode {
   expiresAt: number;
 }
 
-export const getDevices = () => request<{ devices: Device[]; remoteScreenAllowed: boolean }>('/api/admin/devices');
+export const getDevices = () => request<{ devices: Device[] } & RemoteAllowed>('/api/admin/devices');
 
 // ── Remote screen (remoteScreen.tsx) ──
-export type RemoteAction = 'back' | 'home' | 'recents' | 'shade' | 'settings' | 'return';
+export interface RemoteAllowed {
+  remoteScreenAllowed: boolean;
+  /** Android's settings and every other app too. */
+  remoteFullAllowed: boolean;
+}
+export type RemoteAction = 'back' | 'home' | 'recents' | 'shade' | 'settings' | 'return' | 'android' | 'notifications' | 'quick';
 /** Places are 0..1 across the tablet's real screen, in the picture they were aimed at. */
 export type RemoteInput =
   | { kind: 'tap'; picture: number; x: number; y: number }
   | { kind: 'drag'; picture: number; x: number; y: number; x2: number; y2: number; ms: number }
   | { kind: 'action'; picture: number; action: RemoteAction }
+  | { kind: 'text'; picture: number; text: string }
+  | { kind: 'key'; picture: number; key: 'enter' | 'backspace' }
   | { kind: 'stay' };
+export interface RemoteSession {
+  session: string;
+  full: boolean;
+  /** Android 13 or newer, so typing works. */
+  typing: boolean;
+  /** It is switched on, but not for this tablet: 'needs_home' or 'old_app'. */
+  fullWhyNot: string;
+}
 export interface RemoteView {
   state: 'connecting' | 'live' | 'paused_for_payment' | 'paused_private' | 'ended';
   reason?: string;
@@ -613,17 +631,19 @@ export interface RemoteView {
   picture: number;
   /** How far clockwise the kiosk draws itself turned. */
   rotation: number;
+  /** The app in front instead of the kiosk ('' = the kiosk). Only with full tablet control. */
+  app: string;
   idleLeftMs: number;
 }
 
 const remotePath = (id: string, session = '') =>
   `/api/admin/devices/${encodeURIComponent(id)}/remote${session && `/${encodeURIComponent(session)}`}`;
 
-export const setRemoteScreen = (allow: boolean) =>
-  request<{ remoteScreenAllowed: boolean }>('/api/admin/remote-screen', { method: 'PUT', body: JSON.stringify({ allow }) });
+export const setRemoteScreen = (change: { allow?: boolean; full?: boolean }) =>
+  request<RemoteAllowed>('/api/admin/remote-screen', { method: 'PUT', body: JSON.stringify(change) });
 
 export const startRemoteScreen = (id: string, takeOver: boolean) =>
-  request<{ session: string } | { busy: string }>(remotePath(id), { method: 'POST', body: JSON.stringify({ takeOver }) });
+  request<RemoteSession | { busy: string }>(remotePath(id), { method: 'POST', body: JSON.stringify({ takeOver }) });
 
 /** `keepalive` so it still goes out when the page is being closed. If it doesn't, the server notices. */
 export const endRemoteScreen = (id: string, session: string): void => {

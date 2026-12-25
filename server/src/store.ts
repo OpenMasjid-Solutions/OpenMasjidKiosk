@@ -1487,6 +1487,15 @@ export class Store {
     this.setRaw('remote_screen', on ? '1' : '0');
   }
 
+  /** Whether that also reaches Android's settings and every other app. OFF unless switched on: it is as
+   *  good as standing at an unlocked tablet. */
+  getRemoteFull(): boolean {
+    return this.getRaw('remote_full') === '1';
+  }
+  setRemoteFull(on: boolean): void {
+    this.setRaw('remote_full', on ? '1' : '0');
+  }
+
   /** GIVING_DEFAULTS in the CURRENT currency's scale — the only form in which anything reads them. For
    *  a 2-decimal currency this is GIVING_DEFAULTS exactly. */
   private givingDefaults(): GivingConfig {

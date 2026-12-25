@@ -62,6 +62,7 @@ import {
   type DeviceLog,
   type DeviceUpdate,
   type PairCode,
+  type RemoteAllowed,
   type RemoteInfo,
 } from './api';
 import { BASE, withBase } from './base';
@@ -141,6 +142,9 @@ const EVENT_WORDS: Record<string, string> = {
   pin_failed: 'Wrong exit PIN entered',
   remote_screen_started: 'An admin opened this kiosk’s screen',
   remote_screen_ended: 'An admin’s view of this kiosk’s screen ended',
+  remote_app_opened: 'An admin opened an app on this tablet',
+  remote_screen_setting: 'Remote screen was switched on or off',
+  remote_full_setting: 'Full tablet control was switched on or off',
   app_update_requested: 'App update started at the tablet',
   kiosk_update_requested: 'An admin asked this kiosk to update its app',
   app_update_download_failed: 'App update didn’t download',
@@ -1258,14 +1262,16 @@ function PinCard() {
 }
 
 // ── Remote screen on or off ─────────────────────────────────────────────────────
-function RemoteScreenCard({ allowed, onChange }: { allowed: boolean; onChange: (allowed: boolean) => void }) {
+function RemoteScreenCard({ allowed, onChange }: { allowed: RemoteAllowed; onChange: (allowed: RemoteAllowed) => void }) {
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [err, setErr] = useState('');
-  const toggle = async (allow: boolean) => {
+  const change = async (to: { allow?: boolean; full?: boolean }) => {
     setErr('');
+    setAsking(false);
     setBusy(true);
     try {
-      onChange((await setRemoteScreen(allow)).remoteScreenAllowed);
+      onChange(await setRemoteScreen(to));
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -1284,10 +1290,37 @@ function RemoteScreenCard({ allowed, onChange }: { allowed: boolean; onChange: (
       <Toggle
         label="Let admins see and control kiosk screens"
         hint="Each tablet also needs its Remote screen permission turned on once. While a donor is giving, the screen is hidden from here. The tablet shows a notice while someone is connected, and every connection is written in its log."
-        checked={allowed}
+        checked={allowed.remoteScreenAllowed}
         busy={busy}
-        onChange={(v) => void toggle(v)}
+        onChange={(v) => void change({ allow: v })}
       />
+      <Toggle
+        label="Allow full tablet control"
+        hint="Admins can also open Android’s settings and every other app on the tablet, and type into them. Works on a kiosk that is the tablet’s Home app or is fully locked."
+        checked={allowed.remoteScreenAllowed && allowed.remoteFullAllowed}
+        disabled={!allowed.remoteScreenAllowed}
+        busy={busy}
+        onChange={(v) => (v ? setAsking(true) : void change({ full: false }))}
+      />
+      {asking && allowed.remoteScreenAllowed && (
+        <>
+          <div className="note-amber" role="status" style={{ marginBlock: '0.7rem' }}>
+            <span>
+              This is as good as standing at the tablet with it unlocked. Anyone who can sign in here, from outside the masjid too, could change its Wi-Fi,
+              open its apps or remove the kiosk. Donors, their payments and the PIN pad stay hidden, and the tablet goes back to the giving screen afterwards.
+              What was opened is written in the kiosk’s log.
+            </span>
+          </div>
+          <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => void change({ full: true })}>
+              Allow full control
+            </button>
+            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAsking(false)}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
       {err && <ResultLine ok={false}>{err}</ResultLine>}
     </section>
   );
@@ -1298,7 +1331,7 @@ export function DevicesSection() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [serverVersion, setServerVersion] = useState('');
-  const [remoteAllowed, setRemoteAllowed] = useState(true);
+  const [remoteAllowed, setRemoteAllowed] = useState<RemoteAllowed>({ remoteScreenAllowed: true, remoteFullAllowed: false });
   const [err, setErr] = useState('');
   const [announce, setAnnounce] = useState('');
   const [removed, setRemoved] = useState('');
@@ -1333,7 +1366,7 @@ export function DevicesSection() {
       }
       seen.current = new Map(r.devices.map((d) => [d.id, d.online]));
       setDevices(r.devices);
-      setRemoteAllowed(r.remoteScreenAllowed);
+      setRemoteAllowed(r);
       setErr('');
       // Campaigns feed the "what each kiosk is showing" list — best-effort, never block the fleet view.
       try {
@@ -1400,7 +1433,7 @@ export function DevicesSection() {
               devices={devices}
               campaigns={campaigns}
               serverVersion={serverVersion}
-              remoteAllowed={remoteAllowed}
+              remoteAllowed={remoteAllowed.remoteScreenAllowed}
               onChange={() => void load()}
               onRemoved={onRemoved}
             />

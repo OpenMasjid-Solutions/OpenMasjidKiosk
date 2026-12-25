@@ -1423,16 +1423,17 @@ async function main(): Promise<void> {
     remoteScreen: said.get(d.id)?.remoteScreen ?? '',
     playProtect: said.get(d.id)?.playProtect ?? '',
     isDeviceOwner: said.get(d.id)?.isDeviceOwner ?? null,
+    fullControl: said.get(d.id)?.fullControl ?? '',
     update: updates.state(d.id),
   });
   /** What each running kiosk last said about itself. In memory: it says it all again within seconds.
    *  Missing values = an older kiosk app. */
-  const said = new Map<string, Pick<z.infer<typeof HeartbeatBody>, 'remoteScreen' | 'playProtect' | 'isDeviceOwner'>>();
+  const said = new Map<string, Pick<z.infer<typeof HeartbeatBody>, 'remoteScreen' | 'playProtect' | 'isDeviceOwner' | 'fullControl' | 'remoteTyping'>>();
   const updates = new TabletUpdates();
 
   // Admin: list the fleet.
   app.get('/api/admin/devices', { preHandler: requireAdmin }, async () => ({
-    data: { devices: store.listDevices().map(deviceView), remoteScreenAllowed: store.getRemoteScreen() },
+    data: { devices: store.listDevices().map(deviceView), remoteScreenAllowed: store.getRemoteScreen(), remoteFullAllowed: store.getRemoteFull() },
   }));
 
   // ── Remote screen: an admin sees and controls a tablet ──────────────────────
@@ -1443,22 +1444,39 @@ async function main(): Promise<void> {
     store.recordAudit({
       action: 'remote_screen_ended',
       target: s.deviceId,
-      detail: `screen of kiosk "${name}" closed after ${lasted} — ${END_WORDS[reason]}`,
+      detail: `${s.full ? 'full control' : 'screen'} of kiosk "${name}" closed after ${lasted} — ${END_WORDS[reason]}`,
       actor: s.actor,
       source: s.source,
     });
     store.addLogs(s.deviceId, [{ level: 'info', event: 'remote_screen_ended', detail: `${s.actor}, ${lasted}: ${END_WORDS[reason]}` }]);
+  }, Date.now, (s, app) => {
+    const name = store.getDevice(s.deviceId)?.name ?? '';
+    store.recordAudit({ action: 'remote_app_opened', target: s.deviceId, detail: `"${app}" on kiosk "${name}"`, actor: s.actor, source: s.source });
+    store.addLogs(s.deviceId, [{ level: 'info', event: 'remote_app_opened', detail: `${app} · ${s.actor}` }]);
   });
   setInterval(() => remotes.sweep(), 1000).unref();
   const remoteIds = (req: import('fastify').FastifyRequest) => req.params as { id: string; session: string };
 
   app.put('/api/admin/remote-screen', { preHandler: requireAdmin }, async (req, reply) => {
-    const parsed = z.object({ allow: z.boolean() }).safeParse(req.body);
+    const parsed = z.object({ allow: z.boolean().optional(), full: z.boolean().optional() }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Please try again.' });
-    store.setRemoteScreen(parsed.data.allow);
-    if (!parsed.data.allow) remotes.endAll('switched_off');
-    await audit(req, 'remote_screen_setting', '', parsed.data.allow ? 'remote screen switched on' : 'remote screen switched off');
-    return { data: { remoteScreenAllowed: store.getRemoteScreen() } };
+    const { allow, full } = parsed.data;
+    const changed = async (action: string, what: string) => {
+      await audit(req, action, '', what);
+      const detail = `${what} · ${await actorOf(req)}`;
+      for (const d of store.listDevices()) if (!d.revoked) store.addLogs(d.id, [{ level: 'info', event: action, detail }]);
+    };
+    if (allow !== undefined) {
+      store.setRemoteScreen(allow);
+      if (!allow) remotes.endAll('switched_off');
+      await changed('remote_screen_setting', `remote screen switched ${allow ? 'on' : 'off'}`);
+    }
+    if (full !== undefined) {
+      store.setRemoteFull(full);
+      if (!full) remotes.endAll('full_off', true);
+      await changed('remote_full_setting', `full tablet control switched ${full ? 'on' : 'off'}`);
+    }
+    return { data: { remoteScreenAllowed: store.getRemoteScreen(), remoteFullAllowed: store.getRemoteFull() } };
   });
 
   app.post('/api/admin/devices/:id/remote', { preHandler: requireAdmin }, async (req, reply) => {
@@ -1472,11 +1490,14 @@ async function main(): Promise<void> {
     const view = deviceView(d);
     if (!view.online) return reply.code(409).send({ error: 'This kiosk is offline, so its screen can’t be opened.' });
     if (view.remoteScreen !== 'ready') return reply.code(409).send({ error: 'Remote screen isn’t turned on at this tablet yet.' });
-    const started = remotes.start(id, actor, req.socket.remoteAddress ?? '', parsed.data.takeOver === true);
+    // The tablet judges this again for itself (RemoteScreen.kt).
+    const full = store.getRemoteFull() && view.fullControl === 'ready';
+    const started = remotes.start(id, actor, req.socket.remoteAddress ?? '', parsed.data.takeOver === true, full);
     if ('busy' in started) return { data: { busy: started.busy } };
-    store.recordAudit({ action: 'remote_screen_started', target: id, detail: `screen of kiosk "${d.name}" opened`, actor, source: req.socket.remoteAddress ?? '' });
-    store.addLogs(id, [{ level: 'info', event: 'remote_screen_started', detail: actor }]);
-    return { data: { session: started.session.id } };
+    store.recordAudit({ action: 'remote_screen_started', target: id, detail: `${full ? 'full control' : 'screen'} of kiosk "${d.name}" opened`, actor, source: req.socket.remoteAddress ?? '' });
+    store.addLogs(id, [{ level: 'info', event: 'remote_screen_started', detail: full ? `${actor} · full tablet control` : actor }]);
+    const why = !store.getRemoteFull() || full ? '' : view.fullControl || 'old_app';
+    return { data: { session: started.session.id, full, typing: full && said.get(id)?.remoteTyping === true, fullWhyNot: why } };
   });
 
   app.delete('/api/admin/devices/:id/remote/:session', { preHandler: requireAdmin }, async (req) => {
@@ -1503,6 +1524,8 @@ async function main(): Promise<void> {
     z.object({ kind: z.literal('tap'), picture, x: at, y: at }),
     z.object({ kind: z.literal('drag'), picture, x: at, y: at, x2: at, y2: at, ms: z.number().int().min(50).max(1000) }),
     z.object({ kind: z.literal('action'), picture, action: z.enum(REMOTE_ACTIONS) }),
+    z.object({ kind: z.literal('text'), picture, text: z.string().min(1).max(200) }),
+    z.object({ kind: z.literal('key'), picture, key: z.enum(['enter', 'backspace']) }),
     z.object({ kind: z.literal('stay') }),
   ]);
   app.post('/api/admin/devices/:id/remote/:session/input', { preHandler: requireAdmin }, async (req, reply) => {
@@ -1511,7 +1534,7 @@ async function main(): Promise<void> {
     if (!parsed.success) return reply.code(400).send({ error: 'That didn’t reach the kiosk. Please try again.' });
     const did = remotes.input(id, session, parsed.data);
     if (did === 'ok') return { data: { ok: true } };
-    const why = { ended: 'The connection to the kiosk has ended.', paused: 'The kiosk is private right now, so nothing was pressed.', busy: 'The kiosk is still catching up. Please wait a moment.' };
+    const why = { ended: 'The connection to the kiosk has ended.', paused: 'The kiosk is private right now, so nothing was pressed.', busy: 'The kiosk is still catching up. Please wait a moment.', not_full: 'Full tablet control is off, so that can’t be done from here.', no_app: 'Open Android Settings or another app first. Typing doesn’t go into the kiosk itself.' };
     return reply.code(409).send({ error: why[did] });
   });
 
@@ -1524,6 +1547,7 @@ async function main(): Promise<void> {
       picture: z.coerce.number().int().min(0).default(0),
       rotation: z.coerce.number().refine((r) => [0, 90, 180, 270].includes(r)).default(0),
       wait: z.coerce.number().int().min(0).max(1500).default(1000),
+      app: z.string().default('').transform((s) => s.replace(/\p{C}/gu, '').trim().slice(0, 80)),
     });
     tablet.post('/api/kiosk/remote/:session', async (req, reply) => {
       const d = authDevice(req, reply);
@@ -1532,9 +1556,9 @@ async function main(): Promise<void> {
       const jpeg = Buffer.isBuffer(req.body) ? req.body : null;
       const isJpeg = jpeg !== null && jpeg.length > 3 && jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg[2] === 0xff;
       if (!about.success || (jpeg && !isJpeg)) return reply.code(400).send({ error: 'That wasn’t a screen report.' });
-      const { state, picture: n, rotation, wait } = about.data;
-      const commands = await remotes.report(d.id, remoteIds(req).session, { state, frame: state === 'live' ? jpeg : null, picture: n, rotation }, wait);
-      return { data: { ended: commands === null, commands: commands ?? [] } };
+      const { state, picture: n, rotation, wait, app: inFront } = about.data;
+      const commands = await remotes.report(d.id, remoteIds(req).session, { state, frame: state === 'live' ? jpeg : null, picture: n, rotation, app: inFront }, wait);
+      return { data: { ended: commands === null, commands: commands ?? [], full: remotes.isFull(d.id) } };
     });
   });
 
@@ -2699,6 +2723,8 @@ ${body}
     playProtect: z.enum(['on', 'off', 'none', 'unknown']).optional().catch(undefined),
     isDeviceOwner: z.boolean().optional(),
     updateStep: z.enum(UPDATE_STEPS).optional().catch(undefined),
+    fullControl: z.enum(['ready', 'needs_home']).optional().catch(undefined),
+    remoteTyping: z.boolean().optional(),
   });
   // ── Reader-offline alert (derived from the heartbeat's readerStatus) ─────────
   // The tablet already reports its reader status every heartbeat, so we detect a real outage here —
@@ -2764,6 +2790,7 @@ ${body}
     if (parsed.success) {
       store.updateHeartbeat(d.id, parsed.data);
       if (parsed.data.foreground !== false) said.set(d.id, parsed.data);
+      if (parsed.data.remoteScreen === 'off') remotes.end(d.id, 'service_off');
       updates.report(d.id, parsed.data.appVersion, parsed.data.updateStep);
       // Watch the reported reader status for a sustained outage (fail-soft; never blocks the beat).
       if (parsed.data.readerStatus) noteReaderStatus(d.id, d.name, parsed.data.readerStatus, d.readerSerial);
