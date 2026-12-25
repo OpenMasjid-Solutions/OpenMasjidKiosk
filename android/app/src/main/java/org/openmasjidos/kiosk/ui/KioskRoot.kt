@@ -125,6 +125,9 @@ fun KioskRoot(
             // plain Exit button — otherwise a tablet that was never paired, or one an admin has just
             // REVOKED, is stranded here: we are the HOME app with a re-launch-on-leave watchdog, and
             // the 10-tap maintenance gesture only exists on the paired giving screen.
+            ui.phase == Phase.Unpaired && ui.pairOffer != null ->
+                PairOfferScreen(address = ui.pairOffer!!, onAnswer = vm::answerPairOffer)
+
             ui.phase == Phase.Unpaired -> PairingScreen(
                 form = ui.form,
                 onUrlChange = vm::onUrlChange,

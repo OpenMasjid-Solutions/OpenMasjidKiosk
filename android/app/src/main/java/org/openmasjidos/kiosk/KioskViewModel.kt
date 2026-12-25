@@ -316,6 +316,8 @@ data class UiState(
     val phase: Phase = Phase.Loading,
     val config: KioskConfig? = null,
     val form: PairingForm = PairingForm(),
+    /** An address that came by link and still needs a yes. Never set on a paired tablet. */
+    val pairOffer: String? = null,
     val overlay: Overlay = Overlay.None,
     val rePair: RePairReason? = null,
     val pin: PinState = PinState(),
@@ -412,7 +414,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     private val local = MutableStateFlow(Local(form = PairingForm(name = Build.MODEL ?: "Kiosk")))
 
-    val ui: StateFlow<UiState> = combine(repo.pairing, repo.config, local, ReaderManager.state) { pairing, config, l, reader ->
+    val ui: StateFlow<UiState> = combine(repo.pairing, repo.config, local, ReaderManager.state, PairLink.offered) { pairing, config, l, reader, offered ->
         // Campaigns shown as tabs (main first — the server already orders them that way).
         val campaigns = config?.campaigns.orEmpty()
         val active = campaigns.firstOrNull { it.id == l.selectedCampaignId } ?: config?.mainCampaign
@@ -420,6 +422,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             phase = if (pairing == null) Phase.Unpaired else Phase.Paired,
             config = config,
             form = l.form,
+            pairOffer = offered.takeIf { pairing == null && !l.form.busy },
             overlay = l.overlay,
             rePair = l.rePair,
             pin = l.pin,
@@ -469,6 +472,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 paired = pairing != null
                 RemoteScreen.screenChanged()
                 if (pairing != null) {
+                    PairLink.offered.value = null // it must not turn up when this tablet is next unpaired
                     // Not before pairing: from the moment it exists, Stripe's SDK asks for a token every
                     // few seconds, and an unpaired kiosk has no server to get one from.
                     runCatching { ReaderManager.ensureInitialized(appContext, repo) }
@@ -1604,6 +1608,13 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onNameChange(value: String) = local.update { it.copy(form = it.form.copy(name = value)) }
+
+    /** Yes or no to the address a link brought. A yes only fills in the box: the code is still to type. */
+    fun answerPairOffer(use: Boolean) {
+        val address = PairLink.offered.value
+        PairLink.offered.value = null
+        if (use && address != null) onUrlChange(address)
+    }
 
     fun pair() {
         val form = local.value.form

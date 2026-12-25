@@ -35,6 +35,14 @@
     <string name="pairing_exit_note">This tablet isn\'t locked down until it is paired, so you can leave at any time.</string>
     <string name="pairing_exit">Exit and leave setup</string>
 
+    <!-- An address that came by link ("Open and pair" on the setup page) -->
+    <string name="pair_offer_title">Is this your masjid\'s server?</string>
+    <string name="pair_offer_check">Check it matches the address shown in Admin → Kiosks. Next, you\'ll type the 6-digit code.</string>
+    <string name="pair_offer_yes">Yes, use this address</string>
+    <string name="pair_offer_no">No, I\'ll type it myself</string>
+    <string name="pair_link_paired">This tablet is already paired.</string>
+    <string name="pair_link_bad">That link doesn\'t have a server address this app can use.</string>
+
     <!-- Finish setting up (straight after pairing) -->
     <string name="setup_title">Finish setting up</string>
     <string name="setup_subtitle">This kiosk is paired. Allow what is missing, or start now: 10 taps on the giving screen\'s background and the exit PIN bring this list back.</string>

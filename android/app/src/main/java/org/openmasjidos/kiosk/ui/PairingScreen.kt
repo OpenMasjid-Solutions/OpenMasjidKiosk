@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import org.openmasjidos.kiosk.PairingForm
 import org.openmasjidos.kiosk.R
@@ -191,6 +192,61 @@ fun PairingScreen(
                     style = MaterialTheme.typography.titleMedium,
                     color = InkMutedDark,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * "Is this your masjid's server?", for an address that came by link (PairLinkActivity). Shown whole, and
+ * before the code is asked for: a code typed for the wrong server would be handed to it.
+ */
+@Composable
+fun PairOfferScreen(address: String, onAnswer: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    SceneSurface(modifier = modifier) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .widthIn(max = 460.dp)
+                .padding(horizontal = 28.dp, vertical = 40.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.pair_offer_title),
+                style = MaterialTheme.typography.displayMedium,
+                color = InkDark,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = address,
+                style = MaterialTheme.typography.titleLarge.copy(textDirection = TextDirection.Ltr),
+                color = PrimaryDark,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            Text(
+                text = stringResource(R.string.pair_offer_check),
+                style = MaterialTheme.typography.bodyLarge,
+                color = InkMutedDark,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(28.dp))
+            Button(
+                onClick = { onAnswer(true) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(68.dp),
+            ) {
+                Text(stringResource(R.string.pair_offer_yes), style = MaterialTheme.typography.titleLarge)
+            }
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(
+                onClick = { onAnswer(false) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(56.dp),
+            ) {
+                Text(stringResource(R.string.pair_offer_no), style = MaterialTheme.typography.titleMedium, color = InkMutedDark)
             }
         }
     }

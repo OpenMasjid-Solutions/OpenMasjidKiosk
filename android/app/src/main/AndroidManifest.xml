@@ -107,6 +107,24 @@
             </intent-filter>
         </activity>
 
+        <!-- "Open and pair" on the server's setup page. Any web page can open this, so it only ever offers
+             an address to an unpaired tablet: see PairLinkActivity. A task of its own, so it never
+             disturbs a kiosk that is running. -->
+        <activity
+            android:name=".PairLinkActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="openmasjidkiosk" android:host="pair" />
+            </intent-filter>
+        </activity>
+
         <!-- Serves the downloaded update APK to the system installer via a content:// URI (the
              installer can't read our private cacheDir directly). See MainActivity.installApk. -->
         <provider
