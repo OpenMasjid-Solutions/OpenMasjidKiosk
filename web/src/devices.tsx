@@ -21,6 +21,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  Download,
   Globe,
   Loader2,
   Lock,
@@ -52,12 +53,14 @@ import {
   setDeviceNfcSide,
   setRemoteAdoption,
   setRemoteScreen,
+  updateDevice,
   type DeviceOrientation,
   type DeviceNfcSide,
   setKioskPin,
   type Campaign,
   type Device,
   type DeviceLog,
+  type DeviceUpdate,
   type PairCode,
   type RemoteInfo,
 } from './api';
@@ -138,7 +141,10 @@ const EVENT_WORDS: Record<string, string> = {
   remote_screen_started: 'An admin opened this kiosk’s screen',
   remote_screen_ended: 'An admin’s view of this kiosk’s screen ended',
   app_update_requested: 'App update started at the tablet',
+  kiosk_update_requested: 'An admin asked this kiosk to update its app',
   app_update_download_failed: 'App update didn’t download',
+  app_update_install_failed: 'App update didn’t install by itself',
+  app_update_not_installed: 'The Update prompt was closed without installing',
   // The card reader
   reader_scan: 'Looking for a card reader',
   reader_scan_start: 'Looking for a card reader',
@@ -583,7 +589,7 @@ function DeviceRow({
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(device.name);
   const [savingName, setSavingName] = useState(false);
-  const [busy, setBusy] = useState<'identify' | 'remove' | null>(null);
+  const [busy, setBusy] = useState<'identify' | 'update' | 'remove' | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showUpdateHelp, setShowUpdateHelp] = useState(false);
@@ -608,6 +614,8 @@ function DeviceRow({
 
   const screenReady = device.remoteScreen === 'ready';
   const outOfDate = !!serverVersion && !!device.appVersion && versionNewer(serverVersion, device.appVersion);
+  const updatable = device.isDeviceOwner !== null;
+  const updating = !!device.update && UPDATE_UNDER_WAY.includes(device.update);
   const shown = campaignsForDevice(campaigns, device.id);
   const lastSeen = relativeTime(device.lastSeen);
   const pairedOn = formatDate(device.createdAt, clock);
@@ -666,6 +674,21 @@ function DeviceRow({
       // The server only raises a flag; the kiosk sees it on its next check-in (about every 10 s).
       // So this says what we did, not what the kiosk has done — nobody here watched it flash.
       setNote('Asked the kiosk to flash — it should within about 10 seconds.');
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const update = async () => {
+    if (busy || updating) return;
+    setErr('');
+    setNote('');
+    setBusy('update');
+    try {
+      await updateDevice(device.id);
+      onChange();
     } catch (e) {
       setErr(errorText(e));
     } finally {
@@ -849,6 +872,16 @@ function DeviceRow({
             <MonitorUp size={14} aria-hidden="true" /> View screen
           </button>
         )}
+        {outOfDate && device.online && (
+          <button
+            className="btn btn--ghost btn--sm"
+            onClick={() => (updatable ? void update() : setShowUpdateHelp((v) => !v))}
+            aria-disabled={busy !== null || updating}
+            aria-expanded={updatable ? undefined : showUpdateHelp}
+          >
+            <Download size={14} aria-hidden="true" /> Update tablet
+          </button>
+        )}
         {confirming ? (
           <>
             <button
@@ -887,16 +920,32 @@ function DeviceRow({
         </p>
       )}
 
+      {outOfDate && device.online && updatable && !device.update && (
+        <p className="hint">
+          {device.isDeviceOwner
+            ? 'Update tablet installs the new app by itself, once nobody is using the kiosk. The kiosk is back in a minute or two.'
+            : `Update tablet opens Android’s Update prompt on the tablet, once nobody is using the kiosk. Someone then has to tap Update there${remoteAllowed && screenReady ? ', or from here with View screen' : ''}.`}
+        </p>
+      )}
+      {outOfDate && device.update && (
+        <UpdateProgress state={device.update} onOpenScreen={remoteAllowed && screenReady && device.online ? () => setShowScreen(true) : null} />
+      )}
+      {device.playProtect === 'on' && (
+        <p className="note-amber">
+          Play Protect is on — sideloaded updates may be blocked. Turn it off in Kiosk Settings → Permissions.
+        </p>
+      )}
+
       {outOfDate && showUpdateHelp && (
         <div className="update-help">
           <p className="hint" style={{ marginBlockEnd: '0.5rem' }}>
             This kiosk is on <strong>v{device.appVersion}</strong>; the latest is <strong>v{serverVersion}</strong>. The app
-            updates itself from this server — start it <strong>at the tablet</strong>:
+            updates itself from this server. To start it <strong>at the tablet</strong>:
           </p>
           <ol className="update-steps">
             <li>On the tablet, tap the giving screen <strong>10 times quickly</strong> (anywhere on the background), then enter the kiosk PIN.</li>
-            <li>Tap <strong>Update app</strong>. It downloads the new version from this server and hands it straight to Android — no browser.</li>
-            <li>Tap <strong>Install</strong> when Android asks. The first time, it will also ask you to allow this app to install apps; the checklist under <strong>Permissions &amp; lockdown</strong> on that same screen has a button for it.</li>
+            <li>Open <strong>App &amp; tablet</strong> and tap <strong>Update app</strong>. It downloads the new version from this server and hands it straight to Android — no browser.</li>
+            <li>Tap <strong>Update</strong> when Android asks. The first time, it will also ask you to allow this app to install apps; the <strong>Permissions</strong> tab on that same screen has a button for it. A fully locked tablet installs without asking.</li>
             <li>The kiosk relaunches on the new version and re-locks itself automatically.</li>
           </ol>
         </div>
@@ -914,6 +963,35 @@ function DeviceRow({
       {showLogs && <LogsModal device={device} onClose={() => setShowLogs(false)} />}
       {showScreen && <RemoteScreenModal device={device} onClose={() => setShowScreen(false)} />}
     </div>
+  );
+}
+
+const UPDATE_UNDER_WAY: DeviceUpdate[] = ['requested', 'waiting', 'downloading', 'installing', 'prompt'];
+const UPDATE_WORDS: Record<DeviceUpdate, string> = {
+  requested: 'Update requested — waiting for tablet…',
+  waiting: 'Waiting until nobody is using the kiosk…',
+  downloading: 'Downloading the update to the tablet…',
+  installing: 'Installing. The kiosk closes and comes back by itself.',
+  prompt: 'Android is asking on the tablet. Someone has to tap Update there. (The first time it asks to allow installs: turn that on and go back.)',
+  closed: 'The update wasn’t installed: the Update prompt was closed. Press Update tablet to try again.',
+  failed: 'The update didn’t work, and the kiosk is still on the old version. Logs says why.',
+  expired: 'The tablet didn’t finish the update in time. Check it is on and on the Wi-Fi, then try again.',
+};
+
+/** How an update asked for from here is getting on. */
+function UpdateProgress({ state, onOpenScreen }: { state: DeviceUpdate; onOpenScreen: (() => void) | null }) {
+  const underWay = UPDATE_UNDER_WAY.includes(state);
+  return (
+    <>
+      <ResultLine ok={underWay} tone={underWay ? 'info' : undefined}>
+        {UPDATE_WORDS[state]}
+      </ResultLine>
+      {state === 'prompt' && onOpenScreen && (
+        <button className="btn btn--primary btn--sm" style={{ alignSelf: 'flex-start' }} onClick={onOpenScreen}>
+          <MonitorUp size={14} aria-hidden="true" /> Open Remote screen
+        </button>
+      )}
+    </>
   );
 }
 

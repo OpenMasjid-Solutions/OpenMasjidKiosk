@@ -556,7 +556,15 @@ export interface Device {
   /** Whether its screen can be opened from here: 'off' = the permission isn't on at the tablet yet,
    *  'unsupported' = Android is older than 11, '' = its app is older than this feature. */
   remoteScreen: 'ready' | 'off' | 'unsupported' | '';
+  /** Google Play Protect on the tablet: 'none' = no Play Store, 'unknown' = Android won't say. */
+  playProtect: 'on' | 'off' | 'none' | 'unknown' | '';
+  /** Fully locked, so it can install an update by itself. null = its app is too old to be updated from here. */
+  isDeviceOwner: boolean | null;
+  /** How far an update asked for from here has got; '' = none. */
+  update: DeviceUpdate | '';
 }
+
+export type DeviceUpdate = 'requested' | 'waiting' | 'downloading' | 'installing' | 'prompt' | 'closed' | 'failed' | 'expired';
 
 /** Kiosk UI rotation in degrees ('0' = as mounted). The tablet rotates its own UI by this angle, so it
  *  works even on tablets that ignore system orientation requests. */
@@ -661,6 +669,10 @@ export const revokeDevice = (id: string) =>
 
 export const identifyDevice = (id: string) =>
   request<{ ok: true }>(`/api/admin/devices/${encodeURIComponent(id)}/identify`, { method: 'POST' });
+
+/** Ask a kiosk to update its app; it does so once nobody is using it. */
+export const updateDevice = (id: string) =>
+  request<Device>(`/api/admin/devices/${encodeURIComponent(id)}/update`, { method: 'POST' });
 
 export const getDeviceLogs = (id: string) =>
   request<{ logs: DeviceLog[] }>(`/api/admin/devices/${encodeURIComponent(id)}/logs`);
