@@ -74,6 +74,23 @@ The pictures and taps come from the accessibility service, which stays the class
 remembers the permission by that name. It does not read what is on the screen (`canRetrieveWindowContent`
 is false).
 
+**Full tablet control** is a second switch, off by default (`remote_full`). With it an admin may also see and
+use Android's settings directly, the notification shade and every other app.
+
+- Both sides hold it. The server refuses the extra buttons and typing (409), and every answer to the tablet
+  says `full`; the tablet treats a missing answer as no. What `look()` hides in the kiosk itself (a donor, the
+  PIN pad, setup) and the lock screen is judged first and doesn't change.
+- The tablet must be sure to get back: the kiosk is its Home app or a device owner. Otherwise it reports
+  `fullControl: needs_home` and the admin gets the ordinary view.
+- **Typing** uses the accessibility keyboard (`flagInputMethodEditor`, Android 13 and newer), which needs no
+  right to read the screen. It never goes into the kiosk itself, isn't logged anywhere, and the panel offers it
+  only over https.
+- **Coming back** is retried every 5 seconds until the kiosk is in front (`keepReturning`). A note on disk
+  makes that survive a crash. Exit with the PIN ends it.
+- Holding the mouse and turning the wheel are sent as the ordinary `drag`.
+- Switching it on or off, each session, and the name of each app opened go to the audit trail and the
+  kiosk's log.
+
 ### Updating a tablet from the panel (0.15.0)
 
 `POST /api/admin/devices/:id/update` only leaves a note (`tablet-updates.ts`, in memory). It goes out as

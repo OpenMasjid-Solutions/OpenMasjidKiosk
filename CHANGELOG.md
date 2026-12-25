@@ -10,6 +10,14 @@ detail of every change — it is distilled into a major-changes-only entry when 
 ### Next build
 **Update the tablets and volunteers' phones after installing this build.**
 
+- **New (kiosk): full tablet control.** Kiosks → Remote screen → **Allow full tablet control**, off unless you
+  switch it on. From **View screen** an admin can then open Android's settings, notifications, Quick Settings and
+  every other app, and type into them (Android 13 and newer, with the panel open over https). It works from
+  outside the masjid too. Donors, the PIN pad and the lock screen stay hidden. The kiosk must be the tablet's
+  Home app or fully locked. Every app opened is written in the kiosk's log; what is typed never is.
+- **New (kiosk): press and hold, and scroll with the mouse wheel**, in View screen.
+- **Improved (kiosk): the tablet keeps trying to get back to the giving screen** after someone was connected, even
+  if the app stopped meanwhile. Its screen also stays on while someone is connected.
 - **Fixed: tuition can no longer quietly go to a different Stripe account from the one OpenMasjid Students
   uses.** If the two differ, the Dashboard, Appeals and the appeal's own page say so in red, naming the
   accounts where Kiosk knows them. A tuition appeal you already have keeps taking payments; adding a new one

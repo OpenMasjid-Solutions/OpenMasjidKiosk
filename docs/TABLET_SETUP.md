@@ -94,7 +94,7 @@ comes back and you can try again.
 **Google Play Protect** can block updates that don't come from the Play Store, and warns about the Remote
 screen permission. If it is on, the **Permissions** list says so: tap **Open Play Protect**, then the gear (⚙)
 at the top, and turn off **Scan apps with Play Protect**. If the Play Store opens instead, tap the profile
-picture → **Play Protect**. This has to be done at the tablet: the remote screen doesn't show Google's apps.
+picture → **Play Protect**. The remote screen shows Google's apps only with **full tablet control** (below); otherwise do this at the tablet.
 It turns the check off for every app on the tablet, so do it only on a tablet that is just a kiosk.
 
 ### Even stronger (optional — needs a computer once)
@@ -127,7 +127,8 @@ What to know:
 - **Donors are never shown.** The screen is hidden from the admin, and their taps do nothing, from the
   moment someone picks an amount, opens the amount pad or enters a Student ID until the giving screen is
   back. The PIN pad, setup, Android's lock screen and other apps are hidden too. Only the giving screen,
-  Kiosk Settings, Android's own settings and the tablet's home screen can be seen.
+  Kiosk Settings, Android's own settings and the tablet's home screen can be seen. (Full tablet control,
+  below, adds other apps.)
 - **An admin's tap never starts a donation.** Amounts on the giving screen don't react to it.
 - The tablet shows **Admin viewing screen** in a corner while you watch, except while one of Android's own
   prompts is open: those ignore a tap if anything covers them.
@@ -136,6 +137,24 @@ What to know:
 - **Careful with Wi-Fi.** Move the tablet to a network that doesn't work and you lose it until someone
   fixes it at the tablet.
 - To switch it off for every kiosk: **Kiosks → Remote screen**.
+
+#### Full tablet control (off unless you switch it on)
+
+**Kiosks → Remote screen → Allow full tablet control** lets an admin use the whole tablet: Android's settings,
+notifications, Quick Settings and every other app, and type into them. It is as good as standing at the
+tablet with it unlocked, so switch it on only if you trust everyone who can sign in to the panel.
+
+- The kiosk must be the tablet's **Home app** or fully locked (device owner), so that it can always come back.
+  If it isn't, the panel says so.
+- Hold the mouse button to press and hold, and turn the wheel to scroll. Typing needs Android 13 or newer and
+  the panel opened over **https**. What you type is never saved.
+- Donors, the PIN pad, setup and the lock screen stay hidden, exactly as before.
+- When you disconnect or the connection drops, the tablet keeps trying until the giving screen is back and
+  locked. A press of **Exit kiosk** with the PIN at the tablet stops that.
+- **Four things can put the tablet out of reach until someone goes to it:** turning off **Remote screen and
+  shade lock** under Accessibility, **Force stop** on the kiosk app, choosing another Home app, and setting a
+  screen lock. A wrong Wi-Fi network does the same.
+- Some screens stay black in the picture, because Android protects them: setting a screen lock, for example.
 
 ## 4. Keep it running
 - Keep the tablet **plugged in**. (The Kiosks page does not show its battery: many tablets report

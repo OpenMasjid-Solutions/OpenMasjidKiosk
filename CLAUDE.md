@@ -414,12 +414,19 @@ GiveALittle-grade simplicity — a passer-by donates in under 10 seconds without
 - **Off-boarding a device-owner tablet:** **Remove full lock** in maintenance (behind the PIN) calls `clearDeviceOwnerApp`. `adb shell dpm remove-active-admin` refuses for a build that isn't test-only, so without this the only way back was a factory reset.
 - **Stripe Terminal starts only once paired**, and `ReaderManager.reset()` runs on unpair and revoke. The SDK can't be shut down and retries a failed connection token every few seconds, so while unpaired a token request waits for a pairing instead of failing.
 - **Remote screen** (`kiosk/RemoteScreen.kt`, `server/src/remote-screen.ts`, `web/src/remoteScreen.tsx`; how it works is in `docs/ARCHITECTURE.md`): an admin sees and controls a tablet from Kiosks, unattended. Rules that must not regress, each with a test:
-  - **The tablet decides, by exception.** `RemoteScreen.look()` allows only the untouched giving home, Kiosk Settings, Android's own settings and the tablet's launcher. `GivingState.untouched` compares with a fresh state, so a new field counts as a donor until it is excused there. **Donor UI state belongs in `GivingState`**, never in a composable's own `remember`: the gate can't see that (the amount pad used to be one).
+  - **The tablet decides, by exception.** `RemoteScreen.look()` allows only the untouched giving home, Kiosk Settings, Android's own settings and the tablet's launcher (more with full tablet control, below). `GivingState.untouched` compares with a fresh state, so a new field counts as a donor until it is excused there. **Donor UI state belongs in `GivingState`**, never in a composable's own `remember`: the gate can't see that (the amount pad used to be one).
   - It is checked before AND after each picture; anything blocked or changed in between throws the picture away, and 1.5 s of calm must pass first. It reads `local.value`, never `ui.value`, which goes stale while Android's settings are in front. The same states set `FLAG_SECURE` (`UiState.secret`).
   - **An admin's touch can never start a gift.** It is a real touch to Android, so `remoteTouch` blocks payments for its whole length and a second after. A new way to start something on the giving home must go through `paymentsBlocked()`.
   - **The PIN is the only door at the tablet; the panel's sign-in is the other one**, and it opens less: `openSettingsRemotely` never sets `maintUnlockedViaPin`, and any remote touch clears it, so Exit, Re-pair and Remove full lock stay hidden and refused. When a session ends, the giving screen comes back and locks.
   - **Never rename `ShadeGuardService`** (Android stores the permission by class name) and keep `canRetrieveWindowContent` false: it needs pictures and taps, not what other apps say.
   - Pictures are held in server memory only, newest only. Never log or store one.
+  - **Full tablet control** (`remote_full`, off by default) widens `look()` only OUTSIDE the kiosk: every other
+    app, never a donor, the PIN pad, setup or the lock screen. Server and tablet both enforce it, a missing
+    `full` is no, and it needs `alwaysComesBack()` (Home app or device owner).
+  - **What an admin types is never logged, stored or read back**: no `getSurroundingText`, never into the kiosk
+    itself, and the panel offers it only over https. Only names of opened apps are logged.
+  - **The kiosk must always come back**: `keepReturning()` retries every 5 s, and the `remote_screen`/`away` note
+    survives a crash. Only Exit (behind the PIN) or the kiosk in front ends it.
 - **Updating from the panel** (`tablet-updates.ts`, `KioskViewModel.updateFromPanel`, `SilentInstall.kt`): the
   server only passes the wish on; the tablet waits for the same screens the remote screen may show
   (`unused()`), before the download AND before the install. Never loosen that. Only a device owner
