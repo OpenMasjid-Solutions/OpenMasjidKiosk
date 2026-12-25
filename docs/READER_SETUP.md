@@ -4,7 +4,7 @@
 # Setting up the card reader (Stripe Reader M2)
 
 The kiosk takes payments with a **Stripe Reader M2**, connected to the tablet over **Bluetooth**
-or **USB**. All of this is done from inside the kiosk app's **maintenance screen**, which is
+or **USB**. All of this is done from inside the kiosk app's **Kiosk Settings**, which are
 protected by the exit PIN — donors never see any of it.
 
 > **Before you start**, an admin must finish **Payments** setup in the kiosk's admin panel (opened
@@ -21,12 +21,12 @@ protected by the exit PIN — donors never see any of it.
 - **USB:** plug the M2 into the tablet with a USB-C/USB cable. Android will ask for permission to
   use the USB device the first time — tap **OK**.
 
-## 2. Open the maintenance screen
+## 2. Open Kiosk Settings
 
 1. On the kiosk's giving screen, tap the background **10 times** within 3 seconds (anywhere that
    isn't a button).
 2. Enter the **exit PIN** (set in the admin panel, Devices → Kiosk exit PIN).
-3. You're now on the maintenance screen. Find the **Card reader** section.
+3. Choose the **Card reader** tab. With no exit PIN set, the settings don't open: set one first.
 
 ## 3. Connect
 
@@ -40,17 +40,18 @@ protected by the exit PIN — donors never see any of it.
    development without hardware, use typed entry with Stripe test cards.)
 
    **No reader at all?** The kiosk offers typed card entry automatically. Donations keep working.
-2. Tap **Find a reader**. The first time, Android asks for Bluetooth/Location permission — allow it
+2. Tap **Find Bluetooth reader**. If another reader is connected it is disconnected first; a USB reader
+   comes back by itself if you don't choose another. The first time, Android asks for Bluetooth/Location permission — allow it
    (Location must also be turned on in the tablet's quick settings; the SDK needs it to scan, even
    for a USB reader).
 3. When your reader appears, tap **Connect**.
 4. If the reader needs a firmware update, the app installs it automatically — **keep it powered and
    nearby**; this can take a few minutes. Don't unplug it.
-5. Once it says **Reader connected**, you'll see its battery level. Tap **Return to kiosk**.
+5. Once the top of the screen says **Reader M2 ready**, you'll see its battery level. Tap **Return to kiosk**.
 
 The reader stays connected and reconnects automatically if it briefly drops out. Its status shows
 on the **Devices** page in the admin panel, so you can spot a disconnected reader remotely; its
-battery level is on the tablet's maintenance screen.
+battery level is in the tablet's Kiosk Settings.
 
 ---
 

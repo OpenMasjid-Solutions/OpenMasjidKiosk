@@ -55,6 +55,9 @@ checksum-pinned.
 
 ### 13. A monthly gift can still be downgraded to a one-off silently, on ONE remaining path — HIGH
 
+> **2026-12-24: fixed after 0.15.0-dev.3.** `startManualCollect` refuses a monthly gift, and the server refuses
+> one it can't set up before anything is charged. Still worth the hardware check described below.
+
 Found in the 0.12.0 pre-flight. **Half of it is fixed in this release; the other half needs hardware.**
 
 Keyed entry always creates a ONE-OFF charge (`startManualCollect` passes `monthly = false`) but never
@@ -96,6 +99,9 @@ never running the tests, and a batch of dead code and stale documentation. The f
 because each needs a judgement that is yours, and I have said plainly why rather than guessing.
 
 ### 9. A kiosk with no exit PIN gives any passer-by Android Settings — HIGH
+
+> **2026-12-24: fixed after 0.15.0-dev.3.** The exit PIN is the only door to Kiosk Settings; with none set they
+> don't open. The price is that a PIN has to be set before the tablet's reader or permissions can be changed.
 
 **No exit PIN is the default state.** `pinHash` is empty until an admin sets one in Devices, and
 nothing requires it. On such a kiosk, `KioskViewModel.kt:1250` deliberately opens the maintenance

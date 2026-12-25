@@ -361,18 +361,19 @@ cached status on the screen you use to cancel someone's standing order would be 
   Android Settings, the permission prompts or the self-updater.)
 - **Finish setting up** — a skippable step straight after pairing lists each permission and the Home
   app with one button each. Nothing is asked for at launch, and the tablet isn't locked until someone
-  taps **Start the kiosk**. The same list stays on the maintenance screen.
+  taps **Start the kiosk**. The same list stays in Kiosk Settings.
 - **Screen stays awake**, bars stay hidden, and the app self-recovers after a crash.
 - **Getting out:** **10 rapid taps on the background** of the giving screen → your **exit PIN** →
-  the maintenance screen. (Anywhere that isn't a button — not a particular corner, since on a
+  **Kiosk Settings**. (Anywhere that isn't a button — not a particular corner, since on a
   multi-appeal kiosk the corner is a campaign tab.) The PIN is verified **on the tablet**, so it
-  works with the server down, and is rate-limited with a lockout. **Set one** — see Known gaps: with
-  no PIN set the gesture opens maintenance without asking.
-- **Maintenance screen** — a ten-reading diagnostics panel (battery, power, reader,
-  connection, app version, certificate, device id, server, last check-in, uptime), the card
-  reader panel, **update the app**, **re-pair**, **Android settings**, **Return to kiosk** and
-  **Exit kiosk** (which really leaves for the tablet's own launcher, or opens Android's Home app
-  settings if the kiosk is still the Home app). On a device-owner tablet, **Remove full lock** gives
+  works with the server down, and is rate-limited with a lockout. **Set one before you mount the
+  tablet**: with no PIN set, nobody can open Kiosk Settings.
+- **Kiosk Settings** — server, reader and power always in view, with **Return to kiosk** and
+  **Exit kiosk** beside them, and four tabs: **Card reader**, **Permissions** (what is missing first,
+  one button to fix the next), **App & tablet** (update, Android settings, re-pair) and **Advanced** (a
+  ten-reading diagnostics panel: battery, power, reader, connection, app version, certificate, device
+  id, server, last check-in, uptime). **Exit kiosk** (which really leaves for the tablet's own launcher, or opens Android's Home app
+  settings if the kiosk is still the Home app). On a device-owner tablet, **Remove full lock** (Advanced) gives
   up device owner without a factory reset.
 - **In-app updates** — the tablet downloads the new version over its own pinned connection and
   hands it to the system installer, without ever leaving the lockdown for a browser.
@@ -537,13 +538,9 @@ receipts, iOS app, offline payments, or Play Store distribution.
 
 **Known gaps:**
 
-- **Set an exit PIN on every kiosk.** Until you do, the 10-tap gesture opens the maintenance screen
-  without asking for one. **Exit kiosk** stays hidden — but **Android settings** and **Re-pair** do
-  not, and Android settings drops the lockdown. It is deliberate that a PIN-less kiosk isn't locked
-  out of its own reader setup; it is not deliberate that those two are reachable. On a device-owner
-  tablet, **Remove full lock** is reachable without a PIN too. Setting a PIN
-  (Devices → Kiosk exit PIN) closes it completely. See
-  [`docs/audit/ACTION_REQUIRED.md`](docs/audit/ACTION_REQUIRED.md) §9.
+- **Set an exit PIN before you mount a kiosk** (Devices → Kiosk exit PIN). Without one, Kiosk Settings
+  stay shut for everybody, and that includes connecting a Bluetooth reader. A tablet with no PIN that
+  can no longer reach its server may need a factory reset.
 - **The local admin password can't be changed once set** — there is no route or screen for it. If you
   sign in with OpenMasjidOS this doesn't affect you. §11.
 - The stored **"allow manual card entry"** setting is inert — typed entry is always offered as a

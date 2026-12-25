@@ -10,6 +10,31 @@ detail of every change — it is distilled into a major-changes-only entry when 
 ### Next development build
 **Update the tablets and volunteers' phones after installing this build.**
 
+- **New: Kiosk Settings, a simpler screen on the tablet.** Server, reader and power are always in view at the
+  top, with **Return to kiosk** and **Exit kiosk** beside them. Four tabs replace the long page: Card
+  reader, Permissions, App & tablet, Advanced. Permissions puts what is missing first, with one button to
+  fix the next one, and folds the optional extras away. "Finish setting up" uses the same list. Re-pairing
+  now asks twice, and looking for a Bluetooth reader works while another reader is connected.
+- **Changed (security): a kiosk with no exit PIN keeps its settings shut.** Ten taps used to open them for
+  anybody, with Android settings, Re-pair and Remove full lock inside. Without a PIN they now show how to
+  set one (Devices → Kiosk exit PIN), and open within seconds of it being set. **Set a PIN before you mount
+  a tablet**: without one you can't reach its settings either.
+- **Fixed (money): a donor could be told "that didn't complete" after their card was charged.** When the
+  server's answer is lost, the tablet and the phone app keep the payment, tell the donor not to pay again,
+  and finish it by themselves once the server answers.
+- **Fixed (money): trying a refund again could refund twice**, or miss that the first one had worked. The
+  server asks Stripe what already happened first, and records refunds made in the Stripe dashboard.
+- **Fixed (money): a monthly gift could turn into a single payment without saying so.** If monthly can't be
+  set up, the donor is told and nothing is charged.
+- **Fixed (phone app): Cancel only closed the screen.** It now stops the payment. Once the card has been
+  read it is too late to cancel, and the payment is finished properly.
+- **Fixed (kiosk): the typed-card form closed after 45 seconds, mid-typing.** It stays for two minutes after
+  the last touch, and longer while the bank is checking the card.
+- **Fixed (security): while OpenMasjidOS was down, anyone on the network could set the first admin password**
+  on a server that had none. It now asks you to try again when OpenMasjidOS is back.
+- **New alert: Tuition not recorded.** You are told when tuition was paid by card but OpenMasjid Students
+  hasn't recorded it, so nobody is asked twice. On by default through OpenMasjidOS; people already on your
+  list need it ticked in Settings → Notifications.
 - **New alert: Kiosk offline.** You are told when a whole tablet stops checking in for about five
   minutes, and again when it is back. Kiosks that go quiet together share one message. OpenMasjidOS
   passes it on by default; people already on your list need it ticked in Settings → Notifications. If

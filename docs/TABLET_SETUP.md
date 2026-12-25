@@ -22,7 +22,7 @@ mount that keeps it **plugged in** is strongly recommended.
 3. The kiosk appears in **Devices** with live status (online, reader, app version).
 4. The tablet shows **Finish setting up**: everything it needs from Android, one button each (the
    table in step 3 below). Nothing is asked for until you tap its button. Do as much as you like, then
-   tap **Start the kiosk**. You can skip all of it and come back later from the maintenance screen.
+   tap **Start the kiosk**. You can skip all of it and come back later from Kiosk Settings, once an exit PIN is set.
 
 The tablet is not locked until you tap **Start the kiosk**, so Home and Android's own screens work
 normally while you set it up.
@@ -30,25 +30,26 @@ normally while you set it up.
 ## 3. Lock it down (kiosk mode) — no computer needed
 
 **First, set the exit PIN.** In the admin panel go to **Devices** and set the kiosk **exit
-PIN**. Staff reach the maintenance screen by tapping the giving screen's background **10 times
+PIN**. Until there is one, nobody can open the tablet's settings again, you included: the 10 taps only
+explain how to set it. It reaches a connected tablet within seconds. Staff open **Kiosk Settings** by tapping the giving screen's background **10 times
 within 3 seconds** (anywhere that isn't a button) → the PIN pad. The PIN is verified on the
 tablet even if the network is down, so guard it.
 
 **Then work down the checklist on the tablet — no computer:**
 
-It is the **Finish setting up** step you see straight after pairing. Later, the same list is on the
-maintenance screen (10 taps on the background → PIN) under **Permissions & lockdown**. It lists everything the kiosk asks the tablet for, whether each
-one is currently set, and a button that opens exactly the right dialog or settings page. Work
-down it until it reads *"n of n set"*. It covers:
+It is the **Finish setting up** step you see straight after pairing. Later, the same list is in
+**Kiosk Settings** (10 taps on the background → PIN) under **Permissions**. What is missing is at the
+top; keep tapping **Fix next missing** until it reads *"5 of 5 set"* (fewer on some tablets). The last
+three rows below are under **Optional extras & tighter lockdown**. It covers:
 
 | Item | What it's for |
 |---|---|
-| Install apps from this kiosk | So the kiosk can **update itself** — it downloads the new version from your own server and hands it to Android. Android calls this "install unknown apps". |
+| App updates | So the kiosk can **update itself** — it downloads the new version from your own server and hands it to Android. Android calls this "install unknown apps". |
 | Nearby devices (Bluetooth) | Finding a Stripe Reader M2 wirelessly. Skip it for a USB reader. |
-| Location access | Stripe's reader software requires it before it will look for **any** reader, USB included. It is never used to track the tablet. |
-| Location turned on | The tablet's own location switch, needed alongside the permission. |
+| Location permission | Stripe's reader software requires it before it will look for **any** reader, USB included. It is never used to track the tablet. |
+| Location switch | The tablet's own location switch, needed alongside the permission. |
+| Default Home app | Home returns to the giving screen, and the kiosk restarts itself after a reboot. The button opens Android's Home app settings: choose **OpenMasjid Kiosk** there. |
 | Bluetooth turned on | Only for a wireless reader. |
-| Home app | Home returns to the giving screen, and the kiosk restarts itself after a reboot. The button opens Android's Home app settings: choose **OpenMasjid Kiosk** there. |
 | Shade lock (Accessibility) | Optional backstop that shuts the notification shade if it's ever pulled down. |
 | Full kiosk lock (device owner) | Status only — see the ADB step below. Not required. |
 
@@ -65,7 +66,7 @@ prompts and the self-updater all looked broken from the tablet. If you previousl
 "Screen pinning" or "Ask for PIN before unpinning" in **Settings → Security**, you can leave them
 on or off; the kiosk ignores both.
 
-**Hiding the two system bars.** The maintenance screen states this too:
+**Hiding the two system bars.** The optional extras on the tablet say this too:
 
 - **Bottom navigation bar** — **Settings → Display → Navigation bar** (or **System → Gestures**)
   → choose **Gesture navigation** / **Swipe gestures**. That removes the Back, Home and Recents
@@ -76,8 +77,8 @@ on or off; the kiosk ignores both.
 
 That's a strong, self-contained kiosk with nothing but the tablet.
 
-**Updating the app** is now in-app: when an update is available, open the maintenance screen →
-**Update app**. The tablet downloads the new version over the same secure connection and hands it
+**Updating the app** is now in-app: when an update is available, open Kiosk Settings →
+**App & tablet** → **Update app**. The tablet downloads the new version over the same secure connection and hands it
 to the system installer — no browser, no leaving the kiosk. (You allow "install unknown apps" for
 OpenMasjid Kiosk once, the same as the first install.)
 
@@ -98,8 +99,8 @@ This is optional — the soft-kiosk steps above are enough for most masjids.
 - Keep the tablet **plugged in**. (The Devices page does not show its battery: many tablets report
   "not charging" at 100% while on power, so it was noise.)
 - It relaunches after a reboot and self-heals after a crash.
-- **To move it to another server or after revoking:** open the maintenance screen (10 taps →
-  PIN) → **Re-pair**.
+- **To move it to another server or after revoking:** open Kiosk Settings (10 taps →
+  PIN) → **App & tablet** → **Re-pair this kiosk**, and confirm.
 
 ### Getting out of kiosk mode
 
@@ -124,12 +125,13 @@ Where **Exit kiosk** takes you:
 
 ### Handing a tablet back
 
-1. **Device-owner tablets only:** open the maintenance screen (10 taps → PIN) → **Remove full lock**,
-   and confirm. No computer or factory reset is needed, but turning the full lock on again needs both.
+1. **Device-owner tablets only:** open Kiosk Settings (10 taps → PIN) → **Advanced** →
+   **Remove full lock**, and confirm. No computer or factory reset is needed, but turning the full lock on again needs both.
    (`adb shell dpm remove-active-admin` does not work for this app: Android only allows it for test
    builds.)
 2. **Exit kiosk**, and choose another Home app if Android asks.
 3. Remove the kiosk in **Devices**, then uninstall the app.
 
-**Set an exit PIN before you use device owner.** Without one, anybody who finds the 10-tap gesture can
-reach **Remove full lock**.
+**Set an exit PIN before you use device owner.** Without one nobody can reach **Remove full lock** or
+**Exit kiosk**. If the server is still reachable, set a PIN in **Devices**, or remove the kiosk there, and
+the tablet follows. If it isn't, only a factory reset gets the tablet back.
