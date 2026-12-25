@@ -2,7 +2,7 @@
 // Copyright (C) 2026 OpenMasjid-Solutions
 
 /**
- * A kiosk's screen, seen and controlled from Admin → Devices.
+ * A kiosk's screen, seen and controlled from Admin → Kiosks.
  *
  * The tablet decides what may be seen and touched (RemoteScreen.kt); this draws what it sends and passes
  * on what the admin does. Each picture has a number, and a tap names the one it was aimed at, so the
@@ -37,7 +37,7 @@ const ENDED: Record<string, string> = {
   tablet_lost: 'The kiosk stopped answering. Check that it’s switched on and connected to the internet.',
   taken_over: 'Someone else took over this kiosk’s screen.',
   kiosk_removed: 'This kiosk was removed.',
-  switched_off: 'Remote screen was switched off on the Devices page.',
+  switched_off: 'Remote screen was switched off on the Kiosks page.',
 };
 
 const ACTIONS: { action: RemoteAction; label: string; icon: typeof Home; flip?: boolean }[] = [

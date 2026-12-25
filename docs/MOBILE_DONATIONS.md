@@ -41,7 +41,7 @@ which is the opposite of what a sideloaded app wants — see below.)
 
 1. On the phone, open the masjid's setup page: **`https://<your-server>/new`**.
 2. Choose **Mobile donations**, download, and allow the install when Android asks.
-3. In the admin panel, **Devices → Add** gives you a 6-digit code (single use, 10 minutes).
+3. In the admin panel, **Kiosks → Add** gives you a 6-digit code (single use, 10 minutes).
 4. In the app, type the **same address** and the code. Give the phone a name the masjid will
    recognise — "Ahmad's phone" — because several people may be collecting at once.
 5. Press **Find my reader**, allow Bluetooth and location, and pick the M2.
@@ -68,7 +68,7 @@ hostname verification. There is no "remote?" switch for anyone to set wrong.
 Pick the fund, tap a preset or type any amount, hand the reader over, next person.
 
 **Larger gifts may ask for a name and email.** If the masjid switched on "Require donor details for
-larger gifts" for that campaign, a gift at or above their amount asks for both before the card. Smaller
+larger gifts" for that appeal, a gift at or above their amount asks for both before the card. Smaller
 gifts never ask. An older version of this app can't ask, so its larger gifts are refused before any
 card is taken: download the current one from `/new`.
 

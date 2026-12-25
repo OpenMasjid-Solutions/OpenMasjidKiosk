@@ -25,7 +25,7 @@ protected by the exit PIN — donors never see any of it.
 
 1. On the kiosk's giving screen, tap the background **10 times** within 3 seconds (anywhere that
    isn't a button).
-2. Enter the **exit PIN** (set in the admin panel, Devices → Kiosk exit PIN).
+2. Enter the **exit PIN** (set in the admin panel, Kiosks → Kiosk exit PIN).
 3. Choose the **Card reader** tab. With no exit PIN set, the settings don't open: set one first.
 
 ## 3. Connect
@@ -50,7 +50,7 @@ protected by the exit PIN — donors never see any of it.
 5. Once the top of the screen says **Reader M2 ready**, you'll see its battery level. Tap **Return to kiosk**.
 
 The reader stays connected and reconnects automatically if it briefly drops out. Its status shows
-on the **Devices** page in the admin panel, so you can spot a disconnected reader remotely; its
+on the **Kiosks** page in the admin panel, so you can spot a disconnected reader remotely; its
 battery level is in the tablet's Kiosk Settings.
 
 ---

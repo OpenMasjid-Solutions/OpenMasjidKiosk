@@ -492,7 +492,7 @@ export function EmailReceiptSection() {
             <div className="field">
               <label className="label" htmlFor="er-body">Thank-you note</label>
               <textarea id="er-body" className="input" rows={4} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby="er-body-hint" />
-              <span className="hint" id="er-body-hint">You can use {'{name}'}, {'{amount}'}, {'{campaign}'} and {'{masjid}'}.</span>
+              <span className="hint" id="er-body-hint">You can use {'{name}'}, {'{amount}'}, {'{campaign}'} (the appeal’s name) and {'{masjid}'}.</span>
             </div>
 
             <div className="field">

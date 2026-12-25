@@ -3,8 +3,8 @@
 
 /** The admin panel shell + the public /new setup page, with a tiny hand-rolled router.
  *  The shell mirrors the OpenMasjidOS dashboard: an ambient scene with a custom-wallpaper
- *  inheritance, a top bar (brand + clock + profile menu) and a bottom dock for the six
- *  sections (Dashboard, Devices, Campaigns, Donations, Recurring, Settings). Auth (first-run setup /
+ *  inheritance, a top bar (brand + clock + profile menu) and a bottom dock for the five
+ *  sections (Dashboard, Kiosks, Appeals, Donations, Settings; routes.ts says what each address opens). Auth (first-run setup /
  *  password login / SSO with a local-password fallback) gates everything but the public /new page.
  *
  *  THE SECTIONS ARE LAZY — each is a chunk of its own, fetched only once someone has signed in. The
@@ -19,15 +19,11 @@ import {
   lazy,
   useCallback,
   useEffect,
-  useRef,
   useState,
-  type CSSProperties,
   type FormEvent,
   type ReactNode,
 } from 'react';
 import {
-  ArrowRight,
-  Coins,
   Download,
   ExternalLink,
   LayoutDashboard,
@@ -35,7 +31,6 @@ import {
   MonitorSmartphone,
   Palette,
   Plus,
-  Repeat,
   RotateCw,
   Settings,
   ShieldCheck,
@@ -47,26 +42,22 @@ import {
 import {
   errorText,
   getAppInfo,
-  getDevices,
-  getDonations,
   getMasjid,
-  getPayments,
   getSession,
   login,
   saveMasjid,
   setupAdmin,
   SIGNED_OUT_EVENT,
   type AppInfo,
-  type Device,
   type Masjid,
   type Session,
 } from './api';
 import { withBase, stripBase } from './base';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock } from './locale';
-import { formatMoney } from './money';
 import { resolveTheme, useOmosAppearanceSync, useOmosLogo, usePrefs, useReadableTheme } from './prefs';
+import { panelRoute, type Tab } from './routes';
 import { ServerAddress } from './serverAddress';
-import { Brand, Clock, Crescent, figures, ProfileMenu, ResultLine, Scene, Skeleton, useClock } from './ui';
+import { Brand, Clock, Crescent, ProfileMenu, ResultLine, Scene, Skeleton } from './ui';
 import { okToLeave } from './unsaved';
 
 const SOURCE_URL = 'https://github.com/OpenMasjid-Solutions/OpenMasjidKiosk';
@@ -74,6 +65,7 @@ const SOURCE_URL = 'https://github.com/OpenMasjid-Solutions/OpenMasjidKiosk';
 // ── The sections, one chunk each ─────────────────────────────────────────────
 // Each loader is named once so the same import() serves the lazy component AND the warm-up below — a
 // module is fetched once however many components come out of it (campaigns has two).
+const loadDashboard = () => import('./dashboard');
 const loadPayments = () => import('./payments');
 const loadDevices = () => import('./devices');
 const loadCampaigns = () => import('./campaigns');
@@ -82,6 +74,7 @@ const loadPlans = () => import('./plans');
 const loadEmail = () => import('./email');
 const loadAlerts = () => import('./alerts');
 
+const DashboardSection = lazy(() => loadDashboard().then((m) => ({ default: m.DashboardSection })));
 const PaymentsSection = lazy(() => loadPayments().then((m) => ({ default: m.PaymentsSection })));
 const DevicesSection = lazy(() => loadDevices().then((m) => ({ default: m.DevicesSection })));
 const CampaignsSection = lazy(() => loadCampaigns().then((m) => ({ default: m.CampaignsSection })));
@@ -303,31 +296,15 @@ function applyMasjidClock(m: Masjid) {
 let zoneSuggested = false;
 
 // ── Admin shell: top bar + hash-routed tabs + bottom dock ─────────────────────
-type Tab = 'dashboard' | 'devices' | 'giving' | 'analytics' | 'recurring' | 'settings';
 const TABS: { id: Tab; label: string; Icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
-  { id: 'devices', label: 'Devices', Icon: MonitorSmartphone },
-  { id: 'giving', label: 'Campaigns', Icon: Megaphone },
-  { id: 'analytics', label: 'Donations', Icon: TrendingUp },
-  { id: 'recurring', label: 'Recurring', Icon: Repeat },
+  { id: 'kiosks', label: 'Kiosks', Icon: MonitorSmartphone },
+  { id: 'appeals', label: 'Appeals', Icon: Megaphone },
+  { id: 'donations', label: 'Donations', Icon: TrendingUp },
   { id: 'settings', label: 'Settings', Icon: Settings },
 ];
 
-/** The campaign id in a "#campaign/<id>" hash (or "new"), else ''. That route is a PAGE of its own —
- *  the campaign editor opens in its own browser tab, so the hash has to survive a fresh load. */
-function campaignFromHash(): string {
-  const h = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') : '';
-  const m = /^campaign\/(.+)$/.exec(h);
-  return m ? decodeURIComponent(m[1]) : '';
-}
-
-/** Which tab a URL hash like "#settings" selects (defaults to dashboard). */
-function tabFromHash(): Tab {
-  const h = typeof location !== 'undefined' ? location.hash.replace(/^#/, '') : '';
-  return TABS.some((t) => t.id === h) ? (h as Tab) : 'dashboard';
-}
-
-function Dock({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
+function Dock({ tab, go }: { tab: Tab; go: (to: Tab) => void }) {
   return (
     <div className="dock-wrap">
       <nav className="dock glass-raised" aria-label="Sections">
@@ -335,13 +312,11 @@ function Dock({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
           <button
             key={id}
             className={`nav-item${tab === id ? ' is-active' : ''}`}
-            onClick={() => setTab(id)}
+            onClick={() => go(id)}
             aria-current={tab === id ? 'page' : undefined}
-            aria-label={label}
-            title={label}
           >
             <Icon size={20} aria-hidden="true" />
-            <span className="nav-label">{label}</span>
+            {label}
           </button>
         ))}
       </nav>
@@ -351,29 +326,25 @@ function Dock({ tab, setTab }: { tab: Tab; setTab: (t: Tab) => void }) {
 
 function AdminShell({ app, session }: { app: AppInfo | null; session: Session }) {
   const embedded = !!app?.embedded;
-  // Tab is reflected in the URL hash so the profile menu's "Settings" (→ #settings), the
-  // brand mark (→ #dashboard) and refresh/back all land on the right section.
-  const [tab, setTabState] = useState<Tab>(() => tabFromHash());
-  // "#campaign/<id>" is a page rather than a tab — the campaign editor is a big two-column form with a
-  // live kiosk preview, so it opens in its own browser tab instead of a dialog over the list.
-  const [campaignId, setCampaignId] = useState<string>(() => campaignFromHash());
+  // Where we are lives in the URL hash, so the profile menu's "Settings" (→ #settings), the brand
+  // mark (→ #dashboard), refresh/back and an old bookmark all land in the right place.
+  const [{ tab, monthly, campaignId }, setRoute] = useState(() => panelRoute(location.hash));
+  const [kiosks, setKiosks] = useState(0);
   useEffect(() => {
     const onHash = (e: HashChangeEvent) => {
       if (!okToLeave()) {
         history.replaceState(null, '', e.oldURL);
         return;
       }
-      setTabState(tabFromHash());
-      setCampaignId(campaignFromHash());
+      setRoute(panelRoute(location.hash));
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const setTab = (t: Tab) => {
+  const go = (to: string) => {
     if (!okToLeave()) return;
-    if (typeof location !== 'undefined') history.replaceState(null, '', `${location.pathname}#${t}`);
-    setTabState(t);
-    setCampaignId(''); // replaceState fires no hashchange, so leave the editor page explicitly
+    history.replaceState(null, '', `${location.pathname}#${to}`);
+    setRoute(panelRoute(to)); // replaceState fires no hashchange
   };
 
   // The masjid's clock, loaded as soon as someone is signed in — every date on every tab waits on it
@@ -410,10 +381,9 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
 
   const meta: Record<Tab, { title: string; sub: string }> = {
     dashboard: { title: 'Dashboard', sub: `${session.sso.username ? `Signed in as ${session.sso.username}` : 'Signed in'}${embedded ? ' · via OpenMasjidOS' : ''}` },
-    devices: { title: 'Devices', sub: 'The tablets running your giving screen.' },
-    giving: { title: 'Campaigns', sub: 'Design the giving screens your kiosks show — each appeal is its own tab.' },
-    analytics: { title: 'Donations', sub: 'What your kiosks have taken.' },
-    recurring: { title: 'Recurring', sub: 'Monthly donations set up at your kiosks — read live from Stripe.' },
+    kiosks: { title: 'Kiosks', sub: 'The tablets running your giving screen.' },
+    appeals: { title: 'Appeals', sub: 'The screens people give on, one for each cause.' },
+    donations: { title: 'Donations', sub: 'What your kiosks have taken, and your monthly donors.' },
     settings: { title: 'Settings', sub: 'Your account, platform connection and this app.' },
   };
 
@@ -427,225 +397,53 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
       </header>
       <main className="admin">
         <div className="page-head">
-          <h1 className="page-title">{campaignId ? 'Campaign' : meta[tab].title}</h1>
-          <p className="page-sub">
-            {campaignId ? 'Design one appeal — the giving screen your kiosks show for it.' : meta[tab].sub}
-          </p>
+          <div>
+            <h1 className="page-title">{campaignId ? 'Appeal' : meta[tab].title}</h1>
+            <p className="page-sub">
+              {campaignId ? 'Design one appeal — the giving screen your kiosks show for it.' : meta[tab].sub}
+            </p>
+          </div>
+          {tab === 'dashboard' && kiosks > 0 && (
+            <a className="btn btn--sm" href="#kiosks">
+              <Plus size={15} aria-hidden="true" /> Add kiosk
+            </a>
+          )}
         </div>
+        {tab === 'donations' && (
+          <nav className="seg" aria-label="Donations sections">
+            {[{ to: 'donations', label: 'All', on: !monthly }, { to: 'donations/monthly', label: 'Monthly', on: monthly }].map(({ to, label, on }) => (
+              <button key={to} type="button" className={`seg__opt${on ? ' seg__opt--on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go(to)}>
+                {label}
+              </button>
+            ))}
+          </nav>
+        )}
 
         {/* Keyed by the route, so a section that failed does not stay failed after moving to another. */}
-        <SectionBoundary key={campaignId ? `campaign/${campaignId}` : tab}>
+        <SectionBoundary key={campaignId ? `campaign/${campaignId}` : `${tab}${monthly}`}>
           {campaignId && <CampaignEditorPage key={campaignId} campaignId={campaignId} />}
-          {!campaignId && tab === 'dashboard' && <DashboardTab session={session} embedded={embedded} />}
-          {!campaignId && tab === 'devices' && <DevicesTab />}
-          {!campaignId && tab === 'giving' && <CampaignsSection />}
-          {!campaignId && tab === 'analytics' && <DonationsSection />}
-          {!campaignId && tab === 'recurring' && <PlansSection />}
-          {!campaignId && tab === 'settings' && <SettingsTab app={app} session={session} embedded={embedded} />}
+          {tab === 'dashboard' && <DashboardSection onSetup={openSetup} onKiosks={setKiosks} />}
+          {tab === 'kiosks' && <DevicesTab />}
+          {!campaignId && tab === 'appeals' && <CampaignsSection />}
+          {tab === 'donations' && (monthly ? <PlansSection /> : <DonationsSection />)}
+          {tab === 'settings' && <SettingsTab app={app} session={session} embedded={embedded} />}
         </SectionBoundary>
       </main>
-      <Dock tab={tab} setTab={setTab} />
+      <Dock tab={tab} go={go} />
     </div>
   );
 }
 
-/** `index` staggers the grid in once on mount (the `.stagger` rule) — these tiles are not polled, and
- *  a grid that is must never re-animate on a refresh. */
-function StatTile({
-  index,
-  icon,
-  label,
-  value,
-  sub,
-  accent,
-}: {
-  index: number;
-  icon: ReactNode;
-  label: string;
-  value: ReactNode;
-  sub?: string;
-  accent?: boolean;
-}) {
-  return (
-    <div className={`stat-tile${accent ? ' stat-tile--accent' : ''}`} style={{ '--i': index } as CSSProperties}>
-      <span className="stat-tile__icon" aria-hidden="true">{icon}</span>
-      <span className="stat-tile__label">{label}</span>
-      <div className="stat-tile__value">{value}</div>
-      <span className="stat-tile__sub">{figures(sub ?? ' ')}</span>
-    </div>
-  );
-}
+// ── Kiosks tab ───────────────────────────────────────────────────────────────
+const openSetup = () => navigate('/new');
 
-// ── Dashboard tab ─────────────────────────────────────────────────────────────
-/**
- * The landing tab, and the one place that says how things are. So it says only what it has just
- * checked: it used to announce "up and running" beside a permanent green "Running" pill whether or
- * not a Stripe account was chosen or a single kiosk was paired, and a failed request read as "0 —
- * None paired yet", a false statement about the fleet. Now the fleet line comes from the devices the
- * server returned, "Ready to take donations" appears only when a kiosk is online AND payments are set
- * up in live mode, and a failed check says it failed, with a button that really checks again.
- */
-function DashboardTab({ session, embedded }: { session: Session; embedded: boolean }) {
-  useClock(); // the total is written in the masjid's locale, which can arrive after this mounts
-  const who = session.sso.username
-    ? `Signed in as ${session.sso.username}${embedded ? ' · via OpenMasjidOS' : ''}`
-    : 'Signed in as the local admin';
-  const [devices, setDevices] = useState<Device[] | null>(null);
-  const [devErr, setDevErr] = useState('');
-  // Kept as numbers and formatted at render, so the masjid's locale applies once it has loaded.
-  const [raised, setRaised] = useState<{ minor: number; currency: string; count: number } | null>(null);
-  const [raisedErr, setRaisedErr] = useState('');
-  const [pay, setPay] = useState<{ configured: boolean; testMode: boolean } | null>(null);
-  const [retrying, setRetrying] = useState(false);
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  const load = useCallback(async () => {
-    setDevErr('');
-    setRaisedErr('');
-    await Promise.allSettled([
-      getDevices().then(
-        (r) => alive.current && setDevices(r.devices),
-        (e) => alive.current && setDevErr(errorText(e, 'We couldn’t check on your kiosks just now. Please try again.')),
-      ),
-      getDonations().then(
-        (r) => alive.current && setRaised({ minor: r.totals.allTime, currency: r.currency, count: r.totals.count }),
-        (e) => alive.current && setRaisedErr(errorText(e, 'We couldn’t check your donations just now. Please try again.')),
-      ),
-      // Payments only ever ADDS something here — a nudge, a test-mode badge, the ready pill. If it
-      // cannot be read we say nothing about payments rather than guess either way.
-      getPayments().then(
-        (p) => alive.current && setPay({ configured: !!p.resolved?.configured, testMode: p.testMode }),
-        () => undefined,
-      ),
-    ]);
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  // The button stays in place (and focused) while it works — it is not disabled, and it does not
-  // vanish the instant the old error clears.
-  const retry = async () => {
-    if (retrying) return;
-    setRetrying(true);
-    await load();
-    if (alive.current) setRetrying(false);
-  };
-
-  const fleetKnown = !devErr && devices != null;
-  const total = fleetKnown ? devices.length : 0;
-  const online = fleetKnown ? devices.filter((d) => d.online).length : 0;
-  const failure = devErr || raisedErr;
-  const ready = fleetKnown && online > 0 && !!pay?.configured && !pay.testMode;
-
-  let fleetLine: ReactNode = null;
-  if (!devErr && devices == null) {
-    fleetLine = <Skeleton rows={1} height="0.95rem" widths={['16rem']} label="Checking your kiosks…" />;
-  } else if (fleetKnown) {
-    fleetLine = (
-      <p className="muted">
-        {total === 0
-          ? 'No kiosks are paired yet.'
-          : online === 0
-            ? total === 1
-              ? 'Your kiosk isn’t online right now — check it’s switched on and connected to Wi-Fi.'
-              : `None of your ${total} kiosks is online right now — check they’re switched on and connected to Wi-Fi.`
-            : online === total
-              ? total === 1
-                ? 'Your kiosk is online.'
-                : `All ${total} kiosks are online.`
-              : (
-                  <>
-                    <span className="num">{online}</span> of <span className="num">{total}</span> kiosks are online — <a href="#devices">open Devices</a> to see which.
-                  </>
-                )}
-      </p>
-    );
-  }
-
-  // Silent (label=""): the fleet line above is already saying "Checking your kiosks…", and three
-  // loading announcements at once is noise.
-  const kiosksValue: ReactNode =
-    devices == null && !devErr ? <Skeleton rows={1} height="1.2rem" label="" /> : fleetKnown ? String(total) : '—';
-  const kiosksSub = devErr ? 'Couldn’t check just now' : !fleetKnown ? ' ' : total === 0 ? 'None paired yet' : `${online} online`;
-  const raisedValue: ReactNode = raisedErr
-    ? '—'
-    : raised
-      ? formatMoney(raised.minor, raised.currency)
-      : <Skeleton rows={1} height="1.2rem" label="Loading donations…" />;
-  const raisedSub = raisedErr ? 'Couldn’t check just now' : raised ? (raised.count ? `${raised.count} all time` : 'None yet') : ' ';
-
-  return (
-    <>
-      <section className="glass panel">
-        <div className="card-head">
-          <LayoutDashboard size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Welcome</h2>
-            {fleetLine}
-          </div>
-        </div>
-        <div className="row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-          {ready && (
-            <span className="status-pill status-pill--ok">
-              <span className="status-dot" aria-hidden="true" /> Ready to take donations
-            </span>
-          )}
-          {pay?.testMode && <span className="badge badge--test">Test mode</span>}
-          <span className="status-pill">{who}</span>
-        </div>
-        {failure && <ResultLine ok={false}>{failure}</ResultLine>}
-        <p className="muted" style={{ marginBlockStart: '0.85rem', lineHeight: 1.6 }}>
-          Set up a tablet with a Stripe card reader, then pair it here to start taking donations.
-        </p>
-        {pay && !pay.configured && (
-          <p className="muted" style={{ marginBlockStart: '0.5rem', lineHeight: 1.6 }}>
-            Next: connect the Stripe account donations are paid into, in <a href="#settings">Settings → Payments</a>.
-          </p>
-        )}
-        {pay?.testMode && (
-          <p className="muted" style={{ marginBlockStart: '0.5rem', lineHeight: 1.6 }}>
-            Payments are in test mode, so no real money is taken. Switch to your live Stripe account in{' '}
-            <a href="#settings">Settings → Payments</a> before donors use a kiosk.
-          </p>
-        )}
-        <div className="row" style={{ marginBlockStart: '1rem', flexWrap: 'wrap' }}>
-          <button className="btn btn--primary" onClick={() => navigate('/new')}>
-            <Smartphone size={17} aria-hidden="true" /> Set up a tablet <ArrowRight size={16} className="rtl-flip" aria-hidden="true" />
-          </button>
-          <a className="btn btn--ghost" href="#devices">
-            <Plus size={16} aria-hidden="true" /> Add a kiosk
-          </a>
-          {(failure || retrying) && (
-            <button type="button" className="btn btn--ghost" onClick={() => void retry()} aria-disabled={retrying}>
-              <RotateCw size={16} aria-hidden="true" /> {retrying ? 'Checking again…' : 'Try again'}
-            </button>
-          )}
-        </div>
-      </section>
-
-      <div className="stat-grid stat-grid--two stagger">
-        <StatTile index={0} icon={<MonitorSmartphone size={17} />} label="Kiosks" value={kiosksValue} sub={kiosksSub} />
-        <StatTile index={1} icon={<Coins size={17} />} label="Donations" value={raisedValue} sub={raisedSub} />
-      </div>
-    </>
-  );
-}
-
-// ── Devices tab ───────────────────────────────────────────────────────────────
 function DevicesTab() {
   return (
     <>
       <DevicesSection />
       <p className="hint devices-note">
         First time?{' '}
-        <a href={withBase('/new')} onClick={(e) => { e.preventDefault(); navigate('/new'); }}>
+        <a href={withBase('/new')} onClick={(e) => { e.preventDefault(); openSetup(); }}>
           Install the kiosk app
         </a>{' '}
         on your tablet.
@@ -1080,7 +878,7 @@ function NewPage({ app }: { app: AppInfo | null }) {
             <div className="setup-step__body">
               <div className="setup-step__title">Pair it with this server</div>
               <p className="setup-step__sub">
-                In the admin panel, go to <b>Devices → Add {isKiosk ? 'kiosk' : 'device'}</b> to get a 6-digit pairing
+                In the admin panel, go to <b>Kiosks → Add a kiosk</b> to get a 6-digit pairing
                 code, then type it into the app along with this server’s address (no camera needed — the code expires
                 after 10 minutes and works once).
               </p>
@@ -1090,7 +888,7 @@ function NewPage({ app }: { app: AppInfo | null }) {
                 </div>
               ) : (
                 <p className="setup-step__sub">
-                  Use the <code dir="ltr">https://</code> address shown in <b>Admin → Devices</b> — the {device} only
+                  Use the <code dir="ltr">https://</code> address shown in <b>Admin → Kiosks</b> — the {device} only
                   connects over HTTPS.
                 </p>
               )}
@@ -1098,9 +896,9 @@ function NewPage({ app }: { app: AppInfo | null }) {
                 <div className="pair-hint">
                   {/* One span, so the sentence is ONE flex item. Loose text beside a <b> in a flex box
                       becomes two items, and in a right-to-left page they swap round:
-                      "Devices Your 6-digit pairing code will appear in". */}
+                      "Kiosks Your 6-digit pairing code will appear in". */}
                   <span>
-                    Your 6-digit pairing code will appear in <b>Devices</b>
+                    Your 6-digit pairing code will appear in <b>Kiosks</b>
                   </span>
                 </div>
               </div>

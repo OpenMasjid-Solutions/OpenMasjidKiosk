@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 OpenMasjid-Solutions
 
-/** The Devices (fleet) screen for the admin panel. A volunteer pairs a tablet by generating
+/** The Kiosks (fleet) screen for the admin panel. A volunteer pairs a tablet by generating
  *  a short code, then sees each kiosk's live status (online, reader, app version),
  *  renames or removes them, flashes one to spot it, reads its recent activity, and sets the
  *  PIN staff use to leave the giving screen. Polls every ~10s. Every call fails soft to a
@@ -116,7 +116,7 @@ function readerLabel(s: string): string {
 
 /** A key of THIS table, not of every object: the status and event strings come from the tablet, and
  *  a plain `map[s]` hands back Object.prototype for "__proto__" — an object React refuses to render,
- *  which would take the whole Devices page down with it. */
+ *  which would take the whole Kiosks page down with it. */
 const own = (map: Record<string, string>, key: string) => Object.prototype.hasOwnProperty.call(map, key);
 
 /**
@@ -823,16 +823,16 @@ function DeviceRow({
         )}
       </div>
 
-      {/* Which campaigns this kiosk is showing right now (set per-campaign in Campaigns → Kiosks). */}
+      {/* Which campaigns this kiosk is showing right now (set per appeal in Appeals → Kiosks). */}
       <div className="device-campaigns">
         <span className="device-campaigns__label">Showing:</span>
         {campaigns.length === 0 ? (
           <span className="faint">—</span>
         ) : shown.length === 0 ? (
-          <span className="faint">No campaigns targeted at this kiosk yet</span>
+          <span className="faint">No appeals show on this kiosk yet</span>
         ) : (
           shown.map((c) => (
-            <span key={c.id} className="camp-pill" title={c.isMain ? 'Your main campaign — always shown' : undefined}>
+            <span key={c.id} className="camp-pill" title={c.isMain ? 'Your main appeal — always shown' : undefined}>
               {/* A campaign with no accent of its own is painted in the kiosk's default accent on the
                   tablet — not in whatever accent this admin panel happens to wear — so the dot shows
                   that one. Campaign colours are admin data, not theme. */}
@@ -840,7 +840,7 @@ function DeviceRow({
               {/* One flex item, not two: loose text beside a span in a flex box swaps round under
                   dir=rtl and the pill read "· main General Fund". */}
               <span>
-                {c.title || 'Untitled campaign'}
+                {c.title || 'Untitled appeal'}
                 {c.isMain && <span className="camp-pill__main"> · main</span>}
               </span>
             </span>
@@ -1264,7 +1264,7 @@ function RemoteScreenCard({ allowed, onChange }: { allowed: boolean; onChange: (
   );
 }
 
-// ── The Devices screen ──────────────────────────────────────────────────────────
+// ── The Kiosks screen ──────────────────────────────────────────────────────────
 export function DevicesSection() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);

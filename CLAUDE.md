@@ -362,8 +362,8 @@ Follow BUILDING_AN_APP.md §7 exactly; Donations is the working example.
 
 ## 7. Devices: `/new`, pairing, and transport security
 
-- **`/new`** (public route on the app's port): a friendly one-page setup guide — big "Download the kiosk app" button serving the **APK bundled into the server image at build time** (so the app version always matches the server), sideload instructions ("allow installs from your browser"), and "then enter the **6-digit pairing code** from **Admin → Devices**."
-- **Pairing (6-digit code, no camera):** Admin → Devices → **Add kiosk** generates a **single-use 6-digit pairing code (TTL 10 min)** and shows it next to the server's **HTTPS address** (with a Copy button, and a warning if you are viewing the panel on localhost, which a tablet cannot reach). **No certificate fingerprint is shown** — this line used to promise one "for optional out-of-band verification", and nothing renders it because nothing *can*: `https: true` means the **platform** terminates TLS with its own certificate, so this container never sees the cert a tablet will be offered. Trust-on-first-use is therefore the whole of the pinning story, not a fallback beside a manual check, and §14 should be read that way. On the tablet the volunteer **types the server address and the 6-digit code**; the app calls `POST /api/kiosk/pair` over HTTPS and receives a long-lived **device token** (random 256-bit, hashed at rest server-side, shown never again). Because the fingerprint can't ride in a QR, the app **pins the certificate it sees on that first successful pair (trust-on-first-use)**. The code is single-use, short-lived and attempt-limited so a 6-digit space can't be brute-forced.
+- **`/new`** (public route on the app's port): a friendly one-page setup guide — big "Download the kiosk app" button serving the **APK bundled into the server image at build time** (so the app version always matches the server), sideload instructions ("allow installs from your browser"), and "then enter the **6-digit pairing code** from **Admin → Kiosks**."
+- **Pairing (6-digit code, no camera):** Admin → Kiosks → **Add kiosk** generates a **single-use 6-digit pairing code (TTL 10 min)** and shows it next to the server's **HTTPS address** (with a Copy button, and a warning if you are viewing the panel on localhost, which a tablet cannot reach). **No certificate fingerprint is shown** — this line used to promise one "for optional out-of-band verification", and nothing renders it because nothing *can*: `https: true` means the **platform** terminates TLS with its own certificate, so this container never sees the cert a tablet will be offered. Trust-on-first-use is therefore the whole of the pinning story, not a fallback beside a manual check, and §14 should be read that way. On the tablet the volunteer **types the server address and the 6-digit code**; the app calls `POST /api/kiosk/pair` over HTTPS and receives a long-lived **device token** (random 256-bit, hashed at rest server-side, shown never again). Because the fingerprint can't ride in a QR, the app **pins the certificate it sees on that first successful pair (trust-on-first-use)**. The code is single-use, short-lived and attempt-limited so a 6-digit space can't be brute-forced.
 - **Transport:** the tablet **only ever talks HTTPS** to the server, with the certificate **pinned on the first successful pair (trust-on-first-use)** (custom trust evaluation thereafter accepting exactly that cert/public key — correct for the platform's self-signed LAN certificate; never fall back to plain HTTP; re-pair if the fingerprint changes, with a clear admin-facing explanation). All kiosk API calls carry the device token; the server scopes every route to that device and rate-limits.
 - **Fleet management:** heartbeat every **10 s** (`KioskViewModel.HEARTBEAT_INTERVAL_MS`), with the server treating a kiosk as offline after **35 s** (`ONLINE_MS` in `index.ts`, which the WhatsApp `kiosks` command deliberately shares so the two never disagree). Carries `battery`, `charging`, `readerStatus`, `readerSerial`, `readerBattery`, `appVersion`, `configVersion` → Devices page shows live status — online/offline, the reader, the app version. (Battery and charging are still sent, but the page stopped showing them in v0.4.4: many tablets report "not charging" at 100% on power, so it was noise.) Actions: rename, **revoke** (kills the token; kiosk returns to pairing), show a fresh pairing code, *identify* (kiosk flashes), push config now. Structured device **logs** (payments, reader events, errors) viewable per device.
 - **Config:** one versioned JSON (amounts, currency symbol, monthly on/off, name/email prompt policy, thank-you message, wallpaper, accent, theme, **kiosk-PIN hash**). Kiosks fetch on heartbeat when the version bumps; applied live with a gentle transition.
@@ -409,10 +409,10 @@ GiveALittle-grade simplicity — a passer-by donates in under 10 seconds without
 - **One lock rule:** `UiState.locked` — paired, no re-pair lockout, and past the setup step. Lock Task, the hidden bars, the shade guard and the leave-watchdog all follow it; never add a second condition beside it. The watchdog (`UiState.returnsWhenLeft`) also stands down for a maintainer who entered the PIN, during an excursion (`openSystemScreen`) and after Exit, so the app never covers Android's own screens.
 - **Setup step:** pairing opens `Overlay.Setup` ("Finish setting up": the permission checklist and **Start the kiosk**). It is set *before* `repo.pair` runs, so the giving screen never flashes first. It is skippable and lives in memory only; the same checklist (`PermissionChecklist`) is in maintenance.
 - **Stay awake:** keep-screen-on flag while in kiosk; recommend "always plugged in" mounts; report charging state so the admin sees a fallen cable.
-- **Unlock:** hidden gesture — **10 taps on the screen background** (`SECRET_TAPS`; unconsumed taps anywhere, *not* a corner: on a multi-appeal kiosk the corner is a campaign tab) → PIN pad → verifies against the **PIN set in Admin → Devices** (synced as a **scrypt** hash in config so unlock works offline; rate-limited with a backoff that is persisted, so a forced reboot does not hand out fresh tries; verified on the tablet only — there is no server-side PIN check). **The PIN is the only door.** With none set (or no config yet, `UiState.noPinSet`) the gesture opens a screen saying how to set one, and nothing else: Android settings, Re-pair, Remove full lock and Exit are all behind it. `rePair()` checks again and also accepts the re-pair lockout. First-time setup and pairing need no PIN. Unlock opens the maintenance screen, titled **Kiosk Settings**: a fixed bar (server, reader and power pills, **Exit kiosk**, **Return to kiosk**) and four tabs — Card reader, Permissions, App & tablet, Advanced — beside the content from 680dp, in a strip above it below that. Exit finishes every task we have and goes to the tablet's launcher; if we are still the default Home app and not device owner it opens Android's Home settings instead, because only the maintainer can change that.
+- **Unlock:** hidden gesture — **10 taps on the screen background** (`SECRET_TAPS`; unconsumed taps anywhere, *not* a corner: on a multi-appeal kiosk the corner is a campaign tab) → PIN pad → verifies against the **PIN set in Admin → Kiosks** (synced as a **scrypt** hash in config so unlock works offline; rate-limited with a backoff that is persisted, so a forced reboot does not hand out fresh tries; verified on the tablet only — there is no server-side PIN check). **The PIN is the only door.** With none set (or no config yet, `UiState.noPinSet`) the gesture opens a screen saying how to set one, and nothing else: Android settings, Re-pair, Remove full lock and Exit are all behind it. `rePair()` checks again and also accepts the re-pair lockout. First-time setup and pairing need no PIN. Unlock opens the maintenance screen, titled **Kiosk Settings**: a fixed bar (server, reader and power pills, **Exit kiosk**, **Return to kiosk**) and four tabs — Card reader, Permissions, App & tablet, Advanced — beside the content from 680dp, in a strip above it below that. Exit finishes every task we have and goes to the tablet's launcher; if we are still the default Home app and not device owner it opens Android's Home settings instead, because only the maintainer can change that.
 - **Off-boarding a device-owner tablet:** **Remove full lock** in maintenance (behind the PIN) calls `clearDeviceOwnerApp`. `adb shell dpm remove-active-admin` refuses for a build that isn't test-only, so without this the only way back was a factory reset.
 - **Stripe Terminal starts only once paired**, and `ReaderManager.reset()` runs on unpair and revoke. The SDK can't be shut down and retries a failed connection token every few seconds, so while unpaired a token request waits for a pairing instead of failing.
-- **Remote screen** (`kiosk/RemoteScreen.kt`, `server/src/remote-screen.ts`, `web/src/remoteScreen.tsx`; how it works is in `docs/ARCHITECTURE.md`): an admin sees and controls a tablet from Devices, unattended. Rules that must not regress, each with a test:
+- **Remote screen** (`kiosk/RemoteScreen.kt`, `server/src/remote-screen.ts`, `web/src/remoteScreen.tsx`; how it works is in `docs/ARCHITECTURE.md`): an admin sees and controls a tablet from Kiosks, unattended. Rules that must not regress, each with a test:
   - **The tablet decides, by exception.** `RemoteScreen.look()` allows only the untouched giving home, Kiosk Settings, Android's own settings and the tablet's launcher. `GivingState.untouched` compares with a fresh state, so a new field counts as a donor until it is excused there. **Donor UI state belongs in `GivingState`**, never in a composable's own `remember`: the gate can't see that (the amount pad used to be one).
   - It is checked before AND after each picture; anything blocked or changed in between throws the picture away, and 1.5 s of calm must pass first. It reads `local.value`, never `ui.value`, which goes stale while Android's settings are in front. The same states set `FLAG_SECURE` (`UiState.secret`).
   - **An admin's touch can never start a gift.** It is a real touch to Android, so `remoteTouch` blocks payments for its whole length and a second after. A new way to start something on the giving home must go through `paymentsBlocked()`.
@@ -432,29 +432,29 @@ GiveALittle-grade simplicity — a passer-by donates in under 10 seconds without
 
 ## 11. The admin panel (web/)
 
-Same SSO + design language as Donations. **Six top-level tabs** (`TABS` in `web/src/App.tsx` — this
-list used to name Payments and About as tabs of their own, which would send you to add a screen
-beside one that already exists inside Settings):
+Same SSO + design language as Donations. **Five top-level tabs** (`TABS` in `web/src/App.tsx`), always
+shown with their names. Panels inside Settings are not tabs of their own:
 
 | Tab | `id` | What it is |
 |---|---|---|
-| **Dashboard** | `dashboard` | Totals at a glance, plus what needs attention. |
-| **Devices** | `devices` | The fleet (§7): status cards, pairing, rename/revoke/identify/rotate, **Update tablet**, per-kiosk logs, **View screen** (§10) and its on/off switch. |
-| **Campaigns** | `giving` | The designer, opening full-page per appeal: amounts, design, type & fees, Stripe account, target kiosks, messages, live preview. |
-| **Donations** | `analytics` | The log, netted totals, per-kiosk breakdown, CSV, and the **refund** action. |
-| **Recurring** | `recurring` | Monthly plans, read live from Stripe: pause/resume, cancel, schedule an end, invoice history. |
+| **Dashboard** | `dashboard` | `dashboard.tsx`. No kiosk paired: the first step. From the first kiosk on: figures, what needs attention, the latest donations. |
+| **Kiosks** | `kiosks` | The fleet (§7): status cards, pairing, rename/revoke/identify/rotate, **Update tablet**, per-kiosk logs, **View screen** (§10) and its on/off switch. |
+| **Appeals** | `appeals` | The designer, opening full-page per appeal: amounts, design, type & fees, Stripe account, target kiosks, messages, live preview. |
+| **Donations** | `donations` | **All**: the log, netted totals, per-kiosk breakdown, CSV, and the **refund** action. |
+| | `donations/monthly` | **Monthly**: the plans, read live from Stripe: pause/resume, cancel, schedule an end, invoice history. |
 | **Settings** | `settings` | Everything else, as panels **within** this tab (not tabs of their own). |
 
-Note the two `id`s that do not match their labels — `giving` for Campaigns and `analytics` for
-Donations. They are the original slice names and are load-bearing: the tab is reflected in the URL
-hash, so renaming one breaks every bookmark and the profile menu's deep links.
+The tab is the URL hash and people bookmark it. `web/src/routes.ts` says what each address opens, the old
+ones included (`#devices`, `#giving`, `#campaigns`, `#analytics`, `#recurring`); `panel-routes.test.ts` pins
+them. **On screen a campaign is an "appeal"** and recurring is "monthly", as in every OpenMasjid app; code,
+API, database and the saved `{campaign}` variable keep their names.
 
 Panels inside **Settings**: Payments (Fabric Stripe account picker §6, currency, **Masjid details** —
 name, address, time zone, 12/24-hour clock, Hijri adjustment — Terminal Location, test connection,
 test-mode badge, standalone key-entry fallback) · Account & platform (version, OpenMasjidOS status,
 who is signed in) · Notifications (recipients × alerts, §18) · Email receipts (the branded receipt
 designer) · Appearance · and a footer with the AGPL **Source code** link. The kiosk **exit PIN** and
-**remote adoption** are on **Devices**, and **What's new** — read from the `CHANGELOG.md` shipped
+**remote adoption** are on **Kiosks**, and **What's new** — read from the `CHANGELOG.md` shipped
 inside the image — opens from the account menu.
 
 ---
@@ -975,7 +975,7 @@ backdrop click and focus return. Never hand-roll one again. Busy controls use `a
 early return, not `disabled`, so focus is not dropped (styled at the end of `app.css`).
 
 **Dates (§10).** `web/src/dates.ts` and `server/src/dates.ts` (kept identical — `dates-parity.test.ts`)
-format every date as Gregorian · Hijri in the MASJID'S time zone and 12/24-hour choice, from the
+format every date (except the top bar's short clock, `weekdayDate`, which is the same in every OpenMasjid app) as Gregorian · Hijri in the MASJID'S time zone and 12/24-hour choice, from the
 masjid details (`timeZone`, `clock24h`, `hijriOffset`; locale `en-<country>`). Never
 `toLocaleString()` with the browser's locale, never `dateStyle` + `timeZoneName` (that combination
 throws — it is why every receipt used to print a raw ISO string). A zone-less `YYYY-MM-DD` goes

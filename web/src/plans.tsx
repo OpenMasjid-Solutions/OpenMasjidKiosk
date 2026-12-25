@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 OpenMasjid-Solutions
 
-/** The Recurring screen: the standing orders donors set up by choosing "Monthly" on a kiosk. Stripe
+/** Donations → Monthly: the standing orders donors set up by choosing "Monthly" on a kiosk. Stripe
  *  owns these outright — it takes every renewal on its own, and with no webhooks (we're LAN-only) we
  *  never hear about them — so this screen reads the live subscription list back from Stripe through
  *  the server, and offers the three things an admin would otherwise open the Stripe dashboard for:
@@ -180,14 +180,14 @@ function cardLine(p: Plan): string {
   return p.cardLast4 ? `${brand} ····${p.cardLast4}` : brand;
 }
 
-/** "Recurring plan needs a look: $25 monthly — Payment failed." Amount, schedule and status only —
+/** "Monthly plan needs a look: $25 monthly — Payment failed." Amount, schedule and status only —
  *  a live region is read aloud, and a donor's name has no business being spoken into a room. */
 function needsLookSentence(fresh: Plan[]): string {
   if (fresh.length === 1) {
     const p = fresh[0];
-    return `Recurring plan needs a look: ${formatMoney(p.amountMinor, p.currency)} ${cadence(p.interval, p.intervalCount)} — ${statusOf(p).text}.`;
+    return `Monthly plan needs a look: ${formatMoney(p.amountMinor, p.currency)} ${cadence(p.interval, p.intervalCount)} — ${statusOf(p).text}.`;
   }
-  return `${fresh.length} recurring plans need a look.`;
+  return `${fresh.length} monthly plans need a look.`;
 }
 
 /**
@@ -248,7 +248,7 @@ function Facts({ rows }: { rows: { k: string; v: ReactNode }[] }) {
   );
 }
 
-// ── The Recurring screen ─────────────────────────────────────────────────────────
+// ── The Monthly screen ─────────────────────────────────────────────────────────
 export function PlansSection() {
   // Re-render when the masjid's locale, zone or hour cycle load: every amount and date below uses them.
   useClock();
@@ -348,7 +348,7 @@ export function PlansSection() {
     if (err) {
       return (
         <section className="glass panel">
-          <p className="hint">We couldn't load recurring plans just now — trying again shortly.</p>
+          <p className="hint">We couldn't load monthly plans just now — trying again shortly.</p>
         </section>
       );
     }
@@ -364,7 +364,7 @@ export function PlansSection() {
           <StatTile i={3} icon={<CheckCircle2 size={17} />} label="Need a look" value={pending} />
         </div>
         <section className="glass panel">
-          <Skeleton rows={4} height="4.2rem" label="Loading recurring plans…" />
+          <Skeleton rows={4} height="4.2rem" label="Loading monthly plans…" />
         </section>
       </section>
     );
@@ -419,7 +419,7 @@ export function PlansSection() {
         <div className="card-head">
           <Repeat size={18} className="panel-ico" aria-hidden="true" />
           <div className="card-head__main">
-            <h2 className="section-title-inline">Recurring giving</h2>
+            <h2 className="section-title-inline">Monthly donors</h2>
             <p className="muted">Plans donors set up by choosing Monthly at a kiosk. Stripe collects these on its own.</p>
           </div>
         </div>
@@ -429,12 +429,12 @@ export function PlansSection() {
         {sorted.length === 0 ? (
           <div className="empty-state">
             <div className="empty-emblem" aria-hidden="true"><Repeat size={26} /></div>
-            <p className="empty-title">{unavailable ? 'Recurring plans aren’t available' : 'No recurring plans yet'}</p>
+            <p className="empty-title">{unavailable ? 'Monthly plans aren’t available' : 'No monthly plans yet'}</p>
             {unavailable ? (
               <p className="muted">{unavailable}</p>
             ) : (
               <p className="muted">
-                When a donor picks <strong>Monthly</strong> on a kiosk, that one tap of their card sets up a recurring
+                When a donor picks <strong>Monthly</strong> on a kiosk, that one tap of their card sets up a monthly
                 donation with Stripe. It appears here and renews on its own — you can pause it, end it, or give it a
                 finish line whenever the donor asks.
               </p>
@@ -453,7 +453,7 @@ export function PlansSection() {
             {totals.anyPartial && (
               <p className="plan-foot faint">
                 * The first payment, taken on the reader, isn't part of this total — Stripe records that tap as its own
-                donation rather than an invoice on the plan. You'll find it in Donations.
+                donation rather than an invoice on the plan. You'll find it under All.
               </p>
             )}
           </>
@@ -646,7 +646,7 @@ function PlanModal({ plan, onUpdated, onClose }: { plan: Plan; onUpdated: (p: Pl
   const kv: { k: string; v: ReactNode }[] = [
     { k: 'Donor', v: plan.donorName || '—' },
     { k: 'Email', v: plan.donorEmail || '—' },
-    { k: 'Campaign', v: plan.campaignTitle || <span className="faint">not recorded</span> },
+    { k: 'Appeal', v: plan.campaignTitle || <span className="faint">not recorded</span> },
     { k: 'Amount', v: <strong><span className="num">{money(plan.amountMinor)}</span> {every}</strong> },
     { k: 'Status', v: status.text },
     { k: 'Started', v: formatDate(plan.startedAt, clock) || '—' },
@@ -681,7 +681,7 @@ function PlanModal({ plan, onUpdated, onClose }: { plan: Plan; onUpdated: (p: Pl
       </div>
       <div className="modal-head">
         <div className="card-head__main">
-          <h3 id={titleId} className="section-title-inline">{plan.donorName || plan.donorEmail || 'Recurring donation'}</h3>
+          <h3 id={titleId} className="section-title-inline">{plan.donorName || plan.donorEmail || 'Monthly donation'}</h3>
           <p className="muted">
             <span className="num">{money(plan.amountMinor)}</span> {figures(every)}
             {plan.campaignTitle ? ` · ${plan.campaignTitle}` : ''}

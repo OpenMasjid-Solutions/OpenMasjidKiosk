@@ -10,7 +10,17 @@ detail of every change — it is distilled into a major-changes-only entry when 
 ### Next development build
 **Update the tablets and volunteers' phones after installing this build.**
 
-- **New: see and control a kiosk's screen from the panel.** Devices → **View screen** shows the tablet and
+- **Changed: a simpler admin panel, with the same names as the other OpenMasjid apps.**
+  - Five sections with their names always showing: **Dashboard, Kiosks, Appeals, Donations, Settings**.
+    Devices is now Kiosks and Campaigns is now Appeals. Recurring is inside Donations, under **Monthly**. Old
+    bookmarks still work, and so does `{campaign}` in a receipt you have written.
+  - The Dashboard opens on your figures and the latest donations once a kiosk is paired. The setup card is
+    there only until then. An amber notice shows while payments are in test mode or a kiosk is offline.
+  - The clock at the top shows the time and the short date, as in the other apps. Hijri dates stay everywhere else.
+  - On tablets and phones the top bar scrolls away with the page instead of covering it, and the menu at the
+    bottom no longer lets the page show through.
+  - The tablet apps and some messages still say Devices for Kiosks.
+- **New: see and control a kiosk's screen from the panel.** Kiosks → **View screen** shows the tablet and
   lets you tap, swipe and open its settings, with nobody standing at it, at the masjid or from outside
   through OpenMasjidOS. It needs Android 11 and one permission, turned on once at the tablet: Kiosk
   Settings → Permissions → **Remote screen and shade lock**. It stays on after a restart.
@@ -19,8 +29,8 @@ detail of every change — it is distilled into a major-changes-only entry when 
   - The tablet shows **Admin viewing screen** while you are connected, and each connection is in its log.
   - It disconnects after 5 minutes without a press, then the giving screen comes back and locks. Exit,
     Re-pair and Remove full lock still need someone at the tablet.
-  - It is on from the start. To switch it off for every kiosk: Devices → **Remote screen**.
-- **New: update a tablet from the panel.** When a tablet has an older app, its card on Devices has **Update
+  - It is on from the start. To switch it off for every kiosk: Kiosks → **Remote screen**.
+- **New: update a tablet from the panel.** When a tablet has an older app, its card on Kiosks has **Update
   tablet**. The tablet waits until nobody is using it, and the card says how far it has got. It works for
   a tablet that already runs this version; update to this one at the tablet, once.
   - A fully locked tablet (device owner) installs by itself and comes back in a minute or two. Its own
@@ -29,7 +39,7 @@ detail of every change — it is distilled into a major-changes-only entry when 
     **Open Remote screen**. If nobody does within five minutes, the giving screen comes back.
 - **New: a warning when Google Play Protect is on.** It can block app updates and warn about the remote
   screen's permission. The Permissions tab on the tablet says so and has a button that opens it; the card on
-  Devices says so too. Tablets without the Play Store show nothing. Some tablets won't say whether it is on.
+  Kiosks says so too. Tablets without the Play Store show nothing. Some tablets won't say whether it is on.
 - **Changed (kiosk): the "Admin viewing screen" notice is smaller and in a corner**, and steps aside for
   Android's own prompts, which ignore a tap while anything covers them.
 - **Changed (security): donors' screens and the PIN pad are left out of every screenshot** on the tablet.
@@ -41,7 +51,7 @@ detail of every change — it is distilled into a major-changes-only entry when 
   now asks twice, and looking for a Bluetooth reader works while another reader is connected.
 - **Changed (security): a kiosk with no exit PIN keeps its settings shut.** Ten taps used to open them for
   anybody, with Android settings, Re-pair and Remove full lock inside. Without a PIN they now show how to
-  set one (Devices → Kiosk exit PIN), and open within seconds of it being set. **Set a PIN before you mount
+  set one (Kiosks → Kiosk exit PIN), and open within seconds of it being set. **Set a PIN before you mount
   a tablet**: without one you can't reach its settings either.
 - **Fixed (money): a donor could be told "that didn't complete" after their card was charged.** When the
   server's answer is lost, the tablet and the phone app keep the payment, tell the donor not to pay again,
@@ -65,7 +75,7 @@ detail of every change — it is distilled into a major-changes-only entry when 
   you switch tablets off at night it will tell you every night, so untick it there.
 - **Fixed (money): a brief hiccup in OpenMasjidOS could stop donations for up to a minute.** A busy or
   restarting platform was remembered as "no Stripe account". The keys already in memory are used instead.
-- **Fixed: "Update available" was shown for an older version.** The Devices page and the tablet now
+- **Fixed: "Update available" was shown for an older version.** The Kiosks page and the tablet now
   compare versions properly. A tablet on a newer development build is no longer offered the older stable one.
 - **Fixed: updating a kiosk from its own screen gave up after 12 seconds**, too short for the download on
   ordinary Wi-Fi. It now takes as long as it needs, and stops only if nothing arrives for 30 seconds.
@@ -73,7 +83,7 @@ detail of every change — it is distilled into a major-changes-only entry when 
   remembered reader. It now runs until you stop it or leave maintenance.
 - **Fixed (phone app): a removed phone blamed the internet.** It now says it was removed and how to pair
   again, as soon as it is opened. Being offline and trouble at the server have their own messages.
-- **Campaign editor:** leaving with unsaved changes asks first, the campaign list refreshes when you come
+- **Appeal editor:** leaving with unsaved changes asks first, the appeal list refreshes when you come
   back to it, and the menu at the bottom no longer covers Save and Cancel.
 - **Fixed: ticks on Settings → Notifications were ignored while another was saving.** They wait their turn.
 - **Fixed (security): any device on the network could break the move from http to https** with a made-up

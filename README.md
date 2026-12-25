@@ -9,7 +9,7 @@
 <p align="center">
   <a href="#the-giving-flow">Giving</a> |
   <a href="#tuition--school-fees">Tuition</a> |
-  <a href="#campaigns--the-designer">Campaigns</a> |
+  <a href="#appeals--the-designer">Appeals</a> |
   <a href="#payments--stripe">Payments</a> |
   <a href="#the-tablet">The tablet</a> |
   <a href="#install">Install</a> |
@@ -51,11 +51,11 @@ collect school fees, and manage a fleet of tablets across more than one site.
 ## Contents
 
 - [The giving flow](#the-giving-flow) · [Tuition & school fees](#tuition--school-fees)
-- [Campaigns & the designer](#campaigns--the-designer) · [Kiosk-wide settings](#kiosk-wide-settings)
+- [Appeals & the designer](#appeals--the-designer) · [Kiosk-wide settings](#kiosk-wide-settings)
 - [Payments & Stripe](#payments--stripe) · [Receipts, alerts & notifications](#receipts-alerts--notifications)
 - [Ask the kiosk from WhatsApp](#ask-the-kiosk-from-whatsapp)
-- [Donations & reporting](#donations--reporting) · [Recurring plans](#recurring-plans)
-- [Devices & fleet management](#devices--fleet-management) · [The tablet](#the-tablet) · [Card readers](#card-readers)
+- [Donations & reporting](#donations--reporting) · [Monthly donors](#monthly-donors)
+- [Kiosks & fleet management](#kiosks--fleet-management) · [The tablet](#the-tablet) · [Card readers](#card-readers)
 - [Admin panel](#admin-panel) · [Security](#security) · [OpenMasjidOS integration](#openmasjidos-integration)
 - [Install](#install) · [Requirements](#requirements) · [Develop & build](#develop--build)
 
@@ -132,7 +132,7 @@ any appeal can be a **Tuition** tile:
 - The tile hides itself when the school app isn't there, and recovers on its own after a
   hiccup rather than getting stuck on "unavailable".
 
-## Campaigns & the designer
+## Appeals & the designer
 
 Each appeal is its own tab across the top of the kiosk, with its own everything.
 
@@ -172,7 +172,7 @@ Shared by every appeal:
 - **Per-kiosk screen rotation** (0° / 90° / 180° / 270°), set from the web, applied by the
   tablet itself so it works even on tablets that ignore orientation requests.
 - The **kiosk exit PIN** (4–8 digits), one for every kiosk — set, rotated or removed on the
-  **Devices** page.
+  **Kiosks** page.
 
 ## Payments & Stripe
 
@@ -289,7 +289,7 @@ interrupting someone about. Email stays the reliable channel.
 
 ## Donations & reporting
 
-- **A full log** — amount, kiosk, time, one-time vs monthly, campaign, donor if given, and
+- **A full log** — amount, kiosk, time, one-time vs monthly, appeal, donor if given, and
   status, newest first, with a detail window per donation that can also **refund** it.
 - **Totals** for today, this week, this month and all time, plus a **per-kiosk breakdown**, all
   **netted of refunds** so they show what the masjid actually kept. Refunded donations stay in
@@ -301,12 +301,12 @@ interrupting someone about. Email stays the reliable channel.
 - Totals count **succeeded donations in your current currency** only, so mixed currencies are
   never silently added together.
 
-## Recurring plans
+## Monthly donors
 
-Every monthly plan, **read live from Stripe** on each open — there are no webhooks here, so a
+**Donations → Monthly**: every monthly plan, **read live from Stripe** on each open — there are no webhooks here, so a
 cached status on the screen you use to cancel someone's standing order would be a liability.
 
-- Donor name and email, amount and frequency, which campaign, **total raised so far**, start
+- Donor name and email, amount and frequency, which appeal, **total raised so far**, start
   date, last and next charge, **card brand and last four**, and the status in plain words —
   Active, Paused, Payment failed, Ended.
 - **Pause and resume** — nothing is collected while paused, and nothing piles up to land on
@@ -317,7 +317,7 @@ cached status on the screen you use to cancel someone's standing order would be 
   made, and *why* a payment failed, so you can tell a donor their card expired.
 - Writes can only touch subscriptions this kiosk created, and the plan is re-read from Stripe
   afterwards so the screen shows what Stripe actually did.
-- Plans created before this feature existed still appear; they just can't name their campaign
+- Plans created before this feature existed still appear; they just can't name their appeal
   and say so rather than guessing.
 - **The donor gets their own way out.** When a plan is set up they're emailed a confirmation with
   a **"Stop my monthly donation"** link — the email tells them to keep it, because that link
@@ -327,7 +327,7 @@ cached status on the screen you use to cancel someone's standing order would be 
   contact the masjid rather than printing a link they couldn't open. The link is a long random
   code stored only as a hash, and the single thing it can do is stop that one donation.
 
-## Devices & fleet management
+## Kiosks & fleet management
 
 - **Pair with a 6-digit code** typed on the tablet — no camera, no QR, because wall tablets
   usually have neither. Single-use, 10-minute expiry, and rate-limited both per device and
@@ -338,7 +338,7 @@ cached status on the screen you use to cancel someone's standing order would be 
   tunnel**, with no VPN or port-forwarding. Off by default and gated twice.
 - **Live fleet list**, auto-refreshing: online/offline with last-seen, how long since pairing,
   battery and charging, reader status in plain words, reader serial and reader battery, app
-  version, and which campaigns that kiosk is showing.
+  version, and which appeals that kiosk is showing.
 - Offline is detected in about **35 seconds** (check-ins are every 10).
 - **Rename**, **rotate the screen**, **Identify** (the tablet flashes a bold gold wash so you
   can find it across a building), and **remove** a kiosk — which kills its token immediately.
@@ -370,7 +370,7 @@ cached status on the screen you use to cancel someone's standing order would be 
 - **Screen stays awake**, bars stay hidden, and the app self-recovers after a crash.
 - **Getting out:** **10 rapid taps on the background** of the giving screen → your **exit PIN** →
   **Kiosk Settings**. (Anywhere that isn't a button — not a particular corner, since on a
-  multi-appeal kiosk the corner is a campaign tab.) The PIN is verified **on the tablet**, so it
+  multi-appeal kiosk the corner is an appeal's tab.) The PIN is verified **on the tablet**, so it
   works with the server down, and is rate-limited with a lockout. **Set one before you mount the
   tablet**: with no PIN set, nobody can open Kiosk Settings.
 - **Kiosk Settings** — server, reader and power always in view, with **Return to kiosk** and
@@ -411,7 +411,7 @@ cached status on the screen you use to cancel someone's standing order would be 
 
 ## Admin panel
 
-Six sections — **Dashboard · Devices · Campaigns · Donations · Recurring · Settings** — plus:
+Five sections — **Dashboard · Kiosks · Appeals · Donations · Settings** — plus:
 
 - **Single sign-on** with your OpenMasjidOS account, and a **local admin password** that can
   never brick the panel if the platform is unreachable.
@@ -520,7 +520,7 @@ published as conveniences for `docker pull`, but neither is what the catalog ins
 ## Install
 
 Install from the **App Store in your OpenMasjidOS dashboard** — one click, nothing to
-configure. Press **Open**, then **Devices → Add kiosk**, which shows the address to type on the
+configure. Press **Open**, then **Kiosks → Add kiosk**, which shows the address to type on the
 tablet and a 6-digit code.
 
 ## Requirements
@@ -543,7 +543,7 @@ receipts, iOS app, offline payments, or Play Store distribution.
 
 **Known gaps:**
 
-- **Set an exit PIN before you mount a kiosk** (Devices → Kiosk exit PIN). Without one, Kiosk Settings
+- **Set an exit PIN before you mount a kiosk** (Kiosks → Kiosk exit PIN). Without one, Kiosk Settings
   stay shut for everybody, and that includes connecting a Bluetooth reader. A tablet with no PIN that
   can no longer reach its server may need a factory reset.
 - **The local admin password can't be changed once set** — there is no route or screen for it. If you

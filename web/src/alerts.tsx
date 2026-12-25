@@ -226,7 +226,7 @@ function LastWhatsApp({ rec }: { rec: WhatsAppSendRecord | null }) {
  * moment: a reader went offline, a payment was refused. Re-sending "the card reader is offline" a
  * day late is worse than silence — the reader is probably fine now, and it would send someone to
  * check working hardware. What an admin can actually use is the period, so they can look at the
- * Donations and Devices pages for anything they missed.
+ * Donations and Kiosks pages for anything they missed.
  *
  * The period is written in the MASJID'S zone and hour cycle, Gregorian with Hijri beside it, and
  * "the same day" is decided in that zone too — an admin checking from another time zone must be
@@ -266,7 +266,7 @@ function SuspectBanner({ w, onDismiss }: { w: SuspectWindow; onDismiss: () => vo
       <p className="muted note">
         Nothing was resent automatically, on purpose — these alerts describe a moment that has passed,
         and a card-reader warning arriving a day late would send someone to check hardware that is
-        working. If you want to check what you missed, the <b>Donations</b> and <b>Devices</b> pages
+        working. If you want to check what you missed, the <b>Donations</b> and <b>Kiosks</b> pages
         cover that period. Email alerts were unaffected.
       </p>
       <button

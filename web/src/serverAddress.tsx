@@ -4,7 +4,7 @@
 /**
  * The address a volunteer types into the kiosk app on the tablet, with a Copy button.
  *
- * ITS OWN MODULE, AND A DELIBERATELY SMALL ONE. Two very different pages show it: Admin → Devices,
+ * ITS OWN MODULE, AND A DELIBERATELY SMALL ONE. Two very different pages show it: Admin → Kiosks,
  * and the public /new setup page, which a tablet's browser opens BEFORE it is paired — often a
  * low-end tablet, sometimes on a Raspberry Pi's Wi-Fi. When this lived in devices.tsx, showing one
  * line of text and a button on /new meant loading the whole fleet screen and everything it imports.

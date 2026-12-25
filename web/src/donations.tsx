@@ -66,7 +66,7 @@ function newDonationsSentence(fresh: Donation[], pageCurrency: string): string {
   return fresh.length === 1 ? `New donation: ${what}.` : `${fresh.length} new donations — the latest ${what}.`;
 }
 
-function StatTile({
+export function StatTile({
   i,
   icon,
   label,
@@ -232,7 +232,7 @@ export function DonationsSection() {
         <div className="card-head">
           <Coins size={18} className="panel-ico" aria-hidden="true" />
           <div className="card-head__main">
-            <h2 className="section-title-inline">Donations</h2>
+            <h2 className="section-title-inline">All donations</h2>
             <p className="muted">Every donation your kiosks have taken, newest first.</p>
           </div>
           {donations.length > 0 && (
@@ -287,7 +287,7 @@ export function DonationsSection() {
 /** One row of the log. `currency` is THIS DONATION's own, not the page's: the server keeps
  *  other-currency rows in the log on purpose, and after an admin switched USD to KWD a $100 gift
  *  (10000 minor units) was being read out as "KWD 10.000". */
-function DonationRow({ d, currency, onOpen }: { d: Donation; currency: string; onOpen: () => void }) {
+export function DonationRow({ d, currency, onOpen }: { d: Donation; currency: string; onOpen: () => void }) {
   useClock();
   const money = (m: number) => formatMoney(m, currency);
   const succeeded = d.status === 'succeeded';
@@ -317,7 +317,7 @@ function DonationRow({ d, currency, onOpen }: { d: Donation; currency: string; o
 
 /** A macOS-window-style detail popup for one donation (time, donor name/email, amount, campaign…),
  *  and the one place a donation can be given back. */
-function DonationModal({
+export function DonationModal({
   d: initial,
   currency,
   onClose,
@@ -396,7 +396,7 @@ function DonationModal({
     { k: 'Status', v: donationStatusWords(d.status) },
     // The masjid's zone and hour cycle, with the Hijri date beside it — not this browser's (spec §10).
     { k: 'When', v: formatDateTime(d.createdAt, clock) || '—' },
-    { k: 'Campaign', v: d.campaignTitle || '—' },
+    { k: 'Appeal', v: d.campaignTitle || '—' },
     { k: 'Name', v: d.donorName || '—' },
     { k: 'Email', v: d.donorEmail || '—' },
     { k: 'Kiosk', v: d.deviceName || 'Kiosk' },
@@ -526,7 +526,7 @@ function DonationModal({
               {done.monthlyStillLive && (
                 <p className="note-amber">
                   This donor has a <strong>monthly plan and it is still running</strong> — refunding a payment doesn’t
-                  cancel it. End it on the Recurring page if they asked to stop.
+                  cancel it. End it under Donations → Monthly if they asked to stop.
                 </p>
               )}
             </div>
@@ -606,7 +606,7 @@ function DonationModal({
               {d.kind === 'monthly' && (
                 <p className="note-amber">
                   This is a <strong>monthly</strong> donation. Refunding this payment does <strong>not</strong> end their
-                  monthly plan — end it on the Recurring page too, or they’ll be charged again next month.
+                  monthly plan — end it under Donations → Monthly too, or they’ll be charged again next month.
                 </p>
               )}
               <div className="plan-act__row">

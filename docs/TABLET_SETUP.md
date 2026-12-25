@@ -14,12 +14,12 @@ mount that keeps it **plugged in** is strongly recommended.
    the downloaded file to install **OpenMasjid Kiosk**.
 
 ## 2. Pair it
-1. In the admin panel, go to **Devices → Add kiosk** — you'll get a **6-digit code** (valid
+1. In the admin panel, go to **Kiosks → Add kiosk** — you'll get a **6-digit code** (valid
    10 minutes). No camera or QR needed.
 2. Open the kiosk app on the tablet, type the **server address** and the **6-digit code**,
    and tap Pair. The app pins the server's certificate on this first connection
    (trust-on-first-use) and won't talk to anything else afterward.
-3. The kiosk appears in **Devices** with live status (online, reader, app version).
+3. The kiosk appears in **Kiosks** with live status (online, reader, app version).
 4. The tablet shows **Finish setting up**: everything it needs from Android, one button each (the
    table in step 3 below). Nothing is asked for until you tap its button. Do as much as you like, then
    tap **Start the kiosk**. You can skip all of it and come back later from Kiosk Settings, once an exit PIN is set.
@@ -29,7 +29,7 @@ normally while you set it up.
 
 ## 3. Lock it down (kiosk mode) — no computer needed
 
-**First, set the exit PIN.** In the admin panel go to **Devices** and set the kiosk **exit
+**First, set the exit PIN.** In the admin panel go to **Kiosks** and set the kiosk **exit
 PIN**. Until there is one, nobody can open the tablet's settings again, you included: the 10 taps only
 explain how to set it. It reaches a connected tablet within seconds. Staff open **Kiosk Settings** by tapping the giving screen's background **10 times
 within 3 seconds** (anywhere that isn't a button) → the PIN pad. The PIN is verified on the
@@ -83,7 +83,7 @@ to the system installer — no browser, no leaving the kiosk. (You allow "instal
 OpenMasjid Kiosk once, the same as the first install.) A fully locked tablet (device owner, below)
 installs it by itself.
 
-**From the panel:** **Devices → Update tablet** starts the same update without going to the tablet. It waits
+**From the panel:** **Kiosks → Update tablet** starts the same update without going to the tablet. It waits
 until nobody is using the kiosk. A fully locked tablet then installs by itself and is back in a minute or
 two. On any other tablet Android opens its **Update** prompt, and someone has to tap it: at the tablet, or
 from the panel with **Open Remote screen** (below). If nobody does within five minutes, the giving screen
@@ -110,7 +110,7 @@ This is optional — the soft-kiosk steps above are enough for most masjids.
 
 ### Help from the admin panel (Remote screen)
 
-An admin can see a tablet's screen and tap on it from **Devices → View screen**, with nobody standing at
+An admin can see a tablet's screen and tap on it from **Kiosks → View screen**, with nobody standing at
 the tablet. It needs Android 11 or newer and one permission, turned on once at the tablet:
 
 1. **Kiosk Settings** (10 taps → PIN) → **Permissions** → **Remote screen and shade lock**.
@@ -133,10 +133,10 @@ What to know:
 - It disconnects after 5 minutes without a press. The tablet then goes back to the giving screen and locks.
 - **Careful with Wi-Fi.** Move the tablet to a network that doesn't work and you lose it until someone
   fixes it at the tablet.
-- To switch it off for every kiosk: **Devices → Remote screen**.
+- To switch it off for every kiosk: **Kiosks → Remote screen**.
 
 ## 4. Keep it running
-- Keep the tablet **plugged in**. (The Devices page does not show its battery: many tablets report
+- Keep the tablet **plugged in**. (The Kiosks page does not show its battery: many tablets report
   "not charging" at 100% while on power, so it was noise.)
 - It relaunches after a reboot and self-heals after a crash.
 - **To move it to another server or after revoking:** open Kiosk Settings (10 taps →
@@ -147,13 +147,13 @@ What to know:
 There are two ways out, and both keep working on a device-owner tablet:
 
 1. **Paired kiosk** — 10 taps on the giving screen → **exit PIN** → **Exit kiosk**. This is the
-   normal route and needs the PIN you set in **Devices**.
+   normal route and needs the PIN you set in **Kiosks**.
 2. **Unpaired tablet** — the pairing screen is deliberately **never locked** and carries a plain
    **Exit and leave setup** button. Until a kiosk is paired there is no configuration, no donor
    flow and no exit PIN to check, so withholding an exit would protect nothing and would strand
    a tablet that was never paired (or one you have just revoked) with no way back short of ADB.
 
-So **revoking from Devices is a complete remote undo**: the tablet drops to the pairing screen,
+So **revoking from Kiosks is a complete remote undo**: the tablet drops to the pairing screen,
 releases its lock, and can be handed back or re-paired from there.
 
 Where **Exit kiosk** takes you:
@@ -170,8 +170,8 @@ Where **Exit kiosk** takes you:
    (`adb shell dpm remove-active-admin` does not work for this app: Android only allows it for test
    builds.)
 2. **Exit kiosk**, and choose another Home app if Android asks.
-3. Remove the kiosk in **Devices**, then uninstall the app.
+3. Remove the kiosk in **Kiosks**, then uninstall the app.
 
 **Set an exit PIN before you use device owner.** Without one nobody can reach **Remove full lock** or
-**Exit kiosk**. If the server is still reachable, set a PIN in **Devices**, or remove the kiosk there, and
+**Exit kiosk**. If the server is still reachable, set a PIN in **Kiosks**, or remove the kiosk there, and
 the tablet follows. If it isn't, only a factory reset gets the tablet back.

@@ -51,7 +51,7 @@ reference repos, **those win — and flag it.** Resolutions:
 
 ### Remote screen (0.15.0)
 
-An admin sees and controls a tablet from Admin → Devices. The panel, the server and the tablet each only
+An admin sees and controls a tablet from Admin → Kiosks. The panel, the server and the tablet each only
 make ordinary HTTPS requests; there is no WebSocket and nothing new to open in a firewall, so it works
 the same on the masjid's network and through the OpenMasjidOS tunnel.
 

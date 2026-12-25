@@ -20,7 +20,7 @@ works only on the masjid's network (see *Security posture*).
    and **exposes OpenMasjid Kiosk** there. The manifest requests this with `domain: true` +
    `tunnel: true`; nothing is public until the admin confirms it.
 2. The admin turns on remote adoption — **"Let tablets at other sites pair"** in the kiosk admin →
-   **Devices → Add a kiosk → Remote (another site)**. This is our own gate (stored server-side, off
+   **Kiosks → Add a kiosk → Remote (another site)**. This is our own gate (stored server-side, off
    by default).
 
 When both are true, the kiosk is reachable at `https://omos.<masjid-domain>/<basePath>/…`
@@ -32,7 +32,7 @@ When both are true, the kiosk is reachable at `https://omos.<masjid-domain>/<bas
 1. On the tablet, install the app from **`https://omos.<domain>/<basePath>/new`** (the setup page +
    APK, served over the tunnel).
 2. Enter the **server address** `https://omos.<domain>/<basePath>` and a **6-digit pairing code**
-   (from Devices → Add a kiosk → Remote). Same flow as LAN, just the public URL.
+   (from Kiosks → Add a kiosk → Remote). Same flow as LAN, just the public URL.
 3. The tablet pairs over the **real Cloudflare certificate** (a public CA), so it uses **standard
    system TLS trust + hostname verification** — *not* the LAN self-signed + trust-on-first-use
    pinning.
@@ -107,5 +107,5 @@ When both are true, the kiosk is reachable at `https://omos.<masjid-domain>/<bas
 ## Turning it off
 
 Turn "Let tablets at other sites pair" off to stop **new** remote pairings. Existing remote devices keep working
-via their device token until you **revoke** them (Devices → Remove) or the admin turns off Remote
+via their device token until you **revoke** them (Kiosks → Remove) or the admin turns off Remote
 access / un-exposes the app in OpenMasjidOS.

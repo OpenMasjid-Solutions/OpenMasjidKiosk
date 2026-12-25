@@ -20,7 +20,7 @@ export function setUnsaved(on: boolean): void {
 /** True when nothing would be lost, or the admin has just agreed to lose it. */
 export function okToLeave(): boolean {
   if (!unsaved) return true;
-  if (!window.confirm('Leave without saving? Your changes to this campaign will be lost.')) return false;
+  if (!window.confirm('Leave without saving? Your changes to this appeal will be lost.')) return false;
   setUnsaved(false);
   return true;
 }

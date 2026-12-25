@@ -218,8 +218,8 @@ export function CampaignsSection() {
         <div className="card-head">
           <Megaphone size={18} className="panel-ico" aria-hidden="true" />
           <div className="card-head__main">
-            <h2 className="section-title-inline" ref={headingRef} tabIndex={-1}>Campaigns</h2>
-            <p className="muted">Each appeal is its own giving screen (a tab on the kiosk). Your main campaign always shows first.</p>
+            <h2 className="section-title-inline" ref={headingRef} tabIndex={-1}>Your appeals</h2>
+            <p className="muted">Each appeal is its own giving screen (a tab on the kiosk). Your main appeal always shows first.</p>
           </div>
           {data && (
             <a
@@ -229,7 +229,7 @@ export function CampaignsSection() {
               target="_blank"
               onClick={(e) => openCampaignEditor(e, campaignEditorHref('new'))}
             >
-              <Plus size={15} aria-hidden="true" /> New campaign
+              <Plus size={15} aria-hidden="true" /> New appeal
             </a>
           )}
         </div>
@@ -237,7 +237,7 @@ export function CampaignsSection() {
         {!data ? (
           loadErr ? (
             <>
-              <ResultLine ok={false}>We couldn’t load your campaigns. {loadErr}</ResultLine>
+              <ResultLine ok={false}>We couldn’t load your appeals. {loadErr}</ResultLine>
               <button
                 type="button"
                 className="btn btn--ghost btn--sm"
@@ -250,7 +250,7 @@ export function CampaignsSection() {
             </>
           ) : (
             // Shaped like the rows it stands in for.
-            <Skeleton rows={3} height="3.4rem" label="Loading your campaigns…" />
+            <Skeleton rows={3} height="3.4rem" label="Loading your appeals…" />
           )
         ) : (
           <>
@@ -381,7 +381,7 @@ function GlobalSettingsCard() {
         <SlidersHorizontal size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
           <h2 className="section-title-inline" ref={headingRef} tabIndex={-1}>Kiosk settings</h2>
-          <p className="muted">Shared by every campaign. Changes reach your kiosks within a few seconds.</p>
+          <p className="muted">Shared by every appeal. Changes reach your kiosks within a few seconds.</p>
         </div>
       </div>
 
@@ -533,12 +533,12 @@ function TabSizeField({ value, onChange }: { value: TabSize; onChange: (v: TabSi
   ];
   return (
     <div className="field">
-      <span className="label">Campaign tab size</span>
+      <span className="label">Appeal tab size</span>
       <p className="hint" style={{ marginBlockStart: 0 }}>
         The size of the tabs across the top of the kiosk. These only appear when you have more than
-        one campaign. “Medium” is the standard size.
+        one appeal. “Medium” is the standard size.
       </p>
-      <div className="ce-tabs" role="group" aria-label="Campaign tab size" style={{ borderBlockEnd: 'none', marginBlock: '0.4rem' }}>
+      <div className="ce-tabs" role="group" aria-label="Appeal tab size" style={{ borderBlockEnd: 'none', marginBlock: '0.4rem' }}>
         {TAB_SIZES.map((t) => (
           <button
             key={t.id}
@@ -653,7 +653,7 @@ function CampaignRow({
       <span className="camp-swatch" style={{ background: swatch }} aria-hidden="true" />
       <div className="camp-row__main">
         <div className="camp-row__title">
-          <span className="camp-name">{c.title || 'Untitled campaign'}</span>
+          <span className="camp-name">{c.title || 'Untitled appeal'}</span>
           {c.isMain && (
             <span className="badge badge--main">
               <Star size={10} aria-hidden="true" /> Main
@@ -695,7 +695,7 @@ function CampaignRow({
             className="btn btn--ghost btn--sm"
             onClick={press('main', true, onMakeMain)}
             aria-disabled={busy}
-            title="Show this campaign first, always"
+            title="Show this appeal first, always"
           >
             <Star size={14} aria-hidden="true" /> Make main
           </button>
@@ -707,7 +707,7 @@ function CampaignRow({
           (confirming ? (
             <>
               <button className="btn btn--sm device-danger" onClick={() => !busy && onDelete()} aria-disabled={busy}>
-                {busy ? 'Deleting…' : 'Yes, delete this campaign'}
+                {busy ? 'Deleting…' : 'Yes, delete this appeal'}
               </button>
               {/* Focus lands on the harmless choice, so a double press of Delete cannot delete. */}
               <button className="btn btn--ghost btn--sm" onClick={() => setConfirming(false)} disabled={busy} autoFocus>
@@ -887,7 +887,7 @@ function CampaignEditor({
     setErr('');
     const t = title.trim();
     if (!t) {
-      setErr('Please give this campaign a title.');
+      setErr('Please give this appeal a title.');
       return;
     }
     const presetsMinor = presets.map((p) => toMinor(p, currency)).filter((n) => n > 0);
@@ -970,7 +970,7 @@ function CampaignEditor({
   const head = (
     <div className="modal-head">
       <div className="card-head__main">
-        <h3 className="section-title-inline">{editing ? 'Edit campaign' : 'New campaign'}</h3>
+        <h3 className="section-title-inline">{editing ? 'Edit appeal' : 'New appeal'}</h3>
         <p className="muted">A live preview of the giving screen your kiosks will show.</p>
       </div>
     </div>
@@ -1027,7 +1027,7 @@ function CampaignEditor({
                 <span className={`char-count ${title.length > TITLE_MAX ? 'form-error' : 'hint'}`}><span className="num">{title.length}/{TITLE_MAX}</span> — this is the tab name, so keep it short.</span>
               </div>
 
-              <div className="ce-tabs" role="tablist" aria-label="Campaign settings">
+              <div className="ce-tabs" role="tablist" aria-label="Appeal settings">
                 {CAMPAIGN_TABS.map((t) => (
                   <button
                     key={t.id}
@@ -1115,7 +1115,7 @@ function CampaignEditor({
                     {/* The hint used to promise "Leave empty to use your masjid logo", but neither the tablet
                         nor the preview has ever fallen back to one — a blank logo shows nothing and the
                         title leads. Say what actually happens. */}
-                    <ImageField id="c-logo" label="Campaign logo (optional)" hint="Shown at the top of this campaign. Leave empty for no logo — the campaign title leads." value={logo} onChange={setLogo} />
+                    <ImageField id="c-logo" label="Appeal logo (optional)" hint="Shown at the top of this appeal. Leave empty for no logo — the title leads." value={logo} onChange={setLogo} />
                   </>
                 )}
 
@@ -1166,7 +1166,7 @@ function CampaignEditor({
                     )}
 
                     <Toggle
-                      label="Offer a monthly (recurring) option"
+                      label="Offer a monthly option"
                       hint="Monthly giving is taken on the card reader, so a donor needs the reader (not a typed card) to set one up."
                       checked={monthlyEnabled}
                       onChange={setMonthlyEnabled}
@@ -1283,12 +1283,12 @@ function CampaignEditor({
                     {hasLocal ? (
                       <p className="hint">
                         This app is using the Stripe keys entered in <strong>Settings → Payments</strong>. Here you just
-                        choose which account this campaign’s donations are paid into.
+                        choose which account this appeal’s donations are paid into.
                       </p>
                     ) : (
                       <p className="hint">
                         Stripe accounts and secret keys are managed in <strong>OpenMasjidOS → Settings → Payments</strong> — they
-                        never live in this app. Here you just choose which linked account this campaign’s donations are paid into.
+                        never live in this app. Here you just choose which linked account this appeal’s donations are paid into.
                       </p>
                     )}
                   </>
@@ -1297,9 +1297,9 @@ function CampaignEditor({
                 {tab === 'kiosks' && (
                   <>
                     {isMain ? (
-                      <p className="hint">Your main campaign always shows on every kiosk.</p>
+                      <p className="hint">Your main appeal always shows on every kiosk.</p>
                     ) : devices.length === 0 ? (
-                      <p className="hint">Pair a kiosk (Devices tab) to choose which kiosks show this campaign.</p>
+                      <p className="hint">Pair a kiosk (Kiosks tab) to choose which kiosks show this appeal.</p>
                     ) : (
                       <div className="field">
                         <span className="label">Show on which kiosks</span>
@@ -1342,7 +1342,7 @@ function CampaignEditor({
                             })}
                           </div>
                         )}
-                        <p className="hint">New campaigns show on <strong>all kiosks</strong> by default. Turn that off to pick only the kiosks that should show this appeal — the rest never see it.</p>
+                        <p className="hint">New appeals show on <strong>all kiosks</strong> by default. Turn that off to pick only the kiosks that should show this appeal — the rest never see it.</p>
                       </div>
                     )}
                   </>
@@ -1357,7 +1357,7 @@ function CampaignEditor({
                     </div>
 
                     <div className="field">
-                      <label className="label" htmlFor="c-thanks">Custom thank-you for this campaign <span className="faint">(optional)</span></label>
+                      <label className="label" htmlFor="c-thanks">Custom thank-you for this appeal <span className="faint">(optional)</span></label>
                       <textarea id="c-thanks" className="input" rows={2} maxLength={500} value={thankYou} placeholder="Leave blank to use your default thank-you." onChange={(e) => setThankYou(e.target.value)} />
                     </div>
                   </>
@@ -1366,7 +1366,7 @@ function CampaignEditor({
 
               <Toggle
                 label="Live (visible to donors)"
-                hint={isMain ? 'Your main campaign is always shown, so this stays on.' : 'Hidden campaigns stay off the kiosk until you turn them on.'}
+                hint={isMain ? 'Your main appeal is always shown, so this stays on.' : 'Hidden appeals stay off the kiosk until you turn them on.'}
                 checked={isMain ? true : live}
                 onChange={setLive}
                 disabled={isMain}
@@ -1379,7 +1379,7 @@ function CampaignEditor({
                   confirmingDel ? (
                     <div className="row" style={{ gap: '0.4rem' }}>
                       <button className="btn btn--sm device-danger" onClick={() => void remove()} aria-disabled={del}>
-                        {del ? 'Deleting…' : 'Yes, delete this campaign'}
+                        {del ? 'Deleting…' : 'Yes, delete this appeal'}
                       </button>
                       {/* Focus lands on the harmless choice, so a double press of Delete cannot delete. */}
                       <button className="btn btn--ghost btn--sm" onClick={() => setConfirmingDel(false)} disabled={del} autoFocus>
@@ -1399,7 +1399,7 @@ function CampaignEditor({
                     Cancel
                   </button>
                   <button className="btn btn--primary btn--sm" onClick={() => void save()} aria-disabled={busy || del}>
-                    {busy ? 'Saving…' : editing ? 'Save campaign' : 'Create campaign'}
+                    {busy ? 'Saving…' : editing ? 'Save appeal' : 'Create appeal'}
                   </button>
                 </div>
               </div>
@@ -1457,19 +1457,19 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
     // later and fall back to the campaign list, which is the only sensible place left to be.
     window.close();
     window.setTimeout(() => {
-      if (!window.closed) location.hash = 'giving';
+      if (!window.closed) location.hash = 'appeals';
     }, 150);
   };
 
   if (err) {
     return (
       <section className="panel glass">
-        <ResultLine ok={false}>We couldn’t open this campaign. {err}</ResultLine>
+        <ResultLine ok={false}>We couldn’t open this appeal. {err}</ResultLine>
         <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap', marginBlockStart: '0.6rem' }}>
           <button type="button" className="btn btn--ghost btn--sm" aria-disabled={retrying} onClick={() => void retry()}>
             {retrying ? 'Trying again…' : 'Try again'}
           </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={backToList}>Back to campaigns</button>
+          <button type="button" className="btn btn--ghost btn--sm" onClick={backToList}>Back to appeals</button>
         </div>
       </section>
     );
@@ -1478,7 +1478,7 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
     return (
       <section className="panel glass" aria-busy="true">
         {/* Shaped like the editor: its heading, the wide preview, then the first fields. */}
-        <Skeleton rows={4} height="3rem" widths={['40%', '100%', '100%', '70%']} label="Opening the campaign…" />
+        <Skeleton rows={4} height="3rem" widths={['40%', '100%', '100%', '70%']} label="Opening the appeal…" />
       </section>
     );
   }
@@ -1487,9 +1487,9 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
   if (!isNew && !campaign) {
     return (
       <section className="panel glass">
-        <p className="empty-title">That campaign no longer exists</p>
+        <p className="empty-title">That appeal no longer exists</p>
         <p className="muted">It may have been deleted in another tab.</p>
-        <button className="btn btn--ghost btn--sm" onClick={backToList}>Back to campaigns</button>
+        <button className="btn btn--ghost btn--sm" onClick={backToList}>Back to appeals</button>
       </section>
     );
   }
@@ -1867,7 +1867,7 @@ function GivingPreview({
 }
 
 /** Both orientations side-by-side, colored from the campaign — a true-to-device look at what each
- *  mounted tablet will show (a kiosk shows one, chosen by its Rotate-screen setting in Devices). */
+ *  mounted tablet will show (a kiosk shows one, chosen by its Rotate-screen setting in Kiosks). */
 function DualPreview(props: {
   title: string;
   description: string;

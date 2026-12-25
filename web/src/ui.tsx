@@ -11,8 +11,8 @@ import { LogOut, Moon, Settings, Sparkles, Sun, User } from 'lucide-react';
 import { prefsStore, resolveTheme, usePrefs } from './prefs';
 import { getSession, logout, type AppInfo, type Session } from './api';
 import { withBase } from './base';
-import { formatTime, gregorianDate, hijriDate } from './dates';
-import { figures, useClock } from './primitives';
+import { formatTime, weekdayDate } from './dates';
+import { useClock } from './primitives';
 import { useUnreadRelease, WhatsNewModal } from './whatsnew';
 
 export { figures, ResultLine, Skeleton, Toggle, useClock } from './primitives';
@@ -68,8 +68,8 @@ export function Brand() {
 }
 
 /**
- * The top-bar clock — in the MASJID'S time zone and hour cycle, with the Hijri date beside the
- * Gregorian (spec §10), not this device's. A trustee checking in from another country sees the
+ * The top-bar clock, the same in every OpenMasjid app: "4:22 AM" over "Fri, Dec 25". In the MASJID'S
+ * time zone and hour cycle, not this device's. A trustee checking in from another country sees the
  * masjid's time, which is the one every donation on the page is recorded against.
  *
  * Deliberately not a live region: announcing a clock every 30 s would drown everything else.
@@ -82,15 +82,10 @@ export function Clock() {
     return () => clearInterval(iv);
   }, []);
   const time = formatTime(now, clock);
-  const date = gregorianDate(now, clock);
-  const hijri = hijriDate(now, clock);
   return (
     <time className="topclock" dateTime={now.toISOString()}>
       <span className="topclock-time">{time}</span>
-      <span className="topclock-date">
-        {figures(date)}
-        {hijri && <span className="topclock-hijri"> · {figures(hijri)}</span>}
-      </span>
+      <span className="topclock-date">{weekdayDate(now, clock)}</span>
     </time>
   );
 }

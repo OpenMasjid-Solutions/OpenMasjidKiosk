@@ -71,6 +71,14 @@ export function gregorianDate(v: When, s: ClockSettings = getClock()): string {
   return new Intl.DateTimeFormat(s.locale, { year: 'numeric', month: 'short', day: 'numeric', timeZone: zoneOf(s) }).format(d);
 }
 
+/** The top bar's short date: "Fri, Dec 25" (en-US) / "Fri 25 Dec" (en-GB). Panel only, and the one
+ *  date without its Hijri half: every OpenMasjid app shows the same clock. */
+export function weekdayDate(v: When, s: ClockSettings = getClock()): string {
+  const d = toDate(v);
+  if (!d) return '';
+  return new Intl.DateTimeFormat(s.locale, { weekday: 'short', month: 'short', day: 'numeric', timeZone: zoneOf(s) }).format(d);
+}
+
 const join = (a: string, b: string) => (b ? `${a} · ${b}` : a);
 
 /** A date: "Sep 30, 2026 · Rabiʻ II 19, 1448 AH". */

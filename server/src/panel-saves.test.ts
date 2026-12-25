@@ -33,9 +33,9 @@ test('a change made while another is saving waits its turn, and builds on the fi
 test('what the browser scrolls to stops above the floating dock', () => {
   const css = readFileSync(new URL('../../web/src/styles/app.css', import.meta.url), 'utf8');
   const rem = (rule: RegExp) => Number(rule.exec(css)?.[1] ?? 0);
-  const dock = rem(/\.dock-wrap \{[^}]*inset-block-end: ([\d.]+)rem/) + 2 * rem(/\.dock \{[^}]*padding: ([\d.]+)rem/) + rem(/\.dock \.nav-item \{[^}]*height: ([\d.]+)rem/);
+  const dock = rem(/\.dock-wrap \{[^}]*inset-block-end: calc\(([\d.]+)rem/) + 2 * rem(/\.dock \{[^}]*padding: ([\d.]+)rem/) + rem(/\.dock \.nav-item \{[^}]*height: ([\d.]+)rem/);
   assert.ok(dock > 4, 'the dock rules were found');
-  assert.ok(rem(/html \{ scroll-padding-block-end: ([\d.]+)rem/) > dock);
+  assert.ok(rem(/html \{ scroll-padding-block: [\d.]+rem calc\(([\d.]+)rem/) > dock);
 });
 
 test('unsaved edits ask before leaving, and only then', () => {
