@@ -237,6 +237,9 @@ breakdown we don't need — omit it and Students derives the split itself, oldes
   "payerNote": "paid at the front desk" }  // optional, ≤200 chars
 → { "v": 1, "recorded": true, "paymentId": "pay_71", "duplicate": false }
 ```
+`externalRef.stripeAccountId` is that same vault id, for the account that took this payment. Leave it out when
+the keys were typed in by hand: they have no vault id.
+
 **`amountCents` is the TUITION — the gross never goes there.** This is the one mistake in the whole
 fee feature that corrupts data rather than merely annoying somebody, and the contract calls the two
 failure directions deliberately lopsided:

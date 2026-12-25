@@ -171,6 +171,9 @@ charge a different one. Absent means "can't tell", never "different". The reques
 `campaign: { "state": "live" | "hidden" | "none", "payUrl"?: string }`: whether the consumer is showing
 tuition, for this app's own screen. Both sides must ignore them when missing.
 
+On `record-payment`, `externalRef.stripeAccountId` is that same vault id, for the account that took this payment. Leave it out when
+the keys were typed in by hand: they have no vault id.
+
 **`allowAdvance` (added 0.41.0, additive — no version bump).** A parent may pay **any amount at any
 time, including when nothing is due**. Tuition is not a donation appeal: families pay a term up front,
 hand over cash at the start of Ramadan, or clear the year in one go. Money beyond the open invoices is

@@ -8,7 +8,7 @@ _Development builds after 0.14.0. This section is on the `dev` branch only and c
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
 ### Next build
-**Update the tablets after installing this build, for Open and pair.**
+**Update the tablets and volunteers' phones after installing this build.**
 
 - **Fixed: tuition can no longer quietly go to a different Stripe account from the one OpenMasjid Students
   uses.** If the two differ, the Dashboard, Appeals and the appeal's own page say so in red, naming the
@@ -31,6 +31,27 @@ detail of every change — it is distilled into a major-changes-only entry when 
 - **New (kiosk): Open and pair.** On the setup page, opened on the tablet, **Open and pair** opens the app with
   the server's address filled in. The tablet shows the address for you to confirm, and you still type the
   6-digit code. A tablet that is already paired ignores it. Not in the volunteers' phone app.
+- **Fixed (kiosk): Cancel could be pressed after the card was read.** The donor saw "no charge" while the
+  payment went through, and could pay twice. Once the card is read, cancelling and starting again wait for
+  the answer.
+- **Fixed (kiosk): Monthly stayed chosen** for the next person when someone picked it and walked away. It goes
+  back to one-time after 45 seconds.
+- **Fixed (kiosk): a tablet you removed told donors to try again, for ever.** It now asks them to tell a
+  volunteer, and Kiosk Settings says it needs pairing again. It never unpairs itself.
+- **Fixed (kiosk): a slow OpenMasjid Students made a fee lookup fail.** The tablet waits up to a minute.
+- **Changed (security, tablets and phones): the app refuses to be sent to another address.** A redirect away
+  from your server is not followed, so the tablet's key can't reach anyone else.
+- **Fixed: one tuition payment that OpenMasjid Students refused held up all the ones after it.** The others
+  now go through.
+- **Fixed: when Stripe had a fault during a refund, Kiosk said nothing was refunded.** It couldn't know that.
+  It now says it isn't sure, and that trying again can't refund twice.
+- **Fixed: an empty PIN box removed the kiosk PIN without asking.** It now asks first.
+- **Fixed: volunteers' phones counted as offline kiosks** on the Dashboard and in the WhatsApp answer.
+- **Fixed: removing a kiosk could put its appeals on every kiosk.** You are told which ones before you remove it.
+- **Fixed: Settings said "Saved" when the masjid's details had not loaded**, and a damaged appeal link broke
+  the panel.
+- **Changed: an appeal's Cover image box is gone.** No screen ever showed it.
+- **Changed: the tablet and phone apps say Kiosks**, as the panel does.
 
 ### 0.15.0-dev.4
 **Update the tablets and volunteers' phones after installing this build.**
