@@ -37,14 +37,14 @@ export function tooManyTries(ms: number): string {
  * A refund Stripe refused, in words — and the raw reason beside it.
  *
  * STAYS A HARD ERROR. A refund an admin believes happened but didn't is how a donor gets told they
- * have been repaid and then isn't, so every sentence here says plainly that no money moved. What
- * changed is only that Stripe's own message ("Charge ch_3P… has already been refunded.", a
- * connection-retry notice) is no longer the sentence itself: it goes in `detail`, for the
- * "Technical details" disclosure and for anyone on the phone to Stripe support.
+ * have been repaid and then isn't, so a refusal says plainly that no money moved. Losing the
+ * connection is NOT a refusal: the refund may have gone through, so `unknown` is true and the sentence
+ * says so. Stripe's own message goes in `detail`, for the "Technical details" disclosure and for
+ * anyone on the phone to Stripe support.
  *
  * Keyed on Stripe's error CODE first (the stable part), then its TYPE (the class of failure).
  */
-export function refundFailure(e: unknown): { error: string; detail: string } {
+export function refundFailure(e: unknown): { error: string; detail: string; unknown: boolean } {
   const err = (e ?? {}) as { code?: unknown; type?: unknown; message?: unknown };
   const code = typeof err.code === 'string' ? err.code : '';
   const type = typeof err.type === 'string' ? err.type : '';
@@ -62,8 +62,9 @@ export function refundFailure(e: unknown): { error: string; detail: string } {
     }
     switch (type) {
       case 'StripeConnectionError':
+        return 'We lost the connection to Stripe, so we don’t know yet whether this refund went through. Press Refund again in a minute: the same refund can’t be taken twice.';
       case 'StripeAPIError':
-        return 'We couldn’t reach Stripe, so nothing was refunded. Try again in a minute.';
+        return 'Stripe had a problem and nothing was refunded. Try again in a minute.';
       case 'StripeRateLimitError':
         return 'Stripe asked us to slow down, so nothing was refunded. Try again in a minute.';
       case 'StripeAuthenticationError':
@@ -72,7 +73,7 @@ export function refundFailure(e: unknown): { error: string; detail: string } {
     }
     return 'Stripe didn’t refund this donation, so no money has moved. Try again, or check the Stripe dashboard.';
   })();
-  return { error, detail };
+  return { error, detail, unknown: type === 'StripeConnectionError' };
 }
 
 /** What each field of a form means to the person filling it in, when zod refuses it. */

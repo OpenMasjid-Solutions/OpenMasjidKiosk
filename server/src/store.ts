@@ -672,7 +672,8 @@ export class Store {
         record_status TEXT NOT NULL DEFAULT 'pending',  -- pending | recorded | skipped
         students_payment_id TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
-        occurred_at TEXT NOT NULL DEFAULT ''
+        occurred_at TEXT NOT NULL DEFAULT '',
+        alerted INTEGER NOT NULL DEFAULT 0              -- 1 = an admin was told Students still hasn't recorded it
       );
       CREATE INDEX IF NOT EXISTS idx_tuition_outbox ON tuition_outbox(pay_status, record_status);
 
@@ -795,6 +796,7 @@ export class Store {
       // Payer-covered processing fee (0.51.0, §11.2). 0 is correct for every legacy row: before this
       // existed the school absorbed the fee, so the tuition and the charge were the same number.
       if (!tcols.includes('fee_minor')) this.db.exec('ALTER TABLE tuition_outbox ADD COLUMN fee_minor INTEGER NOT NULL DEFAULT 0');
+      if (!tcols.includes('alerted')) this.db.exec('ALTER TABLE tuition_outbox ADD COLUMN alerted INTEGER NOT NULL DEFAULT 0');
     }
     // Tighten file perms where the OS supports it (the admin hash + signing secret live here).
     try {
@@ -2154,6 +2156,18 @@ export class Store {
     return rows.map((r) => this.rowToTuitionOutbox(r));
   }
 
+  /** Charged before [before] (an ISO time), still not in Students, and no admin told yet. */
+  listStuckTuition(before: string): TuitionOutboxRow[] {
+    const rows = this.db
+      .prepare("SELECT * FROM tuition_outbox WHERE pay_status = 'succeeded' AND record_status = 'pending' AND alerted = 0 AND occurred_at < ? ORDER BY created_at")
+      .all(before) as Record<string, unknown>[];
+    return rows.map((r) => this.rowToTuitionOutbox(r));
+  }
+
+  markTuitionAlerted(pi: string): void {
+    this.db.prepare('UPDATE tuition_outbox SET alerted = 1 WHERE payment_intent_id = ?').run(pi);
+  }
+
   private rowToTuitionOutbox(r: Record<string, unknown>): TuitionOutboxRow {
     /** Both breakdowns are stored as JSON; a null/garbled one just means "let Students derive it". */
     const parseJsonArray = <T>(raw: unknown): T[] | null => {
@@ -2227,7 +2241,8 @@ export class Store {
    *
    * Clamped to the donation's own amount: Stripe already refuses to refund more than was charged, but
    * a clamp here means a bug or a racing double-click can never drive `amountMinor - refundedMinor`
-   * negative and start SUBTRACTING from the masjid's totals.
+   * negative and start SUBTRACTING from the masjid's totals. The same Stripe refund reported twice
+   * counts once.
    *
    * Returns the new refunded total, or null if there is no such donation.
    */
@@ -2235,11 +2250,12 @@ export class Store {
     donationId: string,
     r: { refundId: string; amountMinor: number; reason?: string; at?: string },
   ): number | null {
-    const row = this.db.prepare('SELECT amount_minor, refunded_minor FROM donations WHERE id = ?').get(donationId) as
-      | { amount_minor: number; refunded_minor: number }
+    const row = this.db.prepare('SELECT amount_minor, refunded_minor, refund_id FROM donations WHERE id = ?').get(donationId) as
+      | { amount_minor: number; refunded_minor: number; refund_id: string }
       | undefined;
     if (!row) return null;
     const already = Number(row.refunded_minor ?? 0);
+    if (r.refundId && r.refundId === row.refund_id) return already;
     const add = Math.max(0, Math.round(r.amountMinor));
     const total = Math.min(Number(row.amount_minor), already + add);
     this.db

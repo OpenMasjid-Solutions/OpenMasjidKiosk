@@ -16,6 +16,7 @@
 // Second, independent hole in the same feature: keyed entry has no `generated_card` concept at all —
 // for a typed card the PaymentIntent's own `payment_method` is the reusable one. So even with
 // setup_future_usage fixed, monthly by typed card would still have failed.
+// (What the kiosk is told when Stripe won't set a plan up is in money-routes.test.ts.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -72,15 +73,6 @@ test('the PaymentIntent’s own customer beats our metadata copy', () => {
   assert.equal(pick('', ''), '');
 });
 
-test('a failed customer creation must NOT lose the donation', () => {
-  // If Stripe won't make the customer we still take the gift as a one-off — losing a donation to
-  // protect a subscription would be the wrong trade. /complete then reports monthly wasn't arranged.
-  const outcome = (customerOk: boolean) =>
-    customerOk ? { takePayment: true, monthlyPossible: true } : { takePayment: true, monthlyPossible: false };
-  assert.deepEqual(outcome(false), { takePayment: true, monthlyPossible: false });
-  assert.deepEqual(outcome(true), { takePayment: true, monthlyPossible: true });
-});
-
 test('the two “no reusable card” cases are reported differently', () => {
   // They need different actions from the admin, so one message for both would be useless: a card that
   // genuinely can't be reused is the donor's card; a missing customer means the intent predates the
@@ -88,36 +80,6 @@ test('the two “no reusable card” cases are reported differently', () => {
   const why = (hasCustomer: boolean) => (hasCustomer ? 'card-not-reusable' : 'intent-predates-fix');
   assert.equal(why(true), 'card-not-reusable');
   assert.equal(why(false), 'intent-predates-fix');
-});
-
-test('setting up monthly must NEVER cost the donation', () => {
-  // Regression from dev.12: adding the card-saving fields (customer + setup_future_usage) made the
-  // PaymentIntent something a Stripe account can REFUSE while a plain payment would have been fine.
-  // A refusal then failed the whole request, so the donor saw "Sorry — couldn't start the payment"
-  // with their card already out, and one-off donations were unaffected — exactly the reported shape.
-  const attempt = (o: { monthly: boolean; stripeRefusesCardSaving: boolean }) => {
-    if (!o.monthly) return { payment: 'ok', monthly: 'n/a' };
-    if (!o.stripeRefusesCardSaving) return { payment: 'ok', monthly: 'set-up' };
-    return { payment: 'ok', monthly: 'not-arranged' }; // fall back to a plain intent, keep the gift
-  };
-
-  assert.deepEqual(attempt({ monthly: false, stripeRefusesCardSaving: false }), { payment: 'ok', monthly: 'n/a' });
-  assert.deepEqual(attempt({ monthly: true, stripeRefusesCardSaving: false }), { payment: 'ok', monthly: 'set-up' });
-  // The one that matters: the payment still happens.
-  assert.deepEqual(attempt({ monthly: true, stripeRefusesCardSaving: true }), { payment: 'ok', monthly: 'not-arranged' });
-  // Whatever else changes, a monthly request must never be able to produce a failed PAYMENT.
-  for (const refuses of [true, false]) {
-    assert.equal(attempt({ monthly: true, stripeRefusesCardSaving: refuses }).payment, 'ok');
-  }
-});
-
-test('the fallback intent uses a DIFFERENT idempotency key', () => {
-  // Same key + different body is itself a Stripe error ("Keys for idempotent requests can only be
-  // used with the same parameters"), and the fallback body deliberately differs — it drops the
-  // customer and setup_future_usage. Reusing the key would turn the rescue into a second failure.
-  const key = (base: string, saving: boolean) => (saving ? base : `${base}_nosave`);
-  assert.notEqual(key('abc', true), key('abc', false));
-  assert.equal(key('abc', true), 'abc', 'the normal path keeps the tablet’s own key');
 });
 
 test('a flaky uplink is retried rather than surfaced as a failed donation', () => {
@@ -136,17 +98,17 @@ test('a flaky uplink is retried rather than surfaced as a failed donation', () =
 test('the server must answer before the tablet stops listening', () => {
   // THE dev.13 MISTAKE, pinned. Raising Stripe retries to 3 x 12s made the server's worst case ~50s
   // PER CALL while the tablet gave up on the whole request at 12s — so the "rescue" guaranteed the
-  // tablet timed out first. A monthly needs two sequential Stripe calls (customer, then intent) plus a
-  // possible fallback, so it was 2-3x more exposed than a one-off: "monthly can't even start, one-offs
+  // tablet timed out first. A monthly needs two sequential Stripe calls (customer, then intent),
+  // so it was 2-3x more exposed than a one-off: "monthly can't even start, one-offs
   // are hit and miss", and a tap prompt flashing when the timeout landed just after the intent existed.
   const PAY_TIMEOUT_MS = 8_000;
   const PAY_RETRIES = 1;
-  const QUICK_TIMEOUT_MS = 5_000; // the optional customer step
+  const QUICK_TIMEOUT_MS = 5_000; // the customer step
   const BACKOFF_MS = 2_000; // generous allowance for the SDK's retry backoff
 
-  // Worst case for one Stripe call, and for a whole monthly (customer + intent + no-save fallback).
+  // Worst case for one Stripe call, and for a whole monthly (customer + intent).
   const perCall = PAY_TIMEOUT_MS * (1 + PAY_RETRIES) + BACKOFF_MS;
-  const worstMonthly = QUICK_TIMEOUT_MS + perCall + perCall;
+  const worstMonthly = QUICK_TIMEOUT_MS + perCall;
 
   // The tablet's PAYMENT client (KioskApi.payClient) — deliberately far more patient than the
   // ordinary 8s/12s one used for heartbeats.
@@ -159,12 +121,12 @@ test('the server must answer before the tablet stops listening', () => {
   assert.ok(oldPerCall + oldPerCall > 12_000, 'the old budget blew the tablet’s old 12s call timeout');
 });
 
-test('the optional monthly customer must not spend the payment’s budget', () => {
-  // Losing monthly is recoverable; a donation the tablet gave up waiting for is not. So the customer
-  // step gets a short, non-retrying client — it is allowed to fail fast.
+test('the monthly customer must not spend the payment’s budget', () => {
+  // Nothing has been charged yet, so the donor can simply try again. The customer step gets a short,
+  // non-retrying client — it is allowed to fail fast.
   const budget = (step: 'customer' | 'intent') => (step === 'customer' ? { timeout: 5_000, retries: 0 } : { timeout: 8_000, retries: 1 });
   assert.ok(budget('customer').timeout < budget('intent').timeout);
-  assert.equal(budget('customer').retries, 0, 'never retry something we are willing to lose');
+  assert.equal(budget('customer').retries, 0, 'fail fast: the donor is at the reader');
   assert.ok(budget('intent').retries >= 1, 'the payment itself still gets a retry');
 });
 

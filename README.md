@@ -477,9 +477,9 @@ A full audit lives in [`docs/audit/`](docs/audit/).
 
 ## OpenMasjidOS integration
 
-Declares `sso`, `stripe`, `https`, `notifications`, `email`, `whatsapp` and `domain`/`tunnel`; seven
+Declares `sso`, `stripe`, `https`, `notifications`, `email`, `whatsapp` and `domain`/`tunnel`; eight
 `alerts` (`reader-offline`, `kiosk-offline`, `payment-failed`, `monthly-failed`, `monthly-cancelled`,
-`donation-refunded`, `test`); three read-only `commands` (`takings`, `kiosks`, `recent`); and
+`donation-refunded`, `tuition-unrecorded`, `test`); three read-only `commands` (`takings`, `kiosks`, `recent`); and
 consumes the `students/billing` capability. There are **no install settings** — everything is
 configured in-app. Nothing platform-derived is ever written to disk, so a restore onto a new machine
 just works.

@@ -40,6 +40,7 @@ export const ALERT_IDS = [
   'monthly-failed',
   'monthly-cancelled',
   'donation-refunded',
+  'tuition-unrecorded',
   'test',
 ] as const;
 
@@ -55,7 +56,7 @@ export type AlertId = (typeof ALERT_IDS)[number];
  * outage during jummah is one alert per attempted donation. On by default it would teach a new
  * recipient to filter the whole lot to a folder, alerts that matter included.
  *
- * `carriesDonorIdentity` marks the two alerts whose body names a human. It is what makes the
+ * `carriesDonorIdentity` marks the alerts whose body names a human. It is what makes the
  * per-group "include donor names" switch possible without guessing: see [redactedFor].
  */
 export const ALERT_META: {
@@ -90,7 +91,7 @@ export const ALERT_META: {
   {
     id: 'monthly-failed',
     label: 'A monthly donation couldn’t be set up',
-    description: 'Someone was charged once but no monthly plan was set up, so they may need telling.',
+    description: 'Stripe didn’t set up a monthly plan. The alert says whether the donor was charged.',
     defaultOn: true,
     carriesDonorIdentity: false,
   },
@@ -105,6 +106,13 @@ export const ALERT_META: {
     id: 'donation-refunded',
     label: 'A donation was refunded',
     description: 'Someone gave a donation back from the Donations screen.',
+    defaultOn: true,
+    carriesDonorIdentity: true,
+  },
+  {
+    id: 'tuition-unrecorded',
+    label: 'A tuition payment isn’t in Students',
+    description: 'A parent’s card was charged but OpenMasjid Students didn’t record it, so their balance still shows as owed.',
     defaultOn: true,
     carriesDonorIdentity: true,
   },

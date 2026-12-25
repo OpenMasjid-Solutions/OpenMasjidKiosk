@@ -43,7 +43,7 @@ export function client(secretKey: string): Stripe {
  * rather than better: retries were raised to 3 × 12s ≈ 50s per call, while the tablet gives up on the
  * whole request after 20s (read) / 30s (call). So a retry that was supposed to rescue a blip instead
  * guaranteed the tablet timed out first — and a MONTHLY, which needs two sequential Stripe calls
- * (customer, then intent) plus a possible fallback, was two to three times more exposed than a
+ * (customer, then intent), was two to three times more exposed than a
  * one-off. Which is exactly the reported shape: "monthly can't even start, one-offs are hit and miss".
  *
  * So: one retry, a short per-attempt timeout, and a worst case of roughly 8s + 1s backoff + 8s ≈ 17s
@@ -55,12 +55,11 @@ const PAY_TIMEOUT_MS = 8_000;
 const PAY_RETRIES = 1;
 
 /**
- * A deliberately impatient client for work that is OPTIONAL to the payment.
+ * A deliberately impatient client for the step before a monthly payment: creating its Customer.
  *
- * Creating the monthly Customer is the only such step: if it fails or is slow we simply don't set up
- * the standing order, and the donation itself is unaffected. Spending the full retry budget on it
- * would push the payment past the tablet's timeout to protect something we are willing to lose —
- * exactly the wrong trade with a donor waiting at the reader.
+ * Nothing has been charged yet, so if this fails or is slow the donor is told monthly couldn't be set up
+ * and can simply try again. Spending the full retry budget on it would push the whole request past the
+ * tablet's timeout, with a donor waiting at the reader.
  */
 export function quickClient(secretKey: string): Stripe {
   return new Stripe(secretKey, { apiVersion: STRIPE_API_VERSION, timeout: 5_000, maxNetworkRetries: 0 });
@@ -269,8 +268,7 @@ export async function createDonorCustomer(
   secretKey: string,
   input: { name?: string; email?: string; deviceId?: string; campaignId?: string; idempotencyKey?: string },
 ): Promise<string> {
-  // quickClient: this step is optional to the payment, so it must never eat the budget the PAYMENT
-  // needs. Losing monthly is recoverable; a donation the tablet gave up waiting for is not.
+  // quickClient: this must never eat the budget the PAYMENT needs (see quickClient).
   const customer = await quickClient(secretKey).customers.create(
     {
       name: input.name || undefined,
@@ -484,6 +482,20 @@ export async function refundPayment(
     input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined,
   );
   return { refundId: refund.id, amountMinor: refund.amount ?? 0, status: refund.status ?? 'unknown' };
+}
+
+/** A refund as Stripe holds it, with the panel's own id for the attempt that made it. */
+export interface MadeRefund extends RefundResult {
+  attempt: string;
+}
+
+/** Every refund Stripe has made on a payment, newest first. A failed or canceled one gave nothing back,
+ *  so it is left out. */
+export async function listRefunds(secretKey: string, paymentIntentId: string): Promise<MadeRefund[]> {
+  const page = await client(secretKey).refunds.list({ payment_intent: paymentIntentId, limit: 100 });
+  return page.data
+    .filter((r) => r.status !== 'failed' && r.status !== 'canceled')
+    .map((r) => ({ refundId: r.id, amountMinor: r.amount ?? 0, status: r.status ?? 'unknown', attempt: r.metadata?.attempt ?? '' }));
 }
 
 // ── Monthly donations: Customer + Subscription from the card-present charge (slice 7) ──────

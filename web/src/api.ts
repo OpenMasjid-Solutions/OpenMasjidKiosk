@@ -860,10 +860,13 @@ export interface RefundResult {
   monthlyStillLive: boolean;
   /** Stripe's refund status: usually 'succeeded', occasionally 'pending' for slower methods. */
   status: string;
+  /** False when this was a retry and the first try had gone through after all. */
+  news: boolean;
 }
 
-/** Refund a donation. `amountMinor` omitted = give back everything not already refunded. */
-export const refundDonation = (id: string, body: { amountMinor?: number; reason?: string } = {}) =>
+/** Refund a donation. `amountMinor` omitted = give back everything not already refunded. `attempt` is the
+ *  same for a retry and different for a new refund: it is what stops the money going back twice. */
+export const refundDonation = (id: string, body: { amountMinor?: number; reason?: string; attempt: string }) =>
   request<RefundResult>(`/api/admin/donations/${encodeURIComponent(id)}/refund`, { method: 'POST', body: JSON.stringify(body) });
 
 /** Fetch the donations CSV as a Blob. Uses fetch (not a plain <a download>) so an expired session

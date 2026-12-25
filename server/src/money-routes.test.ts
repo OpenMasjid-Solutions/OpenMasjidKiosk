@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 OpenMasjid-Solutions
+//
+// What the money routes answer when the other end fails halfway: a refund whose reply was lost, a
+// monthly plan Stripe won't set up, a tuition payment Students won't record, keys we can't fetch. Run
+// against the real server, with stand-ins for Stripe and OpenMasjidOS (testing/harness.ts).
+import { after, before, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { GOOD, boot, call, eventually, platform, sessionCookie, shutDown, stripe, stripeRefuses } from './testing/harness';
+
+const TOKEN = 'ab'.repeat(32);
+const KIOSK = { authorization: `Bearer ${TOKEN}` };
+const slow = { timeout: 30_000 };
+
+let port = 0;
+let admin: { cookie: string };
+let deviceId = '';
+let appeal = '';
+const gifts: string[] = []; // donations of $100, one per refund test
+
+/** A tuition payment whose family we know, charged or about to be. */
+const tuition = (pi: string) => ({
+  paymentIntentId: pi, deviceId, campaignId: '', stripeAccountId: 'acct', familyId: 'fam_1', studentId: 'stu_1',
+  familyLabel: 'The Example family', amountMinor: 20_000, currency: 'USD',
+});
+const intent = (id: string, more: Record<string, unknown> = {}) =>
+  stripe.intents.set(id, { id, status: 'requires_capture', amount: 10_000, currency: 'usd', created: 1, metadata: { app: 'kiosk', deviceId }, ...more });
+
+before(async () => {
+  ({ port } = await boot({
+    env: { TEST_FAST_JOBS: '1' },
+    seed: (store) => {
+      store.setFabricStripeChoice('acct');
+      deviceId = store.createDevice({ name: 'Foyer', platform: 'android', tokenHash: store.hashDeviceToken(TOKEN) }).id;
+      appeal = store.createCampaign({ title: 'General fund', monthlyEnabled: true, presetsMinor: [1000, 2000, 5000, 10_000, 20_000, 50_000] } as never).id;
+      for (let i = 0; i < 6; i++) {
+        const pi = `pi_gift${i}`;
+        intent(pi, { status: 'succeeded' });
+        store.recordDonation({ paymentIntentId: pi, deviceId, amountMinor: 10_000, currency: 'USD', kind: 'one-time', status: 'succeeded' });
+        gifts.push(store.listDonations().find((d) => d.paymentIntentId === pi)!.id);
+      }
+      store.enqueueTuitionPayment(tuition('pi_refused'));
+    },
+  }));
+  admin = { cookie: sessionCookie(await call(port, 'GET', '/api/session', { cookie: `omos_session=${GOOD}` })) ?? '' };
+});
+after(shutDown);
+beforeEach(() => {
+  stripe.calls.length = 0;
+  stripe.intercept = null;
+  platform.alerts.length = 0;
+  platform.stripeKeys = true;
+});
+
+// ── Refunds ──
+const refund = (gift: number, body: Record<string, unknown>) => call(port, 'POST', `/api/admin/donations/${gifts[gift]}/refund`, admin, body);
+const givenBack = (gift: number) => stripe.refunds.filter((r) => r.payment_intent === `pi_gift${gift}`).reduce((s, r) => s + r.amount, 0);
+const recorded = (r: Awaited<ReturnType<typeof refund>>) => r.json.data?.refundedMinor;
+
+test('pressing Refund again after losing the answer gives the money back once', slow, async () => {
+  const body = { amountMinor: 3000, attempt: 'attempt-0001' };
+  assert.equal(recorded(await refund(0, body)), 3000);
+  await eventually(() => platform.alerts.length === 1, 'the refund alert');
+  // The browser never saw that answer, so the admin presses the button again.
+  const again = await refund(0, body);
+  assert.equal(again.status, 200, again.text);
+  assert.equal(recorded(again), 3000);
+  assert.equal(again.json.data?.news, false);
+  assert.equal(givenBack(0), 3000, 'Stripe gave it back once');
+  assert.equal(platform.alerts.length, 1, 'and nobody is told twice');
+});
+
+test('a second refund of the same size, on purpose, still works', slow, async () => {
+  assert.equal(recorded(await refund(1, { amountMinor: 3000, attempt: 'attempt-0001' })), 3000);
+  assert.equal(recorded(await refund(1, { amountMinor: 3000, attempt: 'attempt-0002' })), 6000);
+  assert.equal(givenBack(1), 6000);
+});
+
+test('Stripe made the refund but the reply never came: it is found, not made again', slow, async () => {
+  stripe.intercept = (c) => (c === 'POST /v1/refunds' ? 'lose' : undefined);
+  const r = await refund(2, { amountMinor: 4000, attempt: 'attempt-0001' });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(recorded(r), 4000);
+  assert.equal(givenBack(2), 4000);
+});
+
+test('Stripe can’t be reached at all: we say we don’t know, and the retry is safe', slow, async () => {
+  let up = true;
+  stripe.intercept = (c) => (c === 'POST /v1/refunds' ? ((up = false), 'lose') : up ? undefined : 'lose');
+  const body = { amountMinor: 4000, attempt: 'attempt-0001' };
+  const lost = await refund(3, body);
+  assert.equal(lost.status, 502, lost.text);
+  assert.match(lost.json.error ?? '', /don’t know yet whether this refund went through/);
+  stripe.intercept = null;
+  const again = await refund(3, body);
+  assert.equal(recorded(again), 4000, again.text);
+  assert.equal(givenBack(3), 4000);
+});
+
+test('a refusal doesn’t lock the refund out once the reason is gone', slow, async () => {
+  // Stripe repeats a refusal for a day to the same idempotency key.
+  stripe.intercept = (c) => (c === 'POST /v1/refunds' ? stripeRefuses('Insufficient funds in your Stripe balance to refund this amount.') : undefined);
+  const no = await refund(4, { amountMinor: 5000, attempt: 'attempt-0001' });
+  assert.equal(no.status, 409, 'definite, so the panel starts a new attempt next time');
+  stripe.intercept = null;
+  const yes = await refund(4, { amountMinor: 5000, attempt: 'attempt-0002' });
+  assert.equal(recorded(yes), 5000, yes.text);
+});
+
+test('a refund made in the Stripe dashboard is recorded, not repeated', slow, async () => {
+  stripe.refunds.unshift({ id: 're_dashboard', status: 'succeeded', payment_intent: 'pi_gift5', amount: 5000, metadata: {} });
+  const r = await refund(5, { amountMinor: 5000, attempt: 'attempt-0001' });
+  assert.equal(r.status, 409, r.text);
+  assert.match(r.json.error ?? '', /already given back \$50/);
+  assert.equal(givenBack(5), 5000);
+  // It shows as given back now, so there is $50 left to refund if that is what they want.
+  assert.equal(recorded(await refund(5, { attempt: 'attempt-0002' })), 10_000);
+});
+
+// ── Monthly ──
+const monthlyGift = () =>
+  call(port, 'POST', '/api/kiosk/payment-intents', KIOSK, { amountMinor: 2000, campaignId: appeal, monthly: true, donorName: 'A Donor', donorEmail: 'donor@example.org' });
+
+for (const [what, refused] of [['save the donor', 'POST /v1/customers'], ['save the card', 'POST /v1/payment_intents']]) {
+  test(`Stripe won’t ${what}: a monthly gift is refused, never taken once instead`, slow, async () => {
+    const before = stripe.intents.size;
+    stripe.intercept = (c) => (c === refused ? stripeRefuses('Not on this account.') : undefined);
+    const r = await monthlyGift();
+    assert.equal(r.status, 409, r.text);
+    assert.match(r.json.error ?? '', /nothing was charged/);
+    assert.equal(r.json.data, undefined, 'there is no payment for the tablet to collect');
+    assert.equal(stripe.intents.size, before);
+    const alert = await eventually(() => platform.alerts.find((a) => a.alert === 'monthly-failed'), 'the monthly alert');
+    assert.match(alert.text, /NOT charged/);
+  });
+}
+
+test('a monthly gift Stripe accepts still starts', slow, async () => {
+  const r = await monthlyGift();
+  assert.equal(r.status, 200, r.text);
+  const pi = stripe.intents.get(String(r.json.data?.paymentIntentId));
+  assert.equal(pi?.setup_future_usage, 'off_session');
+});
+
+// ── Finishing a payment ──
+test('without its Stripe keys a payment is "not yet", never "no"', slow, async () => {
+  // Its own server: this one has already fetched the keys, and keeps them through an outage.
+  const cold = await boot({ seed: (store) => void store.createDevice({ name: 'Foyer', platform: '', tokenHash: store.hashDeviceToken(TOKEN) }) });
+  platform.stripeKeys = false;
+  for (const route of ['payment-intents', 'tuition/payment-intents']) {
+    const r = await call(cold.port, 'POST', `/api/kiosk/${route}/pi_authorized/complete`, KIOSK, {});
+    assert.equal(r.status, 503, `${route}: ${r.text}`);
+  }
+});
+
+// ── Tuition ──
+const logs = () => call(port, 'GET', `/api/admin/devices/${deviceId}/logs`, admin).then((r) => r.text);
+
+test('Students refuses a charged tuition payment: an admin is told', slow, async () => {
+  platform.billing = { check: { status: 200, body: { recorded: false } }, 'record-payment': { status: 404, body: { error: { code: 'family_not_found' } } } };
+  intent('pi_refused', { amount: 20_000, metadata: { app: 'kiosk', deviceId, purpose: 'students-billing' } });
+  const r = await call(port, 'POST', '/api/kiosk/tuition/payment-intents/pi_refused/complete', KIOSK, {});
+  assert.equal(r.status, 200, r.text);
+  const alert = await eventually(() => platform.alerts.find((a) => a.alert === 'tuition-unrecorded' && a.text.includes('$200')), 'the tuition alert');
+  assert.match(alert.text, /The Example family/);
+  assert.match(await logs(), /pi_refused[^"]*family_not_found/);
+});
+
+test('Students has been out of reach for an hour: said once, not every minute', slow, async () => {
+  platform.billing = {}; // nothing at the other end
+  await boot({
+    env: { TEST_FAST_JOBS: '1' },
+    seed: (store) => {
+      store.enqueueTuitionPayment(tuition('pi_waiting'));
+      store.markTuitionPaid('pi_waiting', 'succeeded', 'ch_1', new Date(Date.now() - 2 * 3600_000).toISOString());
+      store.enqueueTuitionPayment(tuition('pi_recent'));
+      store.markTuitionPaid('pi_recent', 'succeeded', 'ch_2');
+    },
+  });
+  const alert = await eventually(() => platform.alerts.find((a) => a.alert === 'tuition-unrecorded'), 'the alert');
+  assert.match(alert.text, /^A tuition payment was charged over an hour ago/, 'the recent one is given its hour');
+  await new Promise((r) => setTimeout(r, 1000)); // several more of the once-a-minute jobs
+  assert.equal(platform.alerts.length, 1);
+});

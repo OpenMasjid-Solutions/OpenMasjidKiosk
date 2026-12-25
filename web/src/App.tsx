@@ -737,23 +737,22 @@ function SettingsTab({ app, session, embedded }: { app: AppInfo | null; session:
 // ── Auth: first-run setup, password login, or SSO prompt ──────────────────────
 function Auth({ session, onDone }: { session: Session | null; onDone: () => Promise<void> }) {
   const sso = session?.sso;
-  // Under SSO with no local password and the platform reachable, the way in is to press
-  // Open in the dashboard (which sends the omos_session cookie and mints our session). From outside
+  // Under SSO with no local password the way in is to press Open in the dashboard (which sends the
+  // omos_session cookie and mints our session) — even while the platform is down, when the server
+  // refuses to create a password (/api/setup) so that a passer-by can't make themselves the admin. From outside
   // the masjid that is the ONLY way in: the password form and setup are refused there.
   const remote = !!session?.remote;
-  const ssoOnly = remote || (!!sso?.enabled && !!sso?.reachable && !session?.hasPassword && !session?.needsSetup);
-  // First run standalone, OR recovery when the platform is configured but unreachable.
-  const showSetup = !!session?.needsSetup || (!!sso?.enabled && !sso?.reachable && !session?.hasPassword);
+  const ssoOnly = remote || (!!sso?.enabled && !session?.hasPassword);
 
-  if (ssoOnly) return <SsoPrompt onDone={onDone} remote={remote} />;
+  if (ssoOnly) return <SsoPrompt onDone={onDone} remote={remote} down={!sso?.reachable} />;
 
-  return showSetup ? <SetupForm sso={sso} onDone={onDone} /> : <LoginForm sso={sso} onDone={onDone} />;
+  return session?.needsSetup ? <SetupForm onDone={onDone} /> : <LoginForm sso={sso} onDone={onDone} />;
 }
 
 /** "Open this from your dashboard." The button re-checks the session: when that worked this card is
  *  replaced by the panel, and when it did not, the same card used to come straight back unchanged —
  *  which reads as a button that does nothing. So it says so, and says what to do instead. */
-function SsoPrompt({ onDone, remote }: { onDone: () => Promise<void>; remote: boolean }) {
+function SsoPrompt({ onDone, remote, down }: { onDone: () => Promise<void>; remote: boolean; down: boolean }) {
   const [busy, setBusy] = useState(false);
   const [notYet, setNotYet] = useState(false);
   const check = async () => {
@@ -774,18 +773,21 @@ function SsoPrompt({ onDone, remote }: { onDone: () => Promise<void>; remote: bo
         <div className="emblem">
           <ShieldCheck size={26} aria-hidden="true" />
         </div>
-        <h1 className="auth-title">Sign in from your dashboard</h1>
+        <h1 className="auth-title">{down ? 'OpenMasjidOS isn’t answering' : 'Sign in from your dashboard'}</h1>
         <p className="auth-sub muted">
-          Open this app from your <b>OpenMasjidOS dashboard</b> — press <b>Open</b> on the Kiosk app and it signs you in
-          automatically.
+          {down
+            ? 'It’s what signs you in here, so nobody can sign in until it’s back. Check it’s running. Your kiosks keep working in the meantime.'
+            : <>Open this app from your <b>OpenMasjidOS dashboard</b> — press <b>Open</b> on the Kiosk app and it signs you in automatically.</>}
           {remote && ' You’re outside the masjid, so Kiosk’s own password won’t work here — it only works on the masjid’s network.'}
         </p>
         <button className="btn btn--primary btn--block" onClick={() => void check()} aria-disabled={busy}>
-          {busy ? 'Checking…' : 'I’ve signed in — continue'}
+          {busy ? 'Checking…' : down ? 'Try again' : 'I’ve signed in — continue'}
         </button>
         {notYet && (
           <ResultLine ok={false}>
-            You’re not signed in yet. Go back to your OpenMasjidOS dashboard and press <b>Open</b> on the Kiosk app.
+            {down
+              ? 'OpenMasjidOS still isn’t answering.'
+              : <>You’re not signed in yet. Go back to your OpenMasjidOS dashboard and press <b>Open</b> on the Kiosk app.</>}
           </ResultLine>
         )}
       </section>
@@ -793,7 +795,7 @@ function SsoPrompt({ onDone, remote }: { onDone: () => Promise<void>; remote: bo
   );
 }
 
-function SetupForm({ sso, onDone }: { sso: Session['sso'] | undefined; onDone: () => Promise<void> }) {
+function SetupForm({ onDone }: { onDone: () => Promise<void> }) {
   const [name, setName] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
@@ -825,9 +827,7 @@ function SetupForm({ sso, onDone }: { sso: Session['sso'] | undefined; onDone: (
         </div>
         <h1 className="auth-title">Welcome</h1>
         <p className="auth-sub muted">
-          {sso?.enabled
-            ? 'Your OpenMasjidOS couldn’t be reached, so set a recovery password to manage the kiosk.'
-            : 'Set an admin password to manage your kiosk. You can change it later.'}
+          Set an admin password to manage your kiosk. You can change it later.
         </p>
         <form onSubmit={submit}>
           <div className="field">

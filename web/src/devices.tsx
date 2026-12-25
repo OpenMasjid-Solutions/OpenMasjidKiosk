@@ -169,7 +169,7 @@ const EVENT_WORDS: Record<string, string> = {
   complete_failed: 'Couldn’t confirm a payment with Stripe',
   // Monthly plans (written by the server)
   monthly_customer_failed: 'Couldn’t save the donor’s details for a monthly plan',
-  monthly_intent_rejected: 'Stripe refused a monthly plan — the gift was taken once instead',
+  monthly_intent_rejected: 'Stripe wouldn’t set up a monthly plan',
   monthly_setup_failed: 'Monthly plan wasn’t set up',
   plan_record_failed: 'Monthly plan started at Stripe but wasn’t saved here',
   // Tuition
@@ -181,6 +181,7 @@ const EVENT_WORDS: Record<string, string> = {
   tuition_collect_failed: 'Tuition payment: card wasn’t read',
   tuition_not_succeeded: 'Tuition payment didn’t go through',
   tuition_pi_failed: 'Stripe wouldn’t start a tuition payment',
+  tuition_not_recorded: 'Tuition was charged but isn’t in Students',
 };
 
 function eventWords(event: string, level: DeviceLog['level']): string {
@@ -1049,12 +1050,12 @@ function PinCard() {
         <Lock size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
           <h2 className="section-title-inline">Kiosk exit PIN</h2>
-          <p className="muted">Staff type this PIN to leave the giving screen.</p>
+          <p className="muted">Staff type this PIN on the tablet to open its settings or leave the giving screen.</p>
         </div>
       </div>
       <p className="hint" id={hintId} style={{ marginBlockEnd: '0.8rem', lineHeight: 1.55 }}>
-        This PIN syncs to every kiosk and is checked on the tablet — even when it's offline. Choose 4 to 8 digits, or leave
-        it blank to remove it.
+        This PIN syncs to every kiosk and is checked on the tablet — even when it's offline. Choose 4 to 8 digits.
+        Without a PIN nobody can open a kiosk’s settings, so set one before you mount a tablet.
       </p>
       <div className="field">
         <label className="label" htmlFor="kiosk-pin">
@@ -1084,7 +1085,7 @@ function PinCard() {
         </button>
       </div>
       {done === 'set' && <ResultLine ok>PIN saved.</ResultLine>}
-      {done === 'cleared' && <ResultLine ok>PIN removed.</ResultLine>}
+      {done === 'cleared' && <ResultLine ok>PIN removed. Kiosk settings are locked until you set a new one.</ResultLine>}
     </section>
   );
 }

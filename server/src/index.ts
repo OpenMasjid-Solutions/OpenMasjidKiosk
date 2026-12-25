@@ -17,7 +17,7 @@ import fastifyMultipart from '@fastify/multipart';
 import { z } from 'zod';
 import { config, ssoConfigured } from './config';
 import { makeLog } from './logger';
-import { MAX_ALERT_RECIPIENTS, Store, grossUpForFees, type Device, type DonationRecord, type EmailReceipt, type PlanRecord } from './store';
+import { MAX_ALERT_RECIPIENTS, Store, grossUpForFees, type Device, type DonationRecord, type EmailReceipt, type PlanRecord, type TuitionOutboxRow } from './store';
 import { COOKIE, cookieOptions, hashPassword, hashPin, makeDeviceToken, makePairingCode, makeToken, verifyPassword, verifyToken, SSO_SESSION_MS } from './auth';
 import { notify, probePlatform, platformUser, fetchAppearance, fetchPlatformLogo, relayedAppearance, fetchFabricStripe, fetchFabricStripeAccounts, clearFabricStripeCache, fetchFabricSite, cachedFabricSite, fabricEmail, fabricAlert, fabricWhatsApp, fabricWhatsAppGroup, fabricWhatsAppGroups, fabricWhatsAppSuspect, fabricWhatsAppStatus, fabricWhatsAppOutcome, clearWhatsAppCache, emailStatus, emailCanSend, type WhatsAppSuspectWindow } from './fabric';
 import {
@@ -73,6 +73,7 @@ import {
   listLocations,
   listPlanInvoices,
   listPlans,
+  listRefunds,
   pausePlan,
   refundPayment,
   retrievePlan,
@@ -517,8 +518,7 @@ async function main(): Promise<void> {
     return {
       data: {
         // Standalone first run creates a password. Under OpenMasjidOS, signing in is the
-        // dashboard's job (SSO) — but a local password is ALWAYS available as recovery, so
-        // the panel can never brick.
+        // dashboard's job (SSO); a password made before then still works (see /api/setup).
         needsSetup: !store.hasAdmin() && !ssoConfigured(),
         authed,
         hasPassword: store.hasAdmin(),
@@ -532,13 +532,14 @@ async function main(): Promise<void> {
   const SetupBody = z.object({ password: z.string().min(8).max(200), name: z.string().max(80).optional() });
   app.post('/api/setup', async (req, reply) => {
     if (store.hasAdmin()) return reply.code(409).send({ error: 'This app is already set up.' });
-    // Allow the local password when SSO isn't configured (standalone) OR the platform is
-    // currently unreachable (a restore onto a new box, the OS briefly down) — so the panel
-    // can never brick. But when the platform IS reachable, refuse: the admin should sign in
-    // through the dashboard, and refusing closes the pre-setup window where a passer-by on
-    // the LAN could otherwise claim the admin password first.
-    if (ssoConfigured() && (await probePlatform(req.headers.cookie)).reachable) {
-      return reply.code(403).send({ error: 'Sign in through your OpenMasjidOS dashboard — press Open on the Kiosk app.' });
+    // Creating the first password needs no sign-in, so it is for a STANDALONE install only. Under
+    // OpenMasjidOS the dashboard says who is an admin, and an outage doesn't change that: this used to
+    // open up while the platform was unreachable, which handed the panel to whoever on the network
+    // asked first. A password that already exists keeps working through an outage (/api/login).
+    if (ssoConfigured()) {
+      return (await probePlatform(req.headers.cookie)).reachable
+        ? reply.code(403).send({ error: 'Sign in through your OpenMasjidOS dashboard — press Open on the Kiosk app.' })
+        : reply.code(503).send({ error: 'OpenMasjidOS isn’t answering right now, so nobody can be signed in. Check it’s running, then open Kiosk from your dashboard.' });
     }
     const parsed = SetupBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Please choose a password of at least 8 characters.' });
@@ -1967,55 +1968,92 @@ async function main(): Promise<void> {
         // Omitted = refund whatever is left. Present = a partial, in minor units.
         amountMinor: z.number().int().positive().max(100_000_000).optional(),
         reason: z.enum(['requested_by_customer', 'duplicate', 'fraudulent']).optional(),
+        // One id per refund the admin means to make, repeated when they press Refund again because the
+        // answer was lost. It is what tells a retry from a second refund of the same size.
+        attempt: z.string().regex(/^[A-Za-z0-9-]{8,64}$/).optional(),
       })
       .safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: 'That refund wasn’t valid.' });
 
-    const don = store.getDonation(id);
-    if (!don) return reply.code(404).send({ error: 'That donation couldn’t be found.' });
+    const found = store.getDonation(id);
+    if (!found) return reply.code(404).send({ error: 'That donation couldn’t be found.' });
     // Only real money can be given back. A failed or pending donation never left the donor's account.
-    if (don.status !== 'succeeded') return reply.code(400).send({ error: 'Only a successful donation can be refunded.' });
-    const remaining = don.amountMinor - don.refundedMinor;
-    if (remaining <= 0) return reply.code(409).send({ error: 'This donation has already been refunded in full.' });
-    const want = parsed.data.amountMinor ?? remaining;
-    if (want > remaining) {
-      return reply.code(400).send({ error: `That’s more than is left to refund (${formatMoney(remaining, don.currency)}).` });
-    }
+    if (found.status !== 'succeeded') return reply.code(400).send({ error: 'Only a successful donation can be refunded.' });
 
     // The PaymentIntent may live on a campaign's own Stripe account, not the primary one.
-    const acct = await resolveAccountById(store.getPiAccount(don.paymentIntentId)).catch(() => null);
+    const acct = await resolveAccountById(store.getPiAccount(found.paymentIntentId)).catch(() => null);
     if (!acct) return reply.code(400).send({ error: 'Payments aren’t set up yet.' });
 
-    let refund: Awaited<ReturnType<typeof refundPayment>>;
+    // ASK STRIPE FIRST what has already gone back. Our row can be behind: an earlier refund whose answer
+    // never reached us, or one made in the Stripe dashboard.
+    const { attempt } = parsed.data;
+    let made: Awaited<ReturnType<typeof listRefunds>>;
     try {
-      refund = await refundPayment(acct.keys.secretKey, {
-        paymentIntentId: don.paymentIntentId,
-        // Always explicit, even for a full refund: "the rest" is computed from OUR row, and if that
-        // ever disagrees with Stripe we want Stripe to reject the number rather than silently give
-        // back more than the admin saw on screen.
-        amountMinor: want,
-        reason: parsed.data.reason,
-        // Keyed to the donation AND the running total, so a double-clicked button returns the same
-        // refund while a genuine second partial later is still allowed through.
-        idempotencyKey: `refund_${don.id}_${don.refundedMinor}_${want}`,
-        metadata: { donationId: don.id, deviceId: don.deviceId, campaignId: don.campaignId },
-      });
+      made = await listRefunds(acct.keys.secretKey, found.paymentIntentId);
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e);
-      log.warn(`refund failed for ${don.paymentIntentId}: ${why}`);
-      // Loud on purpose. A refund the admin believes happened but didn't is how a donor gets told
-      // they've been repaid and then isn't. So this stays a hard error whose every wording says no
-      // money moved — but in words (replies.ts refundFailure), with Stripe's own message moved into
-      // `detail` for the panel's "Technical details" disclosure instead of being the sentence.
-      const { error, detail } = refundFailure(e);
-      return reply.code(502).send({ error, detail });
+      log.warn(`refund check failed for ${found.paymentIntentId}: ${why}`);
+      return reply.code(502).send({ error: 'We couldn’t check this donation with Stripe, so no new refund was started. Try again in a minute.', detail: why.slice(0, 300) });
     }
-    // Trust Stripe's figure over ours — a partial it adjusted is still what actually left the account.
-    const total = store.recordRefund(don.id, {
-      refundId: refund.refundId,
-      amountMinor: refund.amountMinor || want,
-      reason: parsed.data.reason,
-    });
+    const don = store.getDonation(id) ?? found; // it may have moved while we waited
+    const unrecorded = made.reduce((sum, r) => sum + r.amountMinor, 0) - don.refundedMinor;
+    let refund: Awaited<ReturnType<typeof refundPayment>> | undefined = attempt ? made.find((r) => r.attempt === attempt) : undefined;
+    // False when this is a retry of a refund we already recorded, and so already emailed and alerted.
+    let news = true;
+    let total: number | null;
+    if (refund) {
+      news = unrecorded > 0;
+      total = news ? store.recordRefund(don.id, { refundId: refund.refundId, amountMinor: unrecorded, reason: parsed.data.reason }) : don.refundedMinor;
+    } else {
+      if (unrecorded > 0) {
+        store.recordRefund(don.id, { refundId: made[0].refundId, amountMinor: unrecorded });
+        return reply.code(409).send({
+          error: `Stripe has already given back ${formatMoney(unrecorded, don.currency)} of this donation that wasn’t showing here, so nothing more was refunded. It’s recorded now: close this window and open the donation again.`,
+        });
+      }
+      const remaining = don.amountMinor - don.refundedMinor;
+      if (remaining <= 0) return reply.code(409).send({ error: 'This donation has already been refunded in full.' });
+      const want = parsed.data.amountMinor ?? remaining;
+      if (want > remaining) {
+        return reply.code(400).send({ error: `That’s more than is left to refund (${formatMoney(remaining, don.currency)}).` });
+      }
+      try {
+        refund = await refundPayment(acct.keys.secretKey, {
+          paymentIntentId: don.paymentIntentId,
+          // Always explicit, even for a full refund: "the rest" is computed from OUR row, and if that
+          // ever disagrees with Stripe we want Stripe to reject the number rather than silently give
+          // back more than the admin saw on screen.
+          amountMinor: want,
+          reason: parsed.data.reason,
+          // Keyed to the attempt, never to our running total: that moves when a refund is recorded, so a
+          // retry after a lost reply got a new key and gave the money back twice. (No attempt = a page
+          // from before this existed; the check above still covers a refund we hadn't recorded.)
+          idempotencyKey: `refund_${don.id}_${attempt ?? `${don.refundedMinor}_${want}`}`,
+          metadata: { donationId: don.id, deviceId: don.deviceId, campaignId: don.campaignId, ...(attempt ? { attempt } : {}) },
+        });
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
+        log.warn(`refund failed for ${don.paymentIntentId}: ${why}`);
+        // An error is not proof that nothing happened, so look once more before saying so.
+        refund = attempt ? (await listRefunds(acct.keys.secretKey, don.paymentIntentId).catch(() => [])).find((r) => r.attempt === attempt) : undefined;
+        if (!refund) {
+          // Loud on purpose. A refund the admin believes happened but didn't is how a donor gets told
+          // they've been repaid and then isn't. In words (replies.ts refundFailure), with Stripe's own
+          // message in `detail` for the panel's "Technical details" disclosure.
+          //
+          // The STATUS tells the panel what to do with its attempt id. 502: the outcome is unknown, so
+          // press again with the same one. 409: Stripe said no, so the next try is a new attempt. Stripe
+          // replays a refusal for a day to the same key, which would lock out a retry that should work.
+          const { error, detail, unknown } = refundFailure(e);
+          return reply.code(unknown ? 502 : 409).send({ error, detail });
+        }
+      }
+      // Trust Stripe's figure over ours — a partial it adjusted is still what actually left the account.
+      // Two identical requests at once get the same refund back; only the first to land is news.
+      news = store.getDonation(don.id)?.refundId !== refund.refundId;
+      total = store.recordRefund(don.id, { refundId: refund.refundId, amountMinor: refund.amountMinor || want, reason: parsed.data.reason });
+    }
+    const refundedNow = refund.amountMinor;
     const after = store.getDonation(don.id) ?? don;
     const fullyRefunded = after.refundedMinor >= after.amountMinor;
 
@@ -2026,11 +2064,11 @@ async function main(): Promise<void> {
     // ── The donor (only if they gave us an address) ──
     let donorEmailed = false;
     const addr = (after.donorEmail || '').trim();
-    if (looksLikeEmail(addr) && emailCanSend()) {
+    if (news && looksLikeEmail(addr) && emailCanSend()) {
       try {
         const rendered = renderRefund(store.getEmailReceipt(), {
           ...receiptContext(after),
-          refundAmountText: formatMoney(refund.amountMinor || want, after.currency),
+          refundAmountText: formatMoney(refundedNow, after.currency),
           full: fullyRefunded,
           dateRefunded: fmtReceiptDate(after.refundedAt || new Date().toISOString()),
         });
@@ -2045,7 +2083,7 @@ async function main(): Promise<void> {
     //    email address, and/or WhatsApp — whichever they turned on for THIS alert) ──
     const refundAlertBody = (withNames: boolean): string =>
       [
-        `${formatMoney(refund.amountMinor || want, after.currency)} was refunded to ${withNames ? after.donorName || 'a donor' : 'a donor'}${withNames && addr ? ` (${addr})` : ''}`,
+        `${formatMoney(refundedNow, after.currency)} was refunded to ${withNames ? after.donorName || 'a donor' : 'a donor'}${withNames && addr ? ` (${addr})` : ''}`,
         `from ${after.deviceName || 'the kiosk'}${after.campaignTitle ? ` · ${after.campaignTitle}` : ''}.`,
         fullyRefunded ? 'This was the full donation.' : `This was part of ${formatMoney(after.amountMinor, after.currency)}.`,
         addr ? (donorEmailed ? 'The donor has been emailed.' : 'The donor could NOT be emailed — please contact them.') : 'No donor email was given, so they have not been told.',
@@ -2055,7 +2093,7 @@ async function main(): Promise<void> {
       ]
         .filter(Boolean)
         .join(' ');
-    alert(
+    if (news) alert(
       'donation-refunded',
       'A donation was refunded',
       // TWO BODIES, and the second is not a nicety. A recipient can be a WhatsApp GROUP, and the
@@ -2073,15 +2111,15 @@ async function main(): Promise<void> {
     // action that moves money OUT of the masjid's account, and it was the one financial write with
     // no entry — canceling a plan was recorded, giving $500 back was not. Recorded after the fact
     // on purpose: this row means "a refund happened", and Stripe has already confirmed it by here.
-    await audit(
+    if (news) await audit(
       req,
       'donation.refund',
       after.id,
-      `${formatMoney(refund.amountMinor || want, after.currency)} of ${formatMoney(after.amountMinor, after.currency)} refunded` +
+      `${formatMoney(refundedNow, after.currency)} of ${formatMoney(after.amountMinor, after.currency)} refunded` +
         `${fullyRefunded ? ' (in full)' : ' (part)'} · reason ${parsed.data.reason} · ${refund.refundId}`,
     );
 
-    log.info(`refunded ${refund.amountMinor || want} ${after.currency} of donation ${after.id} (${refund.refundId})`);
+    log.info(`refunded ${refundedNow} ${after.currency} of donation ${after.id} (${refund.refundId})`);
     return {
       data: {
         donation: after,
@@ -2091,6 +2129,8 @@ async function main(): Promise<void> {
         donorEmailAddress: addr,
         monthlyStillLive,
         status: refund.status,
+        /** False for a retry of a refund already recorded: the donor was dealt with the first time. */
+        news,
       },
     };
   });
@@ -2856,6 +2896,23 @@ ${body}
     //
     // Monthly giving needs name + email and the card reader — the reusable card comes from a
     // card-present charge, so it can't be set up from keyed entry.
+    /** Monthly was asked for and can't be set up. NOTHING HAS BEEN CHARGED, and nothing will be: a donor
+     *  who chose monthly is told so and decides for themselves whether to give once instead. This used
+     *  to carry on and take the gift as a one-off without asking. */
+    const monthlyRefused = (event: string, why: string) => {
+      log.warn(`${event}: ${why}`);
+      store.addLogs(d.id, [{ level: 'warn', event, detail: why.slice(0, 300) }]);
+      // No Stripe text in the alert itself. It reaches the admin's email and WhatsApp, and a WhatsApp
+      // thread is kept for ever on several phones. The reason is in the kiosk's Logs (Devices).
+      alert(
+        'monthly-failed',
+        'Monthly donations are not being set up',
+        `Stripe didn’t set up a monthly donation at ${d.name || 'the kiosk'} · ${campaign.title}. The donor was NOT charged, and was asked to try again or give once instead. ` +
+          `The technical reason is saved in Devices → ${d.name || 'this kiosk'} → Logs.`,
+        'warning',
+      );
+      return reply.code(409).send({ error: 'Monthly giving couldn’t be set up, so nothing was charged. Please try again, or give a one-time gift instead.' });
+    };
     if (monthly) {
       if (manual) return reply.code(400).send({ error: 'Monthly giving needs the card reader.' });
       if (!campaign.monthlyEnabled) return reply.code(400).send({ error: 'Monthly giving isn’t available for this appeal.' });
@@ -2898,8 +2955,7 @@ ${body}
     // Stripe only saves a card when the PaymentIntent asks (`setup_future_usage`), and it attaches the
     // saved card to the customer named ON THAT INTENT. We used to ask for neither and then look for
     // `generated_card` afterwards — which is why every monthly donation took the money and then found
-    // no card to build the plan from. If making the customer fails we still take the donation as a
-    // one-off rather than losing the gift; /complete then reports that monthly couldn't be arranged.
+    // no card to build the plan from. If either half fails there can be no plan, so nothing is taken.
     let monthlyCustomer = '';
     if (monthly) {
       try {
@@ -2911,9 +2967,7 @@ ${body}
           idempotencyKey,
         });
       } catch (err) {
-        const why = err instanceof Error ? err.message : String(err);
-        log.warn(`monthly customer create failed: ${why}`);
-        store.addLogs(d.id, [{ level: 'warn', event: 'monthly_customer_failed', detail: why.slice(0, 200) }]);
+        return monthlyRefused('monthly_customer_failed', err instanceof Error ? err.message : String(err));
       }
     }
     if (monthlyCustomer) metadata.monthlyCustomer = monthlyCustomer;
@@ -2934,49 +2988,9 @@ ${body}
       // otherwise a card-present PaymentIntent the M2 reader collects. Both are verified server-side
       // in /complete before a donation is recorded. The tablet needs the publishable key for the
       // manual (Stripe SDK) form — it's public and safe to return.
-      const create = (input: typeof piInput, key?: string) =>
-        manual
-          ? createCardPaymentIntent(acct.keys.secretKey, input, key)
-          : createCardPresentPaymentIntent(acct.keys.secretKey, input, key);
-      let pi: { id: string; clientSecret: string };
-      try {
-        pi = await create(piInput, idempotencyKey);
-      } catch (err) {
-        // SETTING UP MONTHLY MUST NEVER COST US THE DONATION. The card-saving fields (customer +
-        // setup_future_usage) are the only thing here that a Stripe account can refuse while a plain
-        // payment would have been accepted — an account without card-present saving enabled, a
-        // restricted key, a currency or reader configuration Stripe won't save against. Failing the
-        // whole request turns "we couldn't arrange monthly" into "Sorry — couldn't start the payment"
-        // with the donor's card already out, which is what happened after dev.12.
-        //
-        // So on a monthly, fall back ONCE to the ordinary intent. The gift goes through as a one-off,
-        // /complete reports that the standing order couldn't be created, and the real Stripe reason is
-        // in the device log instead of being swallowed by a dead-end error screen.
-        if (!monthlyCustomer) throw err;
-        const e = err as { code?: string; type?: string; message?: string };
-        const why = `${e.code ?? e.type ?? ''} ${e.message ?? ''}`.trim().slice(0, 300);
-        log.warn(`monthly intent rejected, retrying as one-off: ${why}`);
-        store.addLogs(d.id, [
-          { level: 'warn', event: 'monthly_intent_rejected', detail: `Stripe refused the card-saving payment; taking it as a one-off instead · ${why}` },
-        ]);
-        // No Stripe text in the alert itself. It reaches the admin's email and WhatsApp, and a
-        // WhatsApp thread is kept for ever on several phones — Stripe's code and developer message
-        // help nobody reading it there. The reason is in the kiosk's Logs (Devices), one line up.
-        alert(
-          'monthly-failed',
-          'Monthly donations are not being set up',
-          `Stripe refused to set up a repeat payment at ${d.name || 'the kiosk'} · ${campaign.title}, so this gift was taken as a ONE-OFF instead. ` +
-            `Donors choosing "Monthly" are being charged once and no monthly plan is set up. ` +
-            `The technical reason is saved in Devices → ${d.name || 'this kiosk'} → Logs.`,
-          'warning',
-        );
-        // A DIFFERENT idempotency key: same key + different body is itself a Stripe error, and this
-        // body deliberately differs (no customer, no setup_future_usage).
-        pi = await create(
-          { ...piInput, customerId: undefined, setupFutureUsage: undefined },
-          idempotencyKey ? `${idempotencyKey}_nosave` : undefined,
-        );
-      }
+      const pi = manual
+        ? await createCardPaymentIntent(acct.keys.secretKey, piInput, idempotencyKey)
+        : await createCardPresentPaymentIntent(acct.keys.secretKey, piInput, idempotencyKey);
       store.rememberPiAccount(pi.id, acct.id); // so /complete verifies with the same account
       return { data: { paymentIntentId: pi.id, clientSecret: pi.clientSecret, chargeMinor, coverFees, publishableKey: manual ? acct.keys.publishableKey : undefined } };
     } catch (err) {
@@ -2985,6 +2999,7 @@ ${body}
       // which is why keyed-entry failures were undiagnosable.
       const e = err as { code?: string; type?: string; message?: string };
       const why = `${e.code ?? e.type ?? ''} ${e.message ?? ''}`.trim().slice(0, 300);
+      if (monthly) return monthlyRefused('monthly_intent_rejected', why);
       log.warn(`payment-intent create failed (${manual ? 'manual' : 'reader'}): ${why}`);
       store.addLogs(d.id, [{ level: 'warn', event: 'payment_create_failed', detail: `${manual ? 'manual' : 'reader'} · ${why}` }]);
       // Alert the admin donations are broken (bad/expired keys, Stripe down). Fire-and-forget; the
@@ -3003,6 +3018,14 @@ ${body}
     }
   });
 
+  /** The card may already be authorized and we can't reach its Stripe keys: OpenMasjidOS restarting,
+   *  usually. A 503 tells the tablet to keep this payment and ask again; a 400 read as "it failed". */
+  const keysUnavailable = (d: Device, id: string, reply: import('fastify').FastifyReply) => {
+    log.error(`/complete for ${id} is waiting: its Stripe account isn’t available`);
+    store.addLogs(d.id, [{ level: 'error', event: 'complete_failed', detail: `${id}: the Stripe account isn’t available right now` }]);
+    return reply.code(503).send({ error: 'We can’t reach the masjid’s Stripe account right now, so this payment isn’t confirmed yet.' });
+  };
+
   // Finish a donation: the server retrieves the PI from Stripe, captures it if needed, and
   // records the donation ONLY if Stripe says it succeeded. The tablet's word is never enough.
   app.post('/api/kiosk/payment-intents/:id/complete', async (req, reply) => {
@@ -3013,7 +3036,7 @@ ${body}
     // Verify with the SAME account the PI was created on (a cross-account campaign settles elsewhere).
     // If the mapping was lost (a restart between create and complete), fall back to the primary account.
     const acct = await resolveAccountById(store.getPiAccount(id));
-    if (!acct) return reply.code(400).send({ error: 'Payments aren’t set up yet.' });
+    if (!acct) return keysUnavailable(d, id, reply);
     try {
       const result = await completeCardPresentPaymentIntent(acct.keys.secretKey, id, (m) => m.app === 'kiosk' && m.deviceId === d.id);
       const meta = result.metadata;
@@ -3252,8 +3275,21 @@ ${body}
   // server; the Student ID is inert input (body only, never logged/stored/in metadata); amounts are
   // computed server-side from a held session. Everything fails soft if Students is absent.
 
+  /** A parent's card was charged and Students doesn't have the payment. Say so where an admin will see
+   *  it: their child's balance still shows as owed, and nothing else on any screen says why. */
+  const tuitionUnrecorded = (piId: string, amount: string, row: TuitionOutboxRow | null, deviceId: string, why: string): void => {
+    const where = store.getDevice(deviceId)?.name || 'the kiosk';
+    log.error(`tuition payment ${piId} (${amount}) is charged but not recorded in Students: ${why}`);
+    store.addLogs(deviceId, [{ level: 'error', event: 'tuition_not_recorded', detail: `${piId} · ${amount} · ${why}` }]);
+    const body = (withNames: boolean) =>
+      `A card was charged ${amount} for tuition at ${where}${withNames && row?.familyLabel ? ` (${row.familyLabel})` : ''}, but OpenMasjid Students didn’t record it, ` +
+      `so the balance still shows as owed. Check that family in Students and add the payment by hand if it isn’t there. ` +
+      `The Stripe payment ID is saved in Devices → ${where} → Logs.`;
+    alert('tuition-unrecorded', 'A tuition payment isn’t in Students', body(true), 'error', body(false));
+  };
+
   /** Push a succeeded tuition charge to the Students ledger (idempotent on the PI id); update the
-   *  outbox. `recorded` → done; `rejected` → give up (Students' daily reconciliation is the backstop);
+   *  outbox. `recorded` → done; `rejected` → tell an admin (Students' daily reconciliation may also find it);
    *  `unavailable` → leave pending for the outbox retry. Re-checks pay_status so we never record a
    *  charge that didn't succeed. */
   const tryRecordTuition = async (piId: string): Promise<void> => {
@@ -3284,8 +3320,33 @@ ${body}
       lines: row.lines ?? undefined,
     });
     if (res.status === 'recorded') store.setTuitionRecordStatus(piId, 'recorded', res.paymentId);
-    else if (res.status === 'rejected') store.setTuitionRecordStatus(piId, 'skipped');
+    else if (res.status === 'rejected' && store.getTuitionOutbox(piId)?.recordStatus === 'pending') {
+      store.setTuitionRecordStatus(piId, 'skipped');
+      tuitionUnrecorded(piId, formatMoney(row.amountMinor, row.currency), row, row.deviceId, `Students refused it (${res.code})`);
+    }
     // 'unavailable' → leave pending; drainTuitionOutbox retries.
+  };
+
+  /** Students has been out of reach for an hour with charged payments waiting. Told ONCE per payment and
+   *  in one message however many there are. Held back while OpenMasjidOS itself is down: that is what
+   *  delivers the alert. */
+  const warnOfStuckTuition = async (): Promise<void> => {
+    const hourAgo = () => new Date(Date.now() - 3600_000).toISOString();
+    if (!store.listStuckTuition(hourAgo()).length || !(await probePlatform(undefined)).reachable) return;
+    const stuck = store.listStuckTuition(hourAgo());
+    if (!stuck.length) return;
+    for (const r of stuck) {
+      store.markTuitionAlerted(r.paymentIntentId);
+      store.addLogs(r.deviceId, [{ level: 'error', event: 'tuition_not_recorded', detail: `${r.paymentIntentId} · ${formatMoney(r.amountMinor, r.currency)} · Students can’t be reached` }]);
+    }
+    log.error(`${stuck.length} charged tuition payment(s) not recorded after an hour: Students can’t be reached`);
+    alert(
+      'tuition-unrecorded',
+      'Tuition payments are waiting for Students',
+      `${stuck.length === 1 ? 'A tuition payment was' : `${stuck.length} tuition payments were`} charged over an hour ago and OpenMasjid Students still hasn’t recorded ${stuck.length === 1 ? 'it' : 'them'}, ` +
+        'so those balances still show as owed. Check that OpenMasjid Students is running. The kiosk keeps trying, and they will appear on their own once it answers.',
+      'error',
+    );
   };
 
   /** Drain the outbox: for each succeeded-but-unrecorded tuition charge, `check` first (avoids a
@@ -3300,6 +3361,7 @@ ${body}
       if (chk.status === 'unavailable') break; // platform down — retry next tick
       await tryRecordTuition(row.paymentIntentId); // not-recorded → push it
     }
+    await warnOfStuckTuition();
   };
 
   // Should the tuition tile show, and how is it labeled? (Cached ~5 min in students.ts.)
@@ -3630,7 +3692,7 @@ ${body}
     const id = (req.params as { id: string }).id;
     if (!/^pi_[A-Za-z0-9_]+$/.test(id)) return reply.code(400).send({ error: 'That payment wasn’t valid.' });
     const acct = await resolveAccountById(store.getPiAccount(id));
-    if (!acct) return reply.code(400).send({ error: 'Payments aren’t set up yet.' });
+    if (!acct) return keysUnavailable(d, id, reply);
     try {
       const result = await completeCardPresentPaymentIntent(
         acct.keys.secretKey,
@@ -3659,6 +3721,8 @@ ${body}
         const tuitionAppealTitle = (row?.campaignId ? store.getCampaign(row.campaignId)?.title : '') || '';
         const tuitionAppeal = tuitionAppealTitle.trim() ? ` · ${tuitionAppealTitle.trim()}` : '';
         await tryRecordTuition(id); // best-effort now; the outbox retries if Students is unreachable
+        // Our note of whose payment this is has gone (a restored backup), so nothing can record it.
+        if (!row) tuitionUnrecorded(id, formatMoney(result.amountMinor, result.currency), null, d.id, 'our record of the family is missing');
         if (!alreadyPaid) void notify({
           // Say what the SCHOOL is owed and what the processor took, separately. A single grossed-up
           // figure in a dashboard notification reads as tuition and quietly overstates every payment.
@@ -3687,6 +3751,9 @@ ${body}
         log.warn(`tuition /complete refused ${id}: not a tuition payment this kiosk (${d.id}) started`);
         return reply.code(404).send({ error: 'That payment wasn’t found.' });
       }
+      const why = e instanceof Error ? e.message : String(e);
+      log.error(`tuition /complete failed for ${id}: ${why}`);
+      store.addLogs(d.id, [{ level: 'error', event: 'complete_failed', detail: `${id}: ${why.slice(0, 300)}` }]);
       return reply.code(502).send({ error: 'Couldn’t confirm the payment with Stripe.' });
     }
   });

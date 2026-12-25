@@ -33,7 +33,7 @@ test('a lock-out wait is said in minutes, never "Try again in 300s"', () => {
   assert.ok(!/\d+s\b/.test(tooManyTries(300_000)));
 });
 
-test('a refused refund is words, says no money moved, and carries Stripe’s text only as detail', () => {
+test('a refused refund is words, says whether money moved, and carries Stripe’s text only as detail', () => {
   const stripeError = (code: string, type = 'StripeInvalidRequestError', message = `Charge ch_3P123 ${code}.`) =>
     Object.assign(new Error(message), { code, type });
 
@@ -48,7 +48,10 @@ test('a refused refund is words, says no money moved, and carries Stripe’s tex
   assert.match(refundFailure(stripeError('amount_too_large')).error, /more than is left/);
 
   const offline = refundFailure(Object.assign(new Error('An error occurred with our connection to Stripe. Request was retried 2 times.'), { type: 'StripeConnectionError' }));
-  assert.match(offline.error, /couldn’t reach Stripe, so nothing was refunded/);
+  // Not a refusal: the refund may have gone through before the line dropped.
+  assert.match(offline.error, /don’t know yet whether this refund went through/);
+  assert.equal(offline.unknown, true);
+  assert.equal(already.unknown, false);
   assert.match(offline.detail, /retried 2 times/);
 
   const keys = refundFailure(Object.assign(new Error('Invalid API Key provided: sk_live_****'), { type: 'StripeAuthenticationError' }));

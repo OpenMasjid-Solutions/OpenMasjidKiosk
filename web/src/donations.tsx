@@ -330,7 +330,7 @@ function DonationModal({
    *  page was set to KWD sent 5000 minor units — $50 back, while the admin believed it was 5 KWD. */
   currency: string;
   onClose: () => void;
-  onRefunded: (d: Donation) => void;
+  onRefunded: () => void;
 }) {
   const clock = useClock();
   const titleId = useId();
@@ -345,6 +345,8 @@ function DonationModal({
   // "Technical details" disclosure (spec §9: never a raw error on the main line).
   const [err, setErr] = useState<{ text: string; detail: string } | null>(null);
   const [done, setDone] = useState<RefundResult | null>(null);
+  /** The refund being tried: pressing Refund again after a lost answer repeats this id. */
+  const attempt = useRef<{ what: string; id: string } | null>(null);
   /** How much THIS action gave back — the running total minus whatever had already been refunded
    *  when the window opened. Reporting the running total would tell an admin refunding the second
    *  half of a gift that they had just refunded the whole thing. */
@@ -422,20 +424,31 @@ function DonationModal({
     if (busy || !amountValid) return;
     setBusy(true);
     setErr(null);
+    const what = `${partial ? wanted : 'all'} ${reason}`;
+    if (attempt.current?.what !== what) {
+      // Not randomUUID: browsers only offer it on https, and this panel is also opened over plain http.
+      attempt.current = { what, id: Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('') };
+    }
     try {
       const res = await refundDonation(d.id, {
         ...(partial ? { amountMinor: wanted } : {}),
         reason,
+        attempt: attempt.current.id,
       });
       // The Refund button is about to disappear; land on what happened instead.
       focusNext.current = outcomeRef;
       setD(res.donation);
       setDone(res);
       setStage('view');
-      onRefunded(res.donation); // refresh the list + totals behind the modal
+      onRefunded(); // refresh the list + totals behind the modal
     } catch (e) {
+      // A definite no: the next press is a new refund, and the list may have been behind Stripe.
+      if (e instanceof ApiError && (e.status === 400 || e.status === 409)) {
+        attempt.current = null;
+        onRefunded();
+      }
       setErr({
-        text: errorText(e, 'The refund didn’t go through, so no money has moved. Try again, or check the Stripe dashboard.'),
+        text: errorText(e, 'We don’t know yet whether this refund went through. Press Refund again: the same refund can’t be taken twice.'),
         detail: e instanceof ApiError ? e.detail : '',
       });
     } finally {
@@ -499,7 +512,9 @@ function DonationModal({
                   <span>Stripe hasn’t confirmed this refund yet — check the Stripe dashboard before telling the donor.</span>
                 </p>
               )}
-              {done.donorEmailAddress ? (
+              {!done.news ? (
+                <p className="hint">Your first try had gone through after all, so nothing was refunded twice.</p>
+              ) : done.donorEmailAddress ? (
                 <p className="hint">
                   {done.donorEmailed
                     ? `We emailed ${done.donorEmailAddress}.`

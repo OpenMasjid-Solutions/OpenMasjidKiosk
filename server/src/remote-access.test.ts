@@ -16,151 +16,26 @@
 // for nothing over the tunnel; and nothing about the LAN changes.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
-import net from 'node:net';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { spawn, type ChildProcess } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
+import { hashPassword } from './auth';
+import { config } from './config';
+import { cachedFabricSite, fetchFabricSite } from './fabric';
+import { GOOD, SECRET, boot as bootServer, call, platform, platformUrl, sessionCookie, shutDown } from './testing/harness';
 
-const SECRET = 'test-app-secret';
-const GOOD = 'a1.goodhandle.goodmac'; // an access token the stand-in platform vouches for
 const PASSWORD = 'correct horse battery';
 const TUNNEL = { 'cf-ray': '8f00test-LHR', 'x-forwarded-proto': 'https', 'x-forwarded-host': 'apps.example.org' };
-const SERVER_DIR = fileURLToPath(new URL('..', import.meta.url));
 
-type Res = { status: number; headers: http.IncomingHttpHeaders; text: string; json: { data?: Record<string, unknown>; error?: string } };
-
-/** A raw request: unlike fetch, node:http sends the path exactly as written — `..` and `%61` included. */
-function call(port: number, method: string, p: string, headers: Record<string, string> = {}, body?: unknown): Promise<Res> {
-  const payload = body === undefined ? undefined : JSON.stringify(body);
-  return new Promise((resolve, reject) => {
-    const r = http.request(
-      {
-        host: '127.0.0.1',
-        port,
-        method,
-        path: p,
-        headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(payload)) } : {}), ...headers },
-      },
-      (res) => {
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', (c) => (text += c));
-        res.on('end', () => {
-          let json = {};
-          try {
-            json = JSON.parse(text);
-          } catch {
-            /* not JSON (the page) */
-          }
-          resolve({ status: res.statusCode ?? 0, headers: res.headers, text, json });
-        });
-      },
-    );
-    r.on('error', reject);
-    if (payload) r.write(payload);
-    r.end();
-  });
-}
-
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const s = net.createServer().listen(0, '127.0.0.1', () => {
-      const port = (s.address() as net.AddressInfo).port;
-      s.close(() => resolve(port));
-    });
-  });
-
-const sessionCookie = (r: Res): string | null => {
-  const raw = ([] as string[]).concat(r.headers['set-cookie'] ?? []).find((c) => c.startsWith('omkiosk_session='));
-  return raw ? raw.split(';')[0] : null;
-};
-
-// ── The stand-in for OpenMasjidOS ──
-const platform = { siteStatus: 200, down: false };
-let platformPort = 0;
-const fake = http.createServer((req, res) => {
-  const send = (status: number, body: unknown) => {
-    res.writeHead(status, { 'content-type': 'application/json' });
-    res.end(JSON.stringify(body));
-  };
-  if (platform.down) return req.socket.destroy();
-  const authed = req.headers['x-openmasjid-app-secret'] === SECRET;
-  if (req.url === '/api/fabric/site') {
-    if (platform.siteStatus !== 200) return send(platform.siteStatus, { error: 'Not now.' });
-    return send(authed ? 200 : 403, { enabled: true, domain: 'apps.example.org', publicUrl: 'https://apps.example.org/kiosk', basePath: '/kiosk' });
-  }
-  if (req.url === '/api/auth/session') {
-    const ok = authed && /(?:^|;\s*)omos_session=a1\.goodhandle\.goodmac(?:;|$)/.test(String(req.headers.cookie ?? ''));
-    return send(200, ok ? { authenticated: true, username: 'hasan' } : { authenticated: false });
-  }
-  if (req.url === '/api/public/appearance') return send(200, {});
-  return send(404, { error: 'Not found.' });
-});
-
-const children: ChildProcess[] = [];
-const tmpDirs: string[] = [];
-
-/** Boot the real server against the stand-in platform. Remote access is on but Kiosk is PRIVATE
- *  (OPENMASJID_PUBLIC_URL empty), so the base path comes only from /api/fabric/site. */
-async function boot(): Promise<number> {
-  const port = await freePort();
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kiosk-remote-'));
-  tmpDirs.push(dir);
-  const pub = path.join(dir, 'public');
-  fs.mkdirSync(pub);
-  fs.writeFileSync(path.join(pub, 'index.html'), '<!doctype html><html><head><title>Kiosk</title></head><body></body></html>');
-  const env: NodeJS.ProcessEnv = {
-    ...process.env,
-    PORT: String(port),
-    HOST: '127.0.0.1',
-    DATA_DIR: path.join(dir, 'data'),
-    PUBLIC_DIR: pub,
-    OPENMASJID_BASE_URL: `http://127.0.0.1:${platformPort}`,
-    OPENMASJID_APP_ID: 'kiosk',
-    OPENMASJID_APP_SECRET: SECRET,
-    OPENMASJID_PUBLIC_URL: '',
-    COOKIE_SECURE: '',
-  };
-  delete env.NODE_TEST_CONTEXT;
-  const child = spawn(process.execPath, ['--import', 'tsx', path.join(SERVER_DIR, 'src', 'index.ts')], { cwd: SERVER_DIR, env, stdio: ['ignore', 'pipe', 'pipe'] });
-  children.push(child);
-  let out = '';
-  child.stdout?.on('data', (c) => (out += c));
-  child.stderr?.on('data', (c) => (out += c));
-  for (let i = 0; i < 300; i++) {
-    if (child.exitCode !== null) break;
-    const up = await call(port, 'GET', '/healthz').then((r) => r.status === 200, () => false);
-    if (up) return port;
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  throw new Error(`the server did not start:\n${out}`);
-}
+const boot = async () => (await bootServer()).port;
 
 let port = 0;
 let lanCookie = '';
 
 before(async () => {
-  await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
-  platformPort = (fake.address() as net.AddressInfo).port;
-  port = await boot();
-
-  // A local admin password, made the only way it can be under OpenMasjidOS: first-run setup while
-  // the platform cannot be reached (the recovery path), on the LAN.
-  platform.down = true;
-  const setup = await call(port, 'POST', '/api/setup', {}, { password: PASSWORD });
-  platform.down = false;
-  assert.equal(setup.status, 200, setup.text);
+  // A local admin password from before this install was linked to OpenMasjidOS. It can't be made any
+  // more once it is (see setup-outage.test.ts), but one that exists goes on working.
+  ({ port } = await bootServer({ seed: (store) => store.setAdmin(hashPassword(PASSWORD)) }));
 });
 
-after(() => {
-  for (const c of children) c.kill();
-  fake.close();
-  // Retried: on Windows a just-killed server still holds kiosk.db open for a moment (EPERM/EBUSY).
-  for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
-});
+after(shutDown);
 
 test('on the LAN nothing changes: password login, the admin API, and the SSO upgrade', { timeout: 30_000 }, async () => {
   const login = await call(port, 'POST', '/api/login', {}, { password: PASSWORD });
@@ -364,17 +239,10 @@ test('a refusal from the platform is "could not ask", never "remote access is of
   assert.equal(again.json.data?.authed, true);
 
   // And once it is known, a platform hiccup does not forget it (it used to be cached as "off").
-  const { fetchFabricSite, cachedFabricSite } = await loadFabricAgainst(platformPort);
+  Object.assign(config, { omosBaseUrl: platformUrl(), omosAppSecret: SECRET }); // point this process at the stand-in too
   assert.equal((await fetchFabricSite(true)).basePath, '/kiosk');
   platform.siteStatus = 429;
   await fetchFabricSite(true);
   assert.equal(cachedFabricSite().basePath, '/kiosk');
   platform.siteStatus = 200;
 });
-
-/** fabric.ts reads its configuration at import, so point this process at the stand-in first. */
-async function loadFabricAgainst(p: number) {
-  process.env.OPENMASJID_BASE_URL = `http://127.0.0.1:${p}`;
-  process.env.OPENMASJID_APP_SECRET = SECRET;
-  return import('./fabric');
-}
