@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +54,23 @@ class ReaderScanTest {
         runCatching { healthCheck.invoke(ReaderManager) }
         assertEquals(ReaderConn.Discovering, ReaderManager.state.value.conn)
         assertEquals(ReaderTransport.Bluetooth, ReaderManager.state.value.transport)
+    }
+
+    /** Giving up on the change must not cost the kiosk its reader. */
+    @Test fun `looking for another reader lets go of this one, and remembers it if it is on USB`() {
+        ShadowTerminal.saysStarted = false // so that the scan says it was asked for, in an error
+        for ((current, remembered) in listOf(ReaderTransport.Usb to true, ReaderTransport.Bluetooth to false)) {
+            field(ReaderManager, "autoEnabled").set(ReaderManager, true)
+            field(ReaderManager, "connectedTransport").set(ReaderManager, current)
+            pretendReader(ReaderConn.Connected)
+            vm.scanForReaders(ReaderTransport.Bluetooth)
+            settle()
+            assertEquals(ReaderConn.NotConnected, ReaderManager.state.value.conn)
+            assertNull(ReaderManager.state.value.error)
+            passTime(300)
+            assertNotNull("no scan was started", ReaderManager.state.value.error)
+            assertEquals("$current", remembered, field(ReaderManager, "autoEnabled").get(ReaderManager))
+        }
     }
 
     @Test fun `leaving maintenance ends a scan left running, but not the kiosk's own`() {

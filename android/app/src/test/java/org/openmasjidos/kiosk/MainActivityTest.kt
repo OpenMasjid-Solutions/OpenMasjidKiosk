@@ -157,6 +157,7 @@ class MainActivityTest {
     @Test fun `Android settings is left in front, and coming back locks again`() {
         launchPaired(pinHash = "")
         vm.poke("overlay" to Overlay.Maintenance)
+        compose.onNodeWithText(activity.getString(R.string.tab_tablet)).performClick()
         tap(R.string.maintenance_android_settings)
         assertEquals(Settings.ACTION_SETTINGS, started()?.action)
         assertFalse("pulled itself over Settings", leavingIsUndone())
@@ -217,7 +218,8 @@ class MainActivityTest {
         kioskIsHome()
         launchPaired()
         vm.poke("overlay" to Overlay.Maintenance, "maintUnlockedViaPin" to true)
-        tap(R.string.maintenance_exit)
+        compose.onNodeWithText(activity.getString(R.string.maintenance_exit)).performClick() // the fixed bar never scrolls
+        compose.waitForIdle()
         val to = started()
         assertEquals(Settings.ACTION_HOME_SETTINGS, to?.action)
         assertEquals(activity.getString(R.string.exit_choose_home), ShadowToast.getTextOfLatestToast())

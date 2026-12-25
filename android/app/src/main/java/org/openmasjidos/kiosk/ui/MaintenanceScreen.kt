@@ -6,45 +6,68 @@ package org.openmasjidos.kiosk.ui
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import org.openmasjidos.kiosk.R
 import org.openmasjidos.kiosk.isNewerVersion
+import org.openmasjidos.kiosk.kiosk.requiredTotal
 import org.openmasjidos.kiosk.local.Diagnostics
 import org.openmasjidos.kiosk.net.PinnedHttp
 import org.openmasjidos.kiosk.readers.ReaderConn
@@ -55,13 +78,24 @@ import org.openmasjidos.kiosk.readers.withCoarseLocation
 import org.openmasjidos.kiosk.ui.theme.DangerDark
 import org.openmasjidos.kiosk.ui.theme.InkDark
 import org.openmasjidos.kiosk.ui.theme.InkMutedDark
+import org.openmasjidos.kiosk.ui.theme.PrimaryDark
 import org.openmasjidos.kiosk.ui.theme.SuccessDark
 import org.openmasjidos.kiosk.ui.theme.WarningDark
 
+private enum class SettingsTab(@StringRes val title: Int, @DrawableRes val icon: Int) {
+    Reader(R.string.maintenance_reader_title, R.drawable.ic_tab_reader),
+    Permissions(R.string.tab_permissions, R.drawable.ic_tab_permissions),
+    Tablet(R.string.tab_tablet, R.drawable.ic_tab_tablet),
+    Advanced(R.string.tab_advanced, R.drawable.ic_tab_advanced),
+}
+
+/** From this width the tabs stand beside the content; below it they are a strip on top. */
+private val TWO_PANE_WIDTH = 680.dp
+
 /**
- * The PIN-protected maintenance screen: diagnostics, the card-reader setup (slice 5), re-pairing,
- * and the kiosk exit/return controls. Everything here is reachable only after the exit PIN, so it's
- * safe to request Bluetooth/USB permissions from within it.
+ * Kiosk settings, behind the exit PIN (the only way in, see KioskViewModel.onSecretTap), so it's safe to
+ * ask for Bluetooth and USB permissions from here. The bar with the state of things and the two ways out
+ * never scrolls away.
  */
 @Composable
 fun MaintenanceScreen(
@@ -81,7 +115,7 @@ fun MaintenanceScreen(
     onReaderPermissionDenied: () -> Unit,
     onUpdateApp: () -> Unit,
     onOpenSettings: () -> Unit,
-    /** Drop screen pinning / Lock Task so a system dialog or settings screen can actually appear.
+    /** Drop Lock Task so a system dialog or settings screen can actually appear.
      *  A temporary excursion — the Activity re-locks on its next resume. */
     onLeaveLockdown: () -> Unit,
     /** Open an Android settings screen (already unpinned by the caller). */
@@ -92,228 +126,412 @@ fun MaintenanceScreen(
     onRemoveFullLock: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val permissions = rememberKioskPermissions(isDeviceOwner, onLeaveLockdown, onOpenIntent)
+    // Opens on what needs doing. Chosen once: fixing the last permission must not move the page away.
+    var tab by rememberSaveable {
+        mutableStateOf(if (permissions.needed == 0) SettingsTab.Reader else SettingsTab.Permissions)
+    }
+    val updateAvailable = diagnostics.latestAppVersion.isNotBlank() &&
+        diagnostics.appVersion.isNotBlank() &&
+        isNewerVersion(diagnostics.latestAppVersion, diagnostics.appVersion)
+
+    val tabs: @Composable (Modifier) -> Unit = { tabModifier ->
+        for (t in SettingsTab.entries) {
+            TabButton(t, selected = t == tab, modifier = tabModifier, onClick = { tab = t }) {
+                when {
+                    t == SettingsTab.Permissions && permissions.needed == 0 ->
+                        Pill(stringResource(R.string.tab_badge_all_set), SuccessDark, dot = false)
+                    t == SettingsTab.Permissions ->
+                        Pill(stringResource(R.string.tab_badge_needed, permissions.needed), WarningDark, dot = false)
+                    t == SettingsTab.Tablet && updateAvailable ->
+                        Pill(stringResource(R.string.tab_badge_update), WarningDark, dot = false)
+                }
+            }
+        }
+    }
+    val content: @Composable (Modifier) -> Unit = { contentModifier ->
+        // A new tab starts at its own top, not where the last one was scrolled to.
+        key(tab) {
+            Column(contentModifier.verticalScroll(rememberScrollState())) {
+                when (tab) {
+                    SettingsTab.Reader -> {
+                        ReaderCard(
+                            reader = reader,
+                            locationId = locationId,
+                            onLeaveLockdown = onLeaveLockdown,
+                            onScanReaders = onScanReaders,
+                            onStopReaderScan = onStopReaderScan,
+                            onConnectReader = onConnectReader,
+                            onDisconnectReader = onDisconnectReader,
+                            onInstallReaderUpdate = onInstallReaderUpdate,
+                            onDismissReaderError = onDismissReaderError,
+                            onReaderPermissionDenied = onReaderPermissionDenied,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        PermissionSummary(permissions) { tab = SettingsTab.Permissions }
+                    }
+                    SettingsTab.Permissions -> PermissionChecklist(permissions, isDeviceOwner)
+                    SettingsTab.Tablet -> TabletTab(diagnostics, updateAvailable, updating, onUpdateApp, onOpenSettings, onRePair)
+                    SettingsTab.Advanced -> {
+                        DiagnosticsCard(diagnostics)
+                        if (canRemoveFullLock) {
+                            Spacer(Modifier.height(12.dp))
+                            SectionCard(title = stringResource(R.string.owner_remove_title)) {
+                                ConfirmedAction(
+                                    body = R.string.owner_remove_body,
+                                    action = R.string.owner_remove_button,
+                                    confirm = R.string.owner_remove_confirm,
+                                    keep = R.string.owner_remove_keep,
+                                    yes = R.string.owner_remove_yes,
+                                    onConfirm = onRemoveFullLock,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        }
+    }
+
     SceneSurface(modifier = modifier, contentAlignment = Alignment.TopCenter) {
-        Column(
-            modifier = Modifier
-                .verticalScroll(rememberScrollState())
-                .widthIn(max = 560.dp)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 40.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.maintenance_title),
-                style = MaterialTheme.typography.displayMedium,
-                color = InkDark,
-            )
-            Spacer(Modifier.height(24.dp))
-
-            // --- Permissions & lockdown ------------------------------------------------
-            // Every allowance the kiosk wants, live state, and one button per unset item that
-            // opens exactly the right dialog/settings page. Each button unpins first, because a
-            // pinned app can't show a system dialog. See ui/PermissionChecklist.kt.
-            SectionCard(title = stringResource(R.string.maintenance_permissions_title)) {
-                PermissionChecklist(
-                    isDeviceOwner = isDeviceOwner,
-                    onLeaveLockdown = onLeaveLockdown,
-                    onOpenIntent = onOpenIntent,
-                )
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // --- Diagnostics -----------------------------------------------------------
-            SectionCard(title = stringResource(R.string.maintenance_diagnostics_title)) {
-                DiagnosticRow(stringResource(R.string.diag_battery), batteryText(diagnostics.battery))
-                DiagnosticRow(
-                    stringResource(R.string.diag_power),
-                    when (diagnostics.charging) {
-                        true -> stringResource(R.string.diag_power_plugged)
-                        false -> stringResource(R.string.diag_power_battery)
-                        null -> stringResource(R.string.diag_unknown)
-                    },
-                    valueTone = if (diagnostics.charging == false) WarningDark else null,
-                )
-                DiagnosticRow(
-                    stringResource(R.string.diag_connection),
-                    if (diagnostics.online) stringResource(R.string.diag_online) else stringResource(R.string.diag_offline),
-                    valueTone = if (diagnostics.online) SuccessDark else WarningDark,
-                )
-                DiagnosticRow(
-                    stringResource(R.string.diag_reader),
-                    readerStatusText(diagnostics.readerStatus),
-                    valueTone = if (diagnostics.readerStatus == "connected") SuccessDark else null,
-                )
-                DiagnosticRow(stringResource(R.string.diag_last_checkin), lastCheckInText(diagnostics.lastHeartbeatMs))
-                DiagnosticRow(stringResource(R.string.diag_uptime), uptimeText(diagnostics.uptimeMs))
-                DiagnosticRow(stringResource(R.string.diag_app_version), diagnostics.appVersion.ifBlank { stringResource(R.string.diag_unknown) })
-                DiagnosticRow(stringResource(R.string.diag_device_id), diagnostics.deviceId ?: stringResource(R.string.diag_unknown))
-                DiagnosticRow(stringResource(R.string.diag_server), diagnostics.serverUrl ?: stringResource(R.string.diag_unknown))
-                DiagnosticRow(stringResource(R.string.diag_certificate), shortFingerprint(diagnostics.pinnedCertSha256))
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // --- Card reader -----------------------------------------------------------
-            SectionCard(title = stringResource(R.string.maintenance_reader_title)) {
-                ReaderControls(
-                    reader = reader,
-                    locationId = locationId,
-                    onLeaveLockdown = onLeaveLockdown,
-                    onScanReaders = onScanReaders,
-                    onStopReaderScan = onStopReaderScan,
-                    onConnectReader = onConnectReader,
-                    onDisconnectReader = onDisconnectReader,
-                    onInstallReaderUpdate = onInstallReaderUpdate,
-                    onDismissReaderError = onDismissReaderError,
-                    onReaderPermissionDenied = onReaderPermissionDenied,
-                )
-            }
-
-            // --- App update — Android can't update an ordinary app itself, so "Update app" opens
-            //     the newest APK link in the browser to download + install (same as first install) --
-            val updateAvailable = diagnostics.latestAppVersion.isNotBlank() &&
-                diagnostics.appVersion.isNotBlank() &&
-                isNewerVersion(diagnostics.latestAppVersion, diagnostics.appVersion)
-            if (updateAvailable) {
-                Spacer(Modifier.height(16.dp))
-                SectionCard(title = stringResource(R.string.maintenance_update_title)) {
-                    Text(
-                        text = stringResource(R.string.maintenance_update_body, diagnostics.latestAppVersion, diagnostics.appVersion),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = InkDark,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.maintenance_update_how),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = InkMutedDark,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = onUpdateApp,
-                        enabled = !updating, // downloading in-app — don't start a second download
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) { Text(stringResource(if (updating) R.string.maintenance_update_downloading else R.string.maintenance_update_button)) }
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // --- Server & pairing ------------------------------------------------------
-            SectionCard(title = stringResource(R.string.maintenance_server_title)) {
-                OutlinedButton(
-                    onClick = onRePair,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.maintenance_repair), color = InkDark)
-                }
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // --- Tablet settings — jump to Android Settings (Wi-Fi, launcher, etc.). Drops kiosk
-            //     lockdown so Settings can open; the kiosk re-locks when the maintainer returns. ----
-            SectionCard(title = stringResource(R.string.maintenance_tablet_title)) {
-                OutlinedButton(
-                    onClick = onOpenSettings,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.maintenance_android_settings), color = InkDark)
-                }
-            }
-
-            Spacer(Modifier.height(28.dp))
-
-            // --- Return / Exit ---------------------------------------------------------
-            Button(
-                onClick = onReturn,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp),
+        BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            val wide = maxWidth >= TWO_PANE_WIDTH
+            Column(
+                Modifier
+                    .widthIn(max = 1150.dp)
+                    .fillMaxSize()
+                    .padding(start = 24.dp, end = 24.dp, top = 20.dp),
             ) {
-                Text(stringResource(R.string.maintenance_return), style = MaterialTheme.typography.titleLarge)
-            }
-            Spacer(Modifier.height(12.dp))
-            // Always true here (the PIN is the only way in, KioskViewModel.onSecretTap); checked again so
-            // that a new way to open this screen can't also be a way out of the kiosk.
-            if (exitAllowed) {
-                OutlinedButton(
-                    onClick = onExit,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(64.dp),
-                ) {
-                    Text(stringResource(R.string.maintenance_exit), color = DangerDark)
+                Header(wide, diagnostics, reader, exitAllowed, onExit, onReturn)
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = InkMutedDark.copy(alpha = 0.2f))
+                Spacer(Modifier.height(14.dp))
+                if (wide) {
+                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                        Column(
+                            Modifier.width(264.dp).verticalScroll(rememberScrollState()).selectableGroup(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) { tabs(Modifier.fillMaxWidth()) }
+                        content(Modifier.weight(1f))
+                    }
+                } else {
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()).selectableGroup(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) { tabs(Modifier) }
+                    Spacer(Modifier.height(12.dp))
+                    content(Modifier.weight(1f))
                 }
-            }
-
-            if (canRemoveFullLock) {
-                Spacer(Modifier.height(28.dp))
-                SectionCard(title = stringResource(R.string.owner_remove_title)) { RemoveFullLock(onRemoveFullLock) }
             }
         }
     }
 }
 
-/** Two taps, inline: a dialog is a window of its own and would ignore the kiosk's screen rotation. */
+// ---- The bar that never scrolls away ----
+
 @Composable
-private fun RemoveFullLock(onRemove: () -> Unit) {
-    var confirming by remember { mutableStateOf(false) }
-    Text(
-        text = stringResource(if (confirming) R.string.owner_remove_confirm else R.string.owner_remove_body),
-        style = MaterialTheme.typography.bodyMedium,
-        color = InkDark,
-    )
-    Spacer(Modifier.height(12.dp))
-    if (confirming) {
-        // Keep it first, so a double tap on the button below can't confirm.
-        OutlinedButton(
-            onClick = { confirming = false },
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.owner_remove_keep), color = InkDark) }
+private fun Header(
+    wide: Boolean,
+    diagnostics: Diagnostics,
+    reader: ReaderUiState,
+    exitAllowed: Boolean,
+    onExit: () -> Unit,
+    onReturn: () -> Unit,
+) {
+    val titleAndPills: @Composable () -> Unit = {
+        Text(stringResource(R.string.maintenance_title), style = MaterialTheme.typography.headlineMedium, color = InkDark)
         Spacer(Modifier.height(8.dp))
+        StatusPills(diagnostics, reader)
     }
-    OutlinedButton(
-        onClick = { if (confirming) onRemove() else confirming = true },
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
+    val buttons: @Composable () -> Unit = {
+        // Always true here (the PIN is the only way in, KioskViewModel.onSecretTap); checked again so
+        // that a new way to open this screen can't also be a way out of the kiosk.
+        if (exitAllowed) {
+            OutlinedButton(
+                onClick = onExit,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, DangerDark.copy(alpha = 0.6f)),
+                modifier = Modifier.heightIn(min = 52.dp),
+            ) { Text(stringResource(R.string.maintenance_exit), color = DangerDark) }
+        }
+        PrimaryButton(stringResource(R.string.maintenance_return), modifier = Modifier.heightIn(min = 52.dp), onClick = onReturn)
+    }
+    if (wide) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) { titleAndPills() }
+            buttons()
+        }
+    } else {
+        Column {
+            titleAndPills()
+            Spacer(Modifier.height(12.dp))
+            WrapRow { buttons() }
+        }
+    }
+}
+
+@Composable
+private fun StatusPills(diagnostics: Diagnostics, reader: ReaderUiState) = WrapRow {
+    if (diagnostics.online) {
+        Pill(stringResource(R.string.pill_server_online), SuccessDark)
+    } else {
+        Pill(stringResource(R.string.diag_offline), WarningDark)
+    }
+    when (reader.conn) {
+        ReaderConn.Connected -> Pill(stringResource(R.string.pill_reader_ready), SuccessDark)
+        ReaderConn.NotConnected -> Pill(stringResource(R.string.pill_reader_missing), WarningDark)
+        else -> Pill(readerConnText(reader.conn), WarningDark)
+    }
+    val battery = diagnostics.battery?.let { stringResource(R.string.reader_battery, it) }
+    val low = (diagnostics.battery ?: 100) < 20
+    if (diagnostics.charging == false || low) {
+        Pill(listOfNotNull(battery, stringResource(R.string.pill_check_cable)).joinToString(" · "), WarningDark)
+    } else if (battery != null) {
+        Pill(battery, SuccessDark)
+    }
+}
+
+@Composable
+private fun TabButton(
+    tab: SettingsTab,
+    selected: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit,
+    badge: @Composable () -> Unit,
+) {
+    val tone = if (selected) PrimaryDark else InkMutedDark
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) PrimaryDark.copy(alpha = 0.16f) else Color.Transparent)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            stringResource(if (confirming) R.string.owner_remove_yes else R.string.owner_remove_button),
-            color = DangerDark,
+        Icon(painterResource(tab.icon), contentDescription = null, tint = tone)
+        Text(stringResource(tab.title), style = MaterialTheme.typography.titleSmall, color = if (selected) PrimaryDark else InkDark)
+        badge()
+    }
+}
+
+// ---- The tabs' own cards ----
+
+@Composable
+private fun PermissionSummary(permissions: KioskPermissions, onOpen: () -> Unit) {
+    val done = permissions.needed == 0
+    SectionCard {
+        SplitRow(
+            text = {
+                Text(
+                    text = if (done) {
+                        stringResource(R.string.perm_all_set, requiredTotal(permissions.rows))
+                    } else {
+                        pluralStringResource(R.plurals.perm_some_missing, permissions.needed, permissions.needed)
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (done) SuccessDark else WarningDark,
+                )
+            },
+        ) {
+            if (done) {
+                PlainButton(stringResource(R.string.perm_review), onOpen)
+            } else {
+                PrimaryButton(stringResource(R.string.perm_fix_all), onClick = onOpen)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabletTab(
+    diagnostics: Diagnostics,
+    updateAvailable: Boolean,
+    updating: Boolean,
+    onUpdateApp: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onRePair: () -> Unit,
+) {
+    SectionCard(title = stringResource(if (updateAvailable) R.string.maintenance_update_title else R.string.tablet_update_title)) {
+        SplitRow(
+            text = {
+                val version = diagnostics.appVersion.ifBlank { stringResource(R.string.diag_unknown) }
+                Text(
+                    text = when {
+                        updateAvailable -> stringResource(R.string.maintenance_update_body, diagnostics.latestAppVersion, version)
+                        // The server hasn't said yet, so "up to date" would be a guess.
+                        diagnostics.latestAppVersion.isBlank() -> stringResource(R.string.tablet_version, version)
+                        else -> stringResource(R.string.tablet_up_to_date, version)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = InkDark,
+                )
+                if (updateAvailable) Hint(stringResource(R.string.maintenance_update_how))
+            },
+        ) {
+            if (updateAvailable) {
+                PrimaryButton(
+                    stringResource(if (updating) R.string.maintenance_update_downloading else R.string.maintenance_update_button),
+                    enabled = !updating, // downloading in-app — don't start a second download
+                    onClick = onUpdateApp,
+                )
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    // Drops kiosk lockdown so Settings can open; the kiosk re-locks when the maintainer returns.
+    SectionCard(title = stringResource(R.string.maintenance_tablet_title)) {
+        SplitRow(text = { Hint(stringResource(R.string.tablet_settings_hint)) }) {
+            PlainButton(stringResource(R.string.maintenance_android_settings), onOpenSettings)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+    SectionCard(title = stringResource(R.string.maintenance_server_title)) {
+        ConfirmedAction(
+            body = R.string.repair_body,
+            action = R.string.maintenance_repair,
+            confirm = R.string.repair_confirm,
+            keep = R.string.repair_keep,
+            yes = R.string.repair_yes,
+            onConfirm = onRePair,
         )
     }
 }
 
-/** Shared by [PermissionChecklist] too, hence internal rather than private. */
 @Composable
-internal fun SectionCard(title: String, content: @Composable () -> Unit) {
+private fun DiagnosticsCard(diagnostics: Diagnostics) = SectionCard(title = stringResource(R.string.maintenance_diagnostics_title)) {
+    val unknown = stringResource(R.string.diag_unknown)
+    DiagnosticRow(stringResource(R.string.diag_battery), batteryText(diagnostics.battery))
+    DiagnosticRow(
+        stringResource(R.string.diag_power),
+        when (diagnostics.charging) {
+            true -> stringResource(R.string.diag_power_plugged)
+            false -> stringResource(R.string.diag_power_battery)
+            null -> unknown
+        },
+        valueTone = if (diagnostics.charging == false) WarningDark else null,
+    )
+    DiagnosticRow(
+        stringResource(R.string.diag_connection),
+        if (diagnostics.online) stringResource(R.string.diag_online) else stringResource(R.string.diag_offline),
+        valueTone = if (diagnostics.online) SuccessDark else WarningDark,
+    )
+    DiagnosticRow(
+        stringResource(R.string.diag_reader),
+        readerStatusText(diagnostics.readerStatus),
+        valueTone = if (diagnostics.readerStatus == "connected") SuccessDark else null,
+    )
+    DiagnosticRow(stringResource(R.string.diag_last_checkin), lastCheckInText(diagnostics.lastHeartbeatMs))
+    DiagnosticRow(stringResource(R.string.diag_uptime), uptimeText(diagnostics.uptimeMs))
+    DiagnosticRow(stringResource(R.string.diag_app_version), diagnostics.appVersion.ifBlank { unknown })
+    DiagnosticRow(stringResource(R.string.diag_device_id), diagnostics.deviceId ?: unknown)
+    DiagnosticRow(stringResource(R.string.diag_server), diagnostics.serverUrl ?: unknown)
+    DiagnosticRow(stringResource(R.string.diag_certificate), shortFingerprint(diagnostics.pinnedCertSha256))
+}
+
+/** Two taps, inline: a dialog is a window of its own and would ignore the kiosk's screen rotation. */
+@Composable
+private fun ConfirmedAction(
+    @StringRes body: Int,
+    @StringRes action: Int,
+    @StringRes confirm: Int,
+    @StringRes keep: Int,
+    @StringRes yes: Int,
+    onConfirm: () -> Unit,
+) {
+    var confirming by remember { mutableStateOf(false) }
+    Text(
+        text = stringResource(if (confirming) confirm else body),
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (confirming) WarningDark else InkMutedDark,
+    )
+    Spacer(Modifier.height(10.dp))
+    WrapRow {
+        // Keep it first, so a double tap on the action can't confirm.
+        if (confirming) PlainButton(stringResource(keep)) { confirming = false }
+        OutlinedButton(onClick = { if (confirming) onConfirm() else confirming = true }, shape = RoundedCornerShape(12.dp)) {
+            Text(stringResource(if (confirming) yes else action), color = DangerDark)
+        }
+    }
+}
+
+// ---- Shared pieces (the setup step and PermissionChecklist use them too, hence internal) ----
+
+/** Side by side while they fit, wrapped when they don't. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun WrapRow(content: @Composable () -> Unit) = FlowRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+) { content() }
+
+/** Words on the left, their button on the right. */
+@Composable
+private fun SplitRow(text: @Composable () -> Unit, button: @Composable () -> Unit) = Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(16.dp),
+) {
+    Column(Modifier.weight(1f)) { text() }
+    button()
+}
+
+@Composable
+internal fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) = Button(
+    onClick = onClick,
+    enabled = enabled,
+    shape = RoundedCornerShape(12.dp),
+    colors = ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+    ),
+    modifier = modifier,
+) { Text(text) }
+
+@Composable
+private fun PlainButton(text: String, onClick: () -> Unit) =
+    OutlinedButton(onClick = onClick, shape = RoundedCornerShape(12.dp)) { Text(text, color = InkDark) }
+
+@Composable
+internal fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall, color = InkMutedDark)
+
+@Composable
+internal fun Pill(text: String, tone: Color, dot: Boolean = true) = Row(
+    modifier = Modifier.background(tone.copy(alpha = 0.16f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(7.dp),
+) {
+    if (dot) Box(Modifier.size(8.dp).background(tone, CircleShape))
+    Text(text, style = MaterialTheme.typography.labelSmall, color = tone, maxLines = 1)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SectionCard(title: String? = null, trailing: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = InkDark,
-            )
-            Spacer(Modifier.height(12.dp))
+        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            if (title != null) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(text = title, style = MaterialTheme.typography.titleMedium, color = InkDark, modifier = Modifier.align(Alignment.CenterVertically))
+                    if (trailing != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) { trailing() }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+            }
             content()
         }
     }
@@ -323,12 +541,12 @@ internal fun SectionCard(title: String, content: @Composable () -> Unit) {
 private fun DiagnosticRow(
     label: String,
     value: String,
-    valueTone: androidx.compose.ui.graphics.Color? = null,
+    valueTone: Color? = null,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 3.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -343,9 +561,8 @@ private fun DiagnosticRow(
     }
 }
 
-/** Shared by [PermissionChecklist] too, hence internal rather than private. */
 @Composable
-internal fun Banner(text: String, tone: androidx.compose.ui.graphics.Color) {
+internal fun Banner(text: String, tone: Color) {
     Card(
         colors = CardDefaults.cardColors(containerColor = tone.copy(alpha = 0.16f)),
         shape = RoundedCornerShape(14.dp),
@@ -360,9 +577,8 @@ internal fun Banner(text: String, tone: androidx.compose.ui.graphics.Color) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReaderControls(
+private fun ReaderCard(
     reader: ReaderUiState,
     locationId: String,
     onLeaveLockdown: () -> Unit,
@@ -375,180 +591,138 @@ private fun ReaderControls(
     onReaderPermissionDenied: () -> Unit,
 ) {
     val context = LocalContext.current
-    // The manual picker is for Bluetooth only — USB connects itself, so it's never a manual choice
-    // here. Default to Bluetooth regardless of the last transport used. The Simulated branch is
-    // unreachable: the Test reader was removed from the picker and nothing selects that transport.
-    var selected by remember { mutableStateOf(if (reader.transport == ReaderTransport.Simulated) ReaderTransport.Simulated else ReaderTransport.Bluetooth) }
-    var pending by remember { mutableStateOf<ReaderTransport?>(null) }
     val permLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { result ->
-        val t = pending
-        pending = null
-        when {
-            t == null -> Unit
-            result.values.all { it } -> onScanReaders(t)
-            else -> onReaderPermissionDenied() // don't leave the Scan button a silent no-op
-        }
+        // Say so on a refusal: the button must not turn into a silent no-op.
+        if (result.values.all { it }) onScanReaders(ReaderTransport.Bluetooth) else onReaderPermissionDenied()
     }
-    fun startScan(t: ReaderTransport) {
-        val perms = readerPermissions(t)
-        val granted = perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
-        if (perms.isEmpty() || granted) {
-            onScanReaders(t)
+    // Bluetooth only: a USB reader connects itself, so it is never a choice here.
+    fun startScan() {
+        val perms = readerPermissions(ReaderTransport.Bluetooth)
+        if (perms.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) {
+            onScanReaders(ReaderTransport.Bluetooth)
         } else {
-            // Unpin before the permission dialog: screen pinning / Lock Task suppresses system
-            // dialogs, so without this the Scan button silently does nothing on a locked kiosk.
-            // Temporary excursion — the Activity re-locks when focus returns.
+            // Lock Task suppresses system dialogs, so without this the button silently does nothing on a
+            // locked kiosk. Temporary excursion — the Activity re-locks when focus returns.
             onLeaveLockdown()
-            pending = t
             permLauncher.launch(withCoarseLocation(perms.toList()).toTypedArray())
         }
     }
+    val connected = reader.conn == ReaderConn.Connected
 
-    // --- Status line ---
-    Text(
-        text = readerConnText(reader.conn),
-        style = MaterialTheme.typography.bodyLarge,
-        color = if (reader.conn == ReaderConn.Connected) SuccessDark else InkDark,
-    )
-    reader.connectedLabel?.let {
-        Spacer(Modifier.height(4.dp))
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = InkMutedDark)
-    }
-    // `?.let` rather than `if (reader.battery != null)` — and that is a requirement, not a style
-    // preference. `ReaderUiState` lives in :core now, and Kotlin will not smart-cast a public property
-    // declared in ANOTHER module: it cannot prove the getter returns the same value twice, so the
-    // null check does not narrow the type at the use site and `stringResource`, which takes a
-    // non-null `Any`, stops compiling. Binding it to a local once is what makes it a stable value.
-    reader.battery?.let { battery ->
-        Spacer(Modifier.height(4.dp))
-        val charge = if (reader.charging == true) " · " + stringResource(R.string.reader_charging) else ""
-        Text(
-            text = stringResource(R.string.reader_battery, battery) + charge,
-            style = MaterialTheme.typography.bodyMedium,
-            color = InkMutedDark,
-        )
-    }
+    SectionCard(
+        title = stringResource(R.string.maintenance_reader_title),
+        trailing = { Pill(readerConnText(reader.conn), if (connected) SuccessDark else WarningDark) },
+    ) {
+        Hint(stringResource(R.string.reader_usb_auto))
+        Spacer(Modifier.height(10.dp))
 
-    // --- Firmware update in progress ---
-    if (reader.conn == ReaderConn.Updating) {
-        Spacer(Modifier.height(12.dp))
-        Text(stringResource(R.string.reader_updating), style = MaterialTheme.typography.bodyMedium, color = WarningDark)
-        Spacer(Modifier.height(8.dp))
-        val p = reader.updateProgress
-        if (p != null) {
-            LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(4.dp))
-            Text("$p%", style = MaterialTheme.typography.bodySmall, color = InkMutedDark)
-        } else {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-    }
-
-    // --- Error ---
-    reader.error?.let { err ->
-        Spacer(Modifier.height(12.dp))
-        Banner(text = err, tone = DangerDark)
-        TextButton(onClick = onDismissReaderError) {
-            Text(stringResource(R.string.reader_dismiss), color = InkMutedDark)
-        }
-    }
-
-    Spacer(Modifier.height(16.dp))
-
-    when {
-        reader.conn == ReaderConn.Connected -> {
-            if (reader.updateAvailable) {
-                FilledTonalButton(
-                    onClick = onInstallReaderUpdate,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.reader_install_update)) }
-                Spacer(Modifier.height(8.dp))
-            }
-            OutlinedButton(
-                onClick = onDisconnectReader,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.reader_disconnect), color = InkDark) }
+        if (connected) {
+            ConnectedReader(reader, onInstallReaderUpdate, onDisconnectReader)
+            Spacer(Modifier.height(10.dp))
         }
 
-        reader.conn == ReaderConn.Updating -> Unit // controls hidden while updating
-
-        else -> {
-            // USB readers connect on their own; this manual picker is Bluetooth only.
-            Text(
-                stringResource(R.string.reader_usb_auto),
-                style = MaterialTheme.typography.bodyMedium,
-                color = InkMutedDark,
-            )
-            Spacer(Modifier.height(12.dp))
-            // Transport picker (Bluetooth only — USB connects itself; the test reader was removed).
-            // A kiosk with NO reader takes cards by manual entry (enabled in Admin → Giving screen).
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                val options = listOf(ReaderTransport.Bluetooth)
-                options.forEachIndexed { i, t ->
-                    SegmentedButton(
-                        selected = selected == t,
-                        onClick = { selected = t },
-                        shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                    ) { Text(transportLabel(t)) }
-                }
-            }
-
-            if (locationId.isBlank()) {
-                Spacer(Modifier.height(12.dp))
-                Banner(text = stringResource(R.string.reader_needs_location), tone = WarningDark)
-            }
-
-            Spacer(Modifier.height(12.dp))
-            if (reader.conn == ReaderConn.Discovering) {
-                Button(
-                    onClick = onStopReaderScan,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(60.dp),
-                ) { Text(stringResource(R.string.reader_stop_scan)) }
-                Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.reader_scanning), style = MaterialTheme.typography.bodyMedium, color = InkMutedDark)
+        // --- Firmware update in progress ---
+        if (reader.conn == ReaderConn.Updating) {
+            Text(stringResource(R.string.reader_updating), style = MaterialTheme.typography.bodyMedium, color = WarningDark)
+            Spacer(Modifier.height(8.dp))
+            val p = reader.updateProgress
+            if (p != null) {
+                LinearProgressIndicator(progress = { p / 100f }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(4.dp))
+                Hint("$p%")
             } else {
-                Button(
-                    onClick = { startScan(selected) },
-                    enabled = reader.conn != ReaderConn.Connecting, // don't race an in-flight connect
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(60.dp),
-                ) { Text(stringResource(R.string.reader_scan)) }
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
+        }
 
-            if (reader.discovered.isNotEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                reader.discovered.forEach { dr ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = dr.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = InkDark,
-                            modifier = Modifier.widthIn(max = 240.dp),
-                        )
-                        FilledTonalButton(
-                            onClick = { onConnectReader(dr.serial) },
-                            enabled = reader.conn != ReaderConn.Connecting,
-                            shape = RoundedCornerShape(10.dp),
-                        ) { Text(stringResource(R.string.reader_connect)) }
-                    }
+        reader.error?.let { err ->
+            Banner(text = err, tone = DangerDark)
+            TextButton(onClick = onDismissReaderError) {
+                Text(stringResource(R.string.reader_dismiss), color = InkMutedDark)
+            }
+        }
+
+        if (reader.conn != ReaderConn.Updating) { // nothing to press while updating
+            if (locationId.isBlank()) {
+                Banner(text = stringResource(R.string.reader_needs_location), tone = WarningDark)
+                Spacer(Modifier.height(10.dp))
+            }
+            val scanning = reader.conn == ReaderConn.Discovering
+            SplitRow(
+                text = {
+                    Hint(
+                        stringResource(
+                            when {
+                                connected -> R.string.reader_switch_hint
+                                scanning -> R.string.reader_scanning
+                                else -> R.string.reader_none_hint
+                            },
+                        ),
+                    )
+                },
+            ) {
+                when {
+                    scanning -> PlainButton(stringResource(R.string.reader_stop_scan), onStopReaderScan)
+                    connected -> PlainButton(stringResource(R.string.reader_scan), ::startScan)
+                    else -> PrimaryButton(
+                        stringResource(R.string.reader_scan),
+                        enabled = reader.conn != ReaderConn.Connecting, // don't race an in-flight connect
+                        onClick = ::startScan,
+                    )
                 }
+            }
+            reader.discovered.forEach { dr ->
+                HorizontalDivider(Modifier.padding(vertical = 6.dp), color = InkMutedDark.copy(alpha = 0.15f))
+                SplitRow(text = { Text(dr.label, style = MaterialTheme.typography.bodyMedium, color = InkDark) }) {
+                    FilledTonalButton(
+                        onClick = { onConnectReader(dr.serial) },
+                        enabled = reader.conn != ReaderConn.Connecting,
+                        shape = RoundedCornerShape(10.dp),
+                    ) { Text(stringResource(R.string.reader_connect)) }
+                }
+            }
+        }
+    }
+}
+
+/** The reader this kiosk is using. */
+@Composable
+private fun ConnectedReader(reader: ReaderUiState, onInstallUpdate: () -> Unit, onDisconnect: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(SuccessDark.copy(alpha = 0.08f), RoundedCornerShape(14.dp))
+            .border(1.dp, SuccessDark.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+            .padding(14.dp),
+    ) {
+        // `?.let`, not a null check: ReaderUiState is in :core, and Kotlin won't smart-cast another
+        // module's property.
+        val battery = reader.battery?.let {
+            val charging = if (reader.charging == true) " (" + stringResource(R.string.reader_charging) + ")" else ""
+            stringResource(R.string.reader_battery, it) + charging
+        }
+        SplitRow(
+            text = {
+                Text(
+                    reader.connectedLabel ?: stringResource(R.string.maintenance_reader_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = InkDark,
+                )
+                Hint(
+                    listOfNotNull(
+                        stringResource(R.string.reader_connected_via, transportLabel(reader.transport)),
+                        stringResource(R.string.reader_ready),
+                        battery,
+                    ).joinToString(" · "),
+                )
+            },
+        ) { PlainButton(stringResource(R.string.reader_disconnect), onDisconnect) }
+        if (reader.updateAvailable) {
+            Spacer(Modifier.height(8.dp))
+            FilledTonalButton(onClick = onInstallUpdate, shape = RoundedCornerShape(12.dp)) {
+                Text(stringResource(R.string.reader_install_update))
             }
         }
     }

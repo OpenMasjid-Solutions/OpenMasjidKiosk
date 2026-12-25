@@ -200,6 +200,15 @@ fun requiredSet(rows: List<PermRow>): Int = rows.count { it.required && it.state
 
 fun requiredTotal(rows: List<PermRow>): Int = rows.count { it.required }
 
+/** The required rows with the ones to deal with at the top. */
+fun requiredMissingFirst(rows: List<PermRow>): List<PermRow> = rows.filter { it.required }.sortedBy {
+    when (it.state) {
+        PermState.Missing -> 0
+        PermState.Unknown -> 1
+        PermState.Granted -> 2
+    }
+}
+
 // --- readers ---------------------------------------------------------------------------------
 
 private fun boolState(v: Boolean?): PermState = when (v) {

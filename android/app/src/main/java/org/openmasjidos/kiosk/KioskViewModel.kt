@@ -483,7 +483,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     /** Begin discovery over [transport]. Permissions are requested by the UI first. */
     fun scanForReaders(transport: ReaderTransport) {
         ReaderManager.ensureInitialized(appContext, repo)
-        ReaderManager.startDiscovery(transport)
+        if (ReaderManager.state.value.conn == ReaderConn.Connected) ReaderManager.switchReader(transport) else ReaderManager.startDiscovery(transport)
         repo.log("info", "reader_scan", transport.name.lowercase())
     }
 

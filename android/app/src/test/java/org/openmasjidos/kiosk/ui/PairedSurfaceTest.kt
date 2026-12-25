@@ -268,6 +268,7 @@ class PairedSurfaceTest {
 
     @Test fun `removing the full lock takes a second, separate tap`() {
         show(Overlay.Maintenance)
+        compose.onNodeWithText("Advanced").performClick()
         compose.onNode(hasText("Remove full lock") and hasClickAction()).performScrollTo().performClick()
         assertEquals(0, fullLockRemovals)
         compose.onNodeWithText("Yes, remove it").performScrollTo().performClick()
@@ -277,6 +278,7 @@ class PairedSurfaceTest {
     @Test fun `the full lock can't be removed when the lock rule says no`() {
         canRemoveFullLock = false
         show(Overlay.Maintenance)
+        compose.onNodeWithText("Advanced").performClick()
         compose.onNode(hasText("Remove full lock") and hasClickAction()).assertDoesNotExist()
         compose.onNodeWithText("Exit kiosk").assertExists()
     }

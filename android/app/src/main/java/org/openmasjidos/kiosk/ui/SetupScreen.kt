@@ -28,7 +28,7 @@ import org.openmasjidos.kiosk.ui.theme.InkMutedDark
 import org.openmasjidos.kiosk.ui.theme.WarningDark
 
 /**
- * "Finish setting up", shown once straight after pairing: the same checklist as maintenance, in front of
+ * "Finish setting up", shown once straight after pairing: the same checklist as kiosk settings, in front of
  * the volunteer while they still have the tablet in their hands. The kiosk is not locked yet, and
  * nothing here is compulsory.
  */
@@ -44,7 +44,7 @@ fun SetupScreen(
         Column(
             modifier = Modifier
                 .verticalScroll(rememberScrollState())
-                .widthIn(max = 560.dp)
+                .widthIn(max = 760.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 40.dp),
         ) {
@@ -60,13 +60,7 @@ fun SetupScreen(
                 color = InkMutedDark,
             )
             Spacer(Modifier.height(24.dp))
-            SectionCard(title = stringResource(R.string.maintenance_permissions_title)) {
-                PermissionChecklist(
-                    isDeviceOwner = isDeviceOwner,
-                    onLeaveLockdown = onLeaveLockdown,
-                    onOpenIntent = onOpenIntent,
-                )
-            }
+            PermissionChecklist(rememberKioskPermissions(isDeviceOwner, onLeaveLockdown, onOpenIntent), isDeviceOwner)
             if (noPinSet) {
                 Spacer(Modifier.height(16.dp))
                 Banner(text = stringResource(R.string.setup_no_pin), tone = WarningDark)

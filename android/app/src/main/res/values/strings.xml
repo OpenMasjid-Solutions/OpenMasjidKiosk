@@ -37,7 +37,7 @@
 
     <!-- Finish setting up (straight after pairing) -->
     <string name="setup_title">Finish setting up</string>
-    <string name="setup_subtitle">This kiosk is paired. Work down the list, or start now and finish later: tap the giving screen\'s background 10 times to find the same list.</string>
+    <string name="setup_subtitle">This kiosk is paired. Allow what is missing, or start now: 10 taps on the giving screen\'s background and the exit PIN bring this list back.</string>
     <string name="setup_no_pin">Set an exit PIN in Admin → Devices. Until this tablet has one, nobody can open its settings again, you included.</string>
     <string name="setup_start">Start the kiosk</string>
 
@@ -58,25 +58,34 @@
     <string name="pin_error_wrong">That PIN wasn\'t right. Try again.</string>
     <string name="pin_error_locked">Too many attempts. Try again in %1$d seconds.</string>
 
-    <!-- Maintenance screen -->
-    <string name="maintenance_title">Kiosk maintenance</string>
+    <!-- Kiosk settings (the maintenance screen) -->
+    <string name="maintenance_title">Kiosk Settings</string>
     <string name="maintenance_reader_title">Card reader</string>
+    <string name="tab_permissions">Permissions</string>
+    <string name="tab_tablet">App &amp; tablet</string>
+    <string name="tab_advanced">Advanced</string>
+    <string name="tab_badge_all_set">All set</string>
+    <string name="tab_badge_needed">%1$d needed</string>
+    <string name="tab_badge_update">Update</string>
+    <string name="pill_server_online">Server connected</string>
+    <string name="pill_reader_ready">Reader M2 ready</string>
+    <string name="pill_reader_missing">Reader not connected</string>
+    <string name="pill_check_cable">Check power cable</string>
 
     <!-- Card reader (Stripe Reader M2) -->
     <string name="reader_transport_bluetooth">Bluetooth</string>
     <string name="reader_transport_usb">USB</string>
     <string name="reader_transport_simulated">Test reader</string>
-    <!-- This used to end: "No reader at all? Turn on 'Allow manual card entry' in Admin → Giving
-         screen and donors can type their card." There is no such control — `manualEntryEnabled` is
-         stored but never read, and typed entry is ALWAYS offered when no reader is connected. So it
-         sent a volunteer standing at a tablet with a dead reader hunting through the admin panel for
-         a toggle that does not exist, to switch on something already working. -->
-    <string name="reader_usb_auto">A USB card reader connects on its own — just plug it in. Use the button below only for a Bluetooth reader. No reader at all? Donors can still give: the kiosk offers typed card entry automatically whenever no reader is connected.</string>
-    <string name="reader_scan">Find a reader</string>
+    <string name="reader_usb_auto">USB readers connect automatically when plugged in. Use Bluetooth scan only for wireless readers.</string>
+    <string name="reader_none_hint">No reader connected. Donors can still give by typing their card.</string>
+    <string name="reader_switch_hint">Switch to a wireless reader? This one disconnects first.</string>
+    <string name="reader_scan">Find Bluetooth reader</string>
     <string name="reader_stop_scan">Stop looking</string>
     <string name="reader_scanning">Looking for readers nearby…</string>
     <string name="reader_connect">Connect</string>
-    <string name="reader_disconnect">Disconnect reader</string>
+    <string name="reader_disconnect">Disconnect</string>
+    <string name="reader_connected_via">Connected via %1$s</string>
+    <string name="reader_ready">Ready for tap or chip</string>
     <string name="reader_install_update">Install reader update</string>
     <string name="reader_updating">Updating the reader — keep it powered and nearby.</string>
     <string name="reader_battery">Battery %1$d%%</string>
@@ -89,14 +98,22 @@
     <string name="reader_status_updating">Updating the reader…</string>
     <string name="reader_status_error">Reader problem</string>
     <string name="reader_permission_denied">Bluetooth and Location permission are needed to find a reader. Enable them for this app in the tablet\'s Settings, then try again.</string>
-    <string name="maintenance_server_title">Server &amp; pairing</string>
+    <string name="maintenance_server_title">Pairing</string>
     <string name="maintenance_tablet_title">Tablet settings</string>
+    <string name="tablet_settings_hint">Wi-Fi, display, sound and the rest. The kiosk locks again when you come back.</string>
+    <string name="tablet_update_title">App updates</string>
+    <string name="tablet_up_to_date">Up to date (version %1$s).</string>
+    <string name="tablet_version">This kiosk is on version %1$s.</string>
     <string name="maintenance_android_settings">Open Android settings</string>
     <string name="maintenance_diagnostics_title">Diagnostics</string>
     <string name="maintenance_repair">Re-pair this kiosk</string>
+    <string name="repair_body">Moves this kiosk to another server, or starts it afresh. You\'ll need a new 6-digit code from Admin → Devices.</string>
+    <string name="repair_confirm">Unpair now? The kiosk stops taking donations until someone enters a new pairing code.</string>
+    <string name="repair_keep">Keep it paired</string>
+    <string name="repair_yes">Yes, unpair it</string>
     <string name="maintenance_update_title">App update available</string>
     <string name="maintenance_update_body">Version %1$s is available (this kiosk is on %2$s).</string>
-    <string name="maintenance_update_how">Tapping Update app downloads the new version from your own masjid server and hands it straight to Android to install — no browser, and the kiosk comes back by itself. It needs \"Install apps from this kiosk\" in the list above; if that is off, Android will ask you to allow it first. Should the download fail, the kiosk falls back to opening the link in this tablet\'s browser.</string>
+    <string name="maintenance_update_how">Downloads from your masjid server. The kiosk comes back by itself.</string>
     <string name="maintenance_update_button">Update app</string>
     <string name="maintenance_update_downloading">Downloading update…</string>
     <string name="maintenance_exit">Exit kiosk</string>
@@ -126,7 +143,7 @@
     <string name="diag_minutes_ago">%1$d minutes ago</string>
     <string name="reader_status_not_connected">Not connected</string>
 
-    <string name="kiosk_set_home_app">Set as Home app</string>
+    <string name="kiosk_set_home_app">Set as Home</string>
     <string name="accessibility_service_label">OpenMasjid Kiosk — shade lock</string>
     <string name="accessibility_service_summary">Keeps the notification shade closed while the kiosk is locked.</string>
     <string name="accessibility_service_description">Optional. While the kiosk is locked, this closes the notification shade / quick-settings the moment it is pulled down, so a donor can\'t reach settings from it. It reads no screen content and does nothing when the kiosk is unlocked (maintenance) or unpaired. Turn it on for the strongest lock without a computer.</string>
@@ -134,43 +151,56 @@
     <!-- Kiosk mode banner -->
     <string name="kiosk_pinning_hint">Once the list above is green this tablet is set up without needing a computer: the kiosk is the Home app, so Home returns to the giving screen, and it reopens itself if anything sends it to the background. Hide the navigation bar in the tablet\'s own Settings (see below) to take away the Back, Home and Recents buttons, and turn on the shade lock above to keep the notification shade shut. An even stronger, fully un-leavable lock is available with the one-time device-owner setup in docs/TABLET_SETUP.md, but it is optional.</string>
 
-    <!-- Permissions &amp; lockdown checklist (maintenance screen) -->
-    <string name="maintenance_permissions_title">Permissions &amp; lockdown</string>
+    <!-- Permissions &amp; lockdown checklist (setup and kiosk settings) -->
     <string name="perm_summary">%1$d of %2$d set</string>
-    <string name="perm_intro">Everything this kiosk asks the tablet for. Tap a button and Android opens the right dialog or settings page, then the kiosk carries on where it left off when you come back.</string>
+    <string name="perm_required_title">Required permissions</string>
+    <string name="perm_intro_done">Everything this kiosk needs to take cards, update itself, and stay open on the wall.</string>
+    <string name="perm_intro_missing">Tap a button to open the exact Android prompt or setting. The kiosk returns here automatically.</string>
+    <string name="perm_fix_next">Fix next missing</string>
+    <string name="perm_optional_title">Optional extras &amp; tighter lockdown</string>
+    <string name="perm_optional_intro">Bluetooth switch, notification shade lock, hiding the navigation bar, and the full kiosk lock.</string>
+    <string name="perm_optional_show">Show %1$d optional ▾</string>
+    <string name="perm_optional_hide">Hide ▴</string>
+    <string name="perm_all_set">✓ All %1$d required permissions are set</string>
+    <plurals name="perm_some_missing">
+        <item quantity="one">%1$d required permission missing</item>
+        <item quantity="other">%1$d required permissions missing</item>
+    </plurals>
+    <string name="perm_review">Review</string>
+    <string name="perm_fix_all">Fix permissions</string>
     <string name="perm_state_set">Set</string>
     <string name="perm_state_missing">Not set</string>
     <string name="perm_state_unknown">Can\'t tell</string>
-    <string name="perm_action_grant">Grant permission</string>
-    <string name="perm_action_open_settings">Open the setting</string>
+    <string name="perm_action_grant">Allow</string>
+    <string name="perm_action_open_settings">Open setting</string>
     <string name="perm_action_app_settings">Open app settings</string>
-    <string name="perm_blocked_note">Android won\'t show the dialog again on this tablet — it has been declined too many times. Turn it on by hand instead: the button below opens this app\'s settings, where you tap Permissions and allow it.</string>
+    <string name="perm_blocked_note">Android won\'t ask again. In app settings, tap Permissions and allow it.</string>
 
-    <string name="perm_install_title">Install apps from this kiosk</string>
-    <string name="perm_install_detail">Lets the kiosk update itself: it downloads the new version from your own masjid server and hands it straight to Android to install, so nobody has to fetch an APK in a browser. Android calls this \"Install unknown apps\".</string>
+    <string name="perm_install_title">App updates</string>
+    <string name="perm_install_detail">Lets the kiosk install updates straight from your masjid server.</string>
 
     <string name="perm_bluetooth_title">Nearby devices (Bluetooth)</string>
-    <string name="perm_bluetooth_detail">Needed to find and connect a Stripe Reader M2 wirelessly. Not needed if the reader is plugged in by USB, or if this kiosk takes cards by typing them in.</string>
+    <string name="perm_bluetooth_detail">Finds and connects to a wireless Stripe Reader M2.</string>
 
-    <string name="perm_location_title">Location access</string>
-    <string name="perm_location_detail">Stripe\'s reader software requires this before it will look for ANY card reader — over USB just as much as over Bluetooth. The kiosk never uses it to track where the tablet is.</string>
+    <string name="perm_location_title">Location permission</string>
+    <string name="perm_location_detail">Required by Stripe to find any card reader. Never tracks location.</string>
 
-    <string name="perm_location_on_title">Location turned on</string>
-    <string name="perm_location_on_detail">The tablet\'s own location switch has to be on as well as the permission above, or no card reader can be found.</string>
+    <string name="perm_location_on_title">Location switch</string>
+    <string name="perm_location_on_detail">Tablet location must stay on so Android lets card readers connect.</string>
 
     <string name="perm_bluetooth_on_title">Bluetooth turned on</string>
-    <string name="perm_bluetooth_on_detail">Turn Bluetooth on to use a Stripe Reader M2 wirelessly. Leave it off if the reader is connected by USB cable — the kiosk works either way.</string>
+    <string name="perm_bluetooth_on_detail">Only for a wireless reader. A USB reader works without it.</string>
 
-    <string name="perm_home_title">Home app</string>
-    <string name="perm_home_detail">Makes this the tablet\'s Home app, so pressing Home returns to the giving screen instead of an Android desktop, and the kiosk starts itself again after a reboot or a power cut.</string>
+    <string name="perm_home_title">Default Home app</string>
+    <string name="perm_home_detail">Returns to the giving screen after a reboot or pressing Home.</string>
 
 
     <string name="perm_shade_title">Shade lock (Accessibility)</string>
-    <string name="perm_shade_detail">Optional extra: shuts the notification shade again if it is ever pulled down. Enable \"OpenMasjid Kiosk — shade lock\" under Settings → Accessibility → Installed apps.</string>
+    <string name="perm_shade_detail">Closes the notification shade: turn on “OpenMasjid Kiosk — shade lock”.</string>
 
     <string name="perm_owner_title">Full kiosk lock (device owner)</string>
-    <string name="perm_owner_detail_on">This tablet is provisioned as device owner, so the kiosk is locked completely: no status bar, no notification shade, no Home and no Recents. Only the exit PIN gets out.</string>
-    <string name="perm_owner_detail_off">Not set up, and not required — everything above works without it. This is the strongest lock and it removes the status bar entirely, but it needs a one-time setup from a computer on a factory-reset tablet. See docs/TABLET_SETUP.md.</string>
+    <string name="perm_owner_detail_on">Fully locked. Only the exit PIN gets out.</string>
+    <string name="perm_owner_detail_off">The strongest lock. Needs a computer and a factory-reset tablet.</string>
 
     <!-- Giving up device owner -->
     <string name="owner_remove_title">Remove full lock</string>

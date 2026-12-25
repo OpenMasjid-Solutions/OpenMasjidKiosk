@@ -690,23 +690,39 @@ object ReaderManager {
         mainHandler.postDelayed(reconnectRunnable, delay)
     }
 
-    fun disconnect() {
+    fun disconnect() = release(forget = true)
+
+    /**
+     * Look for another reader. The connected one has to go first: Stripe connects one at a time, and
+     * scanning over it would show a working reader as gone. A USB reader stays remembered, so it comes back
+     * by itself when nothing else is chosen.
+     */
+    fun switchReader(transport: ReaderTransport) = release(forget = connectedTransport != ReaderTransport.Usb) {
+        // A moment for the old reader's own "disconnected" event, which would otherwise end the new scan.
+        mainHandler.postDelayed({ startDiscovery(transport) }, 250)
+    }
+
+    private fun release(forget: Boolean, then: () -> Unit = {}) {
         // Deliberate disconnect (admin, in settings): stop auto-connect and clear the transport FIRST
         // so the resulting onDisconnect callback doesn't treat it as a drop and immediately reconnect.
-        autoEnabled = false
-        autoSerial = null
+        if (forget) {
+            autoEnabled = false
+            autoSerial = null
+            scope.launch { runCatching { repo?.saveLastReader("", null) } } // forget the remembered reader
+        }
         connectedTransport = null
         mainHandler.removeCallbacks(reconnectRunnable)
-        scope.launch { runCatching { repo?.saveLastReader("", null) } } // forget the remembered reader
         if (!Terminal.isInitialized() || Terminal.getInstance().connectedReader == null) {
             connectedSerial = null
             _state.update { it.copy(conn = ReaderConn.NotConnected, connectedLabel = null, battery = null) }
+            then()
             return
         }
         Terminal.getInstance().disconnectReader(object : Callback {
             override fun onSuccess() {
                 connectedSerial = null
                 _state.update { it.copy(conn = ReaderConn.NotConnected, connectedLabel = null, battery = null, updateAvailable = false) }
+                then()
             }
             override fun onFailure(e: TerminalException) {
                 // Logged before it is put in words, like every other caller of friendly(): the words
