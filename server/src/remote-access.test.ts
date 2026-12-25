@@ -312,6 +312,36 @@ test('the password, setup and the Fabric stay LAN-only over the tunnel, in every
   assert.equal((await call(port, 'POST', '/api/login', { 'cf-ray': 'x' }, pw)).status, 404);
 });
 
+test('a forged header cannot decide where plain HTTP visitors are sent', { timeout: 60_000 }, async () => {
+  const fresh = await boot(); // its own server: the address it learns is process-wide
+  const HOST = '192.168.1.50';
+  const visit = async () => {
+    const r = await call(fresh, 'GET', '/new?x=1', { host: `${HOST}:7878` });
+    return [r.status, r.headers.location];
+  };
+  const https = (p: string, h: Record<string, string> = {}) =>
+    call(fresh, 'GET', '/api/session', { 'x-forwarded-proto': 'https', 'x-forwarded-host': `${HOST}:${p}`, ...h });
+
+  // Typed by anyone who can reach this port: learned nothing, so nobody is redirected.
+  await https('6666');
+  await https('6666', { cookie: 'omkiosk_session=forged', 'x-device-token': 'a'.repeat(64) });
+  assert.equal((await visit())[0], 200);
+
+  // A signed-in admin through the platform's proxy is believed, and a stranger cannot undo it.
+  const cookie = sessionCookie(await call(fresh, 'GET', '/api/session', { cookie: `omos_session=${GOOD}` }));
+  assert.ok(cookie);
+  await https('8443', { cookie });
+  await https('6666');
+  // Temporary, or a browser would keep the old port after the platform moves us.
+  assert.deepEqual(await visit(), [307, `https://${HOST}:8443/new?x=1`]);
+
+  // So is a paired tablet, which is what checks in every ten seconds.
+  const code = (await call(fresh, 'POST', '/api/admin/devices/pair-code', { cookie })).json.data?.code;
+  const paired = await call(fresh, 'POST', '/api/kiosk/pair', {}, { code });
+  await https('8444', { 'x-device-token': String(paired.json.data?.deviceToken) });
+  assert.deepEqual(await visit(), [307, `https://${HOST}:8444/new?x=1`]);
+});
+
 test('a refusal from the platform is "could not ask", never "remote access is off"', { timeout: 60_000 }, async () => {
   // A second server that starts while the platform will not say where it is served.
   platform.siteStatus = 503;

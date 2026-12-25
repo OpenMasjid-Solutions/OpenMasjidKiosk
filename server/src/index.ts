@@ -28,6 +28,7 @@ import {
   alertDelivery,
   alertEmailLooksValid,
   bodyForRecipient,
+  checkKiosks,
   groupIdLooksValid,
   isAlertId,
   newRecipient,
@@ -233,9 +234,13 @@ async function main(): Promise<void> {
   // ── Gently upgrade insecure browser hits to HTTPS ────────────────────────────
   // The platform terminates TLS and serves us over HTTPS on a dedicated port (setting
   // x-forwarded-proto=https), but it doesn't tell the container that port. So we LEARN our
-  // external HTTPS host from proxied secure requests, then 308-redirect insecure browser
+  // external HTTPS host from proxied secure requests, then redirect insecure browser
   // navigations there — only to the SAME hostname (never an attacker-supplied one), and
   // never for API/health/download calls. Stripe's card field also needs a secure context.
+  //
+  // Anyone on the LAN can reach this port directly and type those two headers, so they are believed
+  // only on a request from a paired device or a signed-in admin. And the redirect is a 307: a browser
+  // keeps a 308 for good, so one wrong port (or the platform moving us) outlived its fix.
   let lastHttpsHost = '';
   const hostOnly = (h: string) => h.split(':')[0].toLowerCase();
   app.addHook('onRequest', async (req, reply) => {
@@ -244,7 +249,10 @@ async function main(): Promise<void> {
     if (proto === 'https') {
       // Learn only the LAN address: a tunnel request names the public hostname, which no plain-HTTP
       // LAN visit ever matches — learning it just switched this upgrade off after each remote visit.
-      if (!viaTunnel(req) && /^[a-z0-9.-]+(:\d+)?$/i.test(fwdHost)) lastHttpsHost = fwdHost;
+      if (fwdHost !== lastHttpsHost && !viaTunnel(req) && /^[a-z0-9.-]+(:\d+)?$/i.test(fwdHost)) {
+        const device = resolveDevice(req);
+        if ((device && !device.revoked) || isAuthed(req.cookies[COOKIE])) lastHttpsHost = fwdHost;
+      }
       return; // already secure
     }
     if (req.method !== 'GET' || !lastHttpsHost) return;
@@ -252,7 +260,7 @@ async function main(): Promise<void> {
     if (reqHost && hostOnly(reqHost) !== hostOnly(lastHttpsHost)) return; // never cross-host
     const url = req.raw.url ?? '/';
     if (url.startsWith('/api') || url.startsWith('/healthz') || url.startsWith('/download')) return;
-    return reply.redirect(`https://${lastHttpsHost}${url}`, 308);
+    return reply.redirect(`https://${lastHttpsHost}${url}`, 307);
   });
 
   // ── Over the tunnel: the kiosk surface, and the admin panel only for OpenMasjidOS's remote sign-in ──
@@ -2485,6 +2493,25 @@ ${body}
     // 'connecting' / 'discovering' (or anything else) — transient; keep the current debounce state.
     readerAlert.set(deviceId, { ...st, everConnected });
   };
+
+  // ── Kiosk-offline alert: the tablet itself has stopped checking in ───────────
+  // The reader alert above only sees a kiosk that still checks in. One message however many went
+  // quiet together: when the Wi-Fi drops they all do.
+  const missedChecks = new Map<string, number>();
+  const watchKiosks = (): void => {
+    const told = store.getKiosksToldOffline();
+    const before = [...told].join();
+    const { offline, back } = checkKiosks(store.listDevices(), missedChecks, told, Date.now(), ONLINE_MS);
+    if ([...told].join() !== before) store.setKiosksToldOffline(told);
+    const names = (ds: Device[]) => ds.map((d) => d.name || 'A kiosk').join(', ');
+    if (offline.length) {
+      alert('kiosk-offline', offline.length > 1 ? 'Kiosks offline' : 'Kiosk offline', `Stopped checking in: ${names(offline)}. No donations can be taken there. Check the tablet is on, charging and on the Wi-Fi.`, 'warning');
+    }
+    if (back.length) {
+      alert('kiosk-offline', back.length > 1 ? 'Kiosks back online' : 'Kiosk back online', `Checking in again: ${names(back)}.`, 'info');
+    }
+  };
+  setInterval(watchKiosks, 60_000).unref();
 
   app.post('/api/kiosk/heartbeat', async (req, reply) => {
     const d = resolveDevice(req);

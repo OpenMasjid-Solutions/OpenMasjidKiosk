@@ -35,6 +35,7 @@
  *  refuses one it was not told about, and `alerts.test.ts` parses the manifest to prove it. */
 export const ALERT_IDS = [
   'reader-offline',
+  'kiosk-offline',
   'payment-failed',
   'monthly-failed',
   'monthly-cancelled',
@@ -68,6 +69,13 @@ export const ALERT_META: {
     id: 'reader-offline',
     label: 'Card reader offline',
     description: 'A tap-to-pay reader stopped responding, so that kiosk can’t take cards.',
+    defaultOn: true,
+    carriesDonorIdentity: false,
+  },
+  {
+    id: 'kiosk-offline',
+    label: 'Kiosk offline',
+    description: 'A whole tablet stopped checking in — switched off, out of battery or off the Wi-Fi.',
     defaultOn: true,
     carriesDonorIdentity: false,
   },
@@ -116,6 +124,48 @@ export function isAlertId(v: string): v is AlertId {
 /** The alerts a newly-added recipient starts on — "the ones that cost money or hide a problem". */
 export function defaultAlertsForNewRecipient(): AlertId[] {
   return ALERT_META.filter((m) => m.defaultOn && m.id !== 'test').map((m) => m.id);
+}
+
+// ── Whole-kiosk outages ───────────────────────────────────────────────────────
+/** Checks in a row, one a minute, a kiosk must miss before anyone is told. */
+export const KIOSK_OFFLINE_CHECKS = 5;
+/** Quiet for longer than this and nobody told: packed away or forgotten, not an outage. */
+const KIOSK_FORGOTTEN_MS = 24 * 3600_000;
+
+/**
+ * One check over the fleet: which kiosks have just gone quiet, and which are back. Updates `missed`
+ * (checks missed in a row) and `told` (ids an alert went out for).
+ *
+ * It counts missed CHECKS rather than reading the age of `lastSeen`, so a server restart or a clock
+ * that jumps does not report every kiosk at once. A phone sends no heartbeats, so its empty
+ * `lastSeen` leaves it out.
+ */
+export function checkKiosks<D extends { id: string; lastSeen: string; revoked: boolean }>(
+  devices: D[],
+  missed: Map<string, number>,
+  told: Set<string>,
+  now: number,
+  onlineMs: number,
+): { offline: D[]; back: D[] } {
+  const offline: D[] = [];
+  const back: D[] = [];
+  const watched = devices.filter((d) => !d.revoked && d.lastSeen);
+  for (const id of [...told]) if (!watched.some((d) => d.id === id)) told.delete(id);
+  for (const d of watched) {
+    const quietMs = now - Date.parse(d.lastSeen);
+    if (quietMs < onlineMs) {
+      missed.delete(d.id);
+      if (told.delete(d.id)) back.push(d);
+      continue;
+    }
+    const n = (missed.get(d.id) ?? 0) + 1;
+    missed.set(d.id, n);
+    if (n >= KIOSK_OFFLINE_CHECKS && !told.has(d.id) && quietMs < KIOSK_FORGOTTEN_MS) {
+      told.add(d.id);
+      offline.push(d);
+    }
+  }
+  return { offline, back };
 }
 
 // ── The per-alert part: just the platform relay ──────────────────────────────

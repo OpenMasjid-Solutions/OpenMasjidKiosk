@@ -76,6 +76,9 @@ alerts:
   - id: reader-offline
     label: Card reader offline
     description: The tap-to-pay reader stopped responding — donations can't be taken until it's back.
+  - id: kiosk-offline
+    label: Kiosk offline
+    description: A whole tablet stopped checking in — switched off, out of battery or off the Wi-Fi — so no donations can be taken there.
   - id: payment-failed
     label: A payment couldn't be started
     description: Stripe rejected a payment setup (bad or expired keys, or Stripe is down).

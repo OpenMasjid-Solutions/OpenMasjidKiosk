@@ -880,11 +880,15 @@ export async function fetchFabricStripe(accountName: string, force = false): Pro
       redirect: 'error',
     });
     clearTimeout(t);
-    if (!res.ok) {
+    // Only 404 (no such account) and 403 (not allowed) are an answer. Anything else, a 429 or the core
+    // restarting, is "couldn't ask": cached as "no account" it stopped every payment for a minute.
+    if (res.status === 404 || res.status === 403) {
       stripeCache = { at: now, account: accountName, value: null };
+      if (stripeLastGood?.account === accountName) stripeLastGood = null;
       return null;
     }
-    const value = parseFabricStripe(await res.json().catch(() => null));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const value = parseFabricStripe(await res.json());
     stripeCache = { at: now, account: accountName, value };
     if (value) stripeLastGood = { at: now, account: accountName, value };
     return value;

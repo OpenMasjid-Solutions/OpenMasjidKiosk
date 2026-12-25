@@ -24,6 +24,7 @@ import {
   alertEmailLooksValid,
   bodyForRecipient,
   canonicalAddress,
+  checkKiosks,
   defaultAlertsForNewRecipient,
   defaultRoutes,
   emptyLedger,
@@ -186,6 +187,55 @@ test('the migration runs once and does not resurrect a deliberately emptied list
 
 // ── Recipients ───────────────────────────────────────────────────────────────
 
+/** The fleet as one check a minute would see it. `seenAgo` is ms since each kiosk's last heartbeat. */
+const ONLINE = 35_000;
+const NOW = Date.parse('2026-12-24T12:00:00Z');
+const kiosk = (id: string, seenAgo: number | null, revoked = false) => ({
+  id,
+  lastSeen: seenAgo === null ? '' : new Date(NOW - seenAgo).toISOString(),
+  revoked,
+});
+
+test('a dead kiosk is reported once, after five missed checks, and again when it is back', () => {
+  const missed = new Map<string, number>();
+  const told = new Set<string>();
+  const check = (seenAgo: number) => {
+    const r = checkKiosks([kiosk('foyer', seenAgo), kiosk('hall', 5_000)], missed, told, NOW, ONLINE);
+    return [r.offline.map((d) => d.id), r.back.map((d) => d.id)];
+  };
+  for (let i = 0; i < 4; i++) assert.deepEqual(check(60_000), [[], []], 'a reboot or a blip says nothing');
+  assert.deepEqual(check(60_000), [['foyer'], []]);
+  for (let i = 0; i < 20; i++) assert.deepEqual(check(60_000), [[], []], 'one alert per outage');
+  assert.deepEqual(check(5_000), [[], ['foyer']]);
+  assert.deepEqual(check(5_000), [[], []]);
+});
+
+test('a restart or a clock jump never reports a whole fleet that is about to check in', () => {
+  const missed = new Map<string, number>();
+  const told = new Set<string>();
+  const stale = [kiosk('a', 3 * 3600_000), kiosk('b', 3 * 3600_000)];
+  assert.deepEqual(checkKiosks(stale, missed, told, NOW, ONLINE), { offline: [], back: [] });
+  assert.deepEqual(checkKiosks([kiosk('a', 0), kiosk('b', 0)], missed, told, NOW, ONLINE), { offline: [], back: [] });
+  assert.equal(missed.size, 0);
+});
+
+test('phones, removed kiosks and one packed away long ago are not outages', () => {
+  const missed = new Map<string, number>();
+  const told = new Set(['removed']);
+  const fleet = [kiosk('phone', null), kiosk('removed', 60_000, true), kiosk('cupboard', 30 * 24 * 3600_000)];
+  for (let i = 0; i < 10; i++) {
+    assert.deepEqual(checkKiosks(fleet, missed, told, NOW, ONLINE), { offline: [], back: [] });
+  }
+  assert.equal(told.size, 0, 'a removed kiosk is forgotten');
+});
+
+test('who was told about survives a restart', () => {
+  const s = mem();
+  assert.equal(s.getKiosksToldOffline().size, 0);
+  s.setKiosksToldOffline(new Set(['foyer']));
+  assert.deepEqual([...s.getKiosksToldOffline()], ['foyer']);
+});
+
 test('a new recipient starts on the alerts that cost money or hide a problem', () => {
   const on = defaultAlertsForNewRecipient();
   // `payment-failed` is deliberately OFF: it fires per refused PaymentIntent and has no natural
@@ -193,6 +243,7 @@ test('a new recipient starts on the alerts that cost money or hide a problem', (
   assert.equal(on.includes('payment-failed'), false);
   assert.equal(on.includes('donation-refunded'), true);
   assert.equal(on.includes('reader-offline'), true);
+  assert.equal(on.includes('kiosk-offline'), true);
   // `test` is never a subscription — it is only ever sent by pressing the button.
   assert.equal(on.includes('test'), false);
 });

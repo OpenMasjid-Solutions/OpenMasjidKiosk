@@ -1263,6 +1263,17 @@ export class Store {
     return pruneLedger({ sends, perAlert }, Date.now());
   }
 
+  /** Kiosks a "kiosk offline" alert went out for. Kept, so a restart neither repeats it nor loses the
+   *  "back online" that should follow. */
+  getKiosksToldOffline(): Set<string> {
+    const { list } = this.getJson<{ list?: unknown }>('kiosks_told_offline', {});
+    return new Set(Array.isArray(list) ? list.filter((x): x is string => typeof x === 'string') : []);
+  }
+
+  setKiosksToldOffline(ids: Set<string>): void {
+    this.setRaw('kiosks_told_offline', JSON.stringify({ list: [...ids] }));
+  }
+
   setWhatsAppLedger(ledger: WhatsAppLedger): void {
     this.setRaw('whatsapp_ledger', JSON.stringify(pruneLedger(ledger, Date.now())));
   }

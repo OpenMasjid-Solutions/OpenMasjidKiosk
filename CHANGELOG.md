@@ -7,6 +7,30 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
+### Next development build
+**Update the tablets and volunteers' phones after installing this build.**
+
+- **New alert: Kiosk offline.** You are told when a whole tablet stops checking in for about five
+  minutes, and again when it is back. Kiosks that go quiet together share one message. OpenMasjidOS
+  passes it on by default; people already on your list need it ticked in Settings → Notifications. If
+  you switch tablets off at night it will tell you every night, so untick it there.
+- **Fixed (money): a brief hiccup in OpenMasjidOS could stop donations for up to a minute.** A busy or
+  restarting platform was remembered as "no Stripe account". The keys already in memory are used instead.
+- **Fixed: "Update available" was shown for an older version.** The Devices page and the tablet now
+  compare versions properly. A tablet on a newer development build is no longer offered the older stable one.
+- **Fixed: updating a kiosk from its own screen gave up after 12 seconds**, too short for the download on
+  ordinary Wi-Fi. It now takes as long as it needs, and stops only if nothing arrives for 30 seconds.
+- **Fixed: looking for a Bluetooth reader stopped by itself within 45 seconds** on a kiosk with no
+  remembered reader. It now runs until you stop it or leave maintenance.
+- **Fixed (phone app): a removed phone blamed the internet.** It now says it was removed and how to pair
+  again, as soon as it is opened. Being offline and trouble at the server have their own messages.
+- **Campaign editor:** leaving with unsaved changes asks first, the campaign list refreshes when you come
+  back to it, and the menu at the bottom no longer covers Save and Cancel.
+- **Fixed: ticks on Settings → Notifications were ignored while another was saving.** They wait their turn.
+- **Fixed (security): any device on the network could break the move from http to https** with a made-up
+  header. Only a paired device or a signed-in admin is believed now, and browsers no longer remember the
+  redirect for good.
+
 ### 0.15.0-dev.3
 **Update the tablets and volunteers' phones after installing this build.**
 
