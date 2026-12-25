@@ -84,6 +84,14 @@ export const platform = {
   stripeKeys: true,
   /** What OpenMasjid Students says to each students/billing method. */
   billing: {} as Record<string, Billing>,
+  /** What it was asked for each time, oldest first. */
+  billingCalls: [] as { method: string; body: Record<string, unknown> }[],
+  /** The vault accounts this app was given; null = it can't say just now. */
+  accounts: [] as { id: string; label: string }[] | null,
+  /** The masjid's logo, when one is set. */
+  logo: null as Buffer | null,
+  /** Every email it was asked to send. */
+  emails: [] as { to: string; html: string }[],
   /** Every alert it was asked to pass on. */
   alerts: [] as { alert: string; title: string; text: string; level: string }[],
 };
@@ -104,6 +112,18 @@ const omos = http.createServer((req, res) => {
     return send(200, ok ? { authenticated: true, username: 'hasan' } : { authenticated: false });
   }
   if (url === '/api/public/appearance') return send(200, {});
+  if (url === '/api/fabric/stripe/accounts') return platform.accounts ? send(200, { accounts: platform.accounts }) : send(502, {});
+  if (url === '/api/public/logo' && platform.logo) {
+    res.writeHead(200, { 'content-type': 'image/png' });
+    return void res.end(platform.logo);
+  }
+  if (url === '/api/fabric/email') {
+    void readBody(req).then((b) => {
+      platform.emails.push(JSON.parse(b));
+      send(200, { sent: true });
+    });
+    return;
+  }
   if (url === '/api/fabric/stripe') {
     return platform.stripeKeys ? send(200, { id: 'acct', label: 'Test', publishableKey: 'pk_test_dummy', secretKey: 'sk_test_dummy' }) : send(503, {});
   }
@@ -115,7 +135,14 @@ const omos = http.createServer((req, res) => {
     return;
   }
   const method = /^\/api\/fabric\/app\/students\/billing\/(.+)$/.exec(url)?.[1];
-  if (method && platform.billing[method]) return send(platform.billing[method].status, platform.billing[method].body);
+  if (method) {
+    void readBody(req).then((b) => {
+      platform.billingCalls.push({ method, body: JSON.parse(b || '{}') });
+      const answer = platform.billing[method];
+      send(answer?.status ?? 404, answer?.body ?? { error: 'Not found.' });
+    });
+    return;
+  }
   return send(404, { error: 'Not found.' });
 });
 

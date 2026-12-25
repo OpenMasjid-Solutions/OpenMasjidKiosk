@@ -211,7 +211,7 @@ test('lookup reads creditCents for the household and each child (a zero balance 
 test('info reads allowAdvance + minAmountCents, and never lets the floor drop below $1', async () => {
   const low = stubBroker({ v: 2, enabled: true, schoolName: 'An-Noor', currency: 'usd', tagline: 't', allowAdvance: true, minAmountCents: 25 });
   try {
-    const r = await studentsInfo(true);
+    const r = await studentsInfo(0);
     assert.equal(r.available && r.info.allowAdvance, true);
     assert.equal(r.available && r.info.minAmountCents, 100); // ours wins over a lower school floor
   } finally {
@@ -219,7 +219,7 @@ test('info reads allowAdvance + minAmountCents, and never lets the floor drop be
   }
   const high = stubBroker({ v: 2, enabled: true, schoolName: 'An-Noor', currency: 'usd', tagline: 't', minAmountCents: 500 });
   try {
-    const r = await studentsInfo(true);
+    const r = await studentsInfo(0);
     // Absent allowAdvance → false: "nothing due" and "can't pay here" look identical without it.
     assert.equal(r.available && r.info.allowAdvance, false);
     assert.equal(r.available && r.info.minAmountCents, 500);
@@ -805,7 +805,7 @@ test('fee: enabled:false is off, and an absent fee block is off', async () => {
   // The overwhelmingly common install. Nothing may change: no rate, so no gross-up.
   const off = stubBroker({ ...INFO_BASE, fee: { enabled: false, card: null, bank: null } });
   try {
-    const r = await studentsInfo(true);
+    const r = await studentsInfo(0);
     assert.equal(r.available && r.info.fee.enabled, false);
     assert.equal(kioskFeeRate(r.available ? r.info : null), null);
   } finally {
@@ -814,7 +814,7 @@ test('fee: enabled:false is off, and an absent fee block is off', async () => {
   // An older Students omits `fee` entirely - additive field, contract still v:2.
   const old = stubBroker({ ...INFO_BASE });
   try {
-    const r = await studentsInfo(true);
+    const r = await studentsInfo(0);
     assert.equal(r.available && r.info.fee.enabled, false);
     assert.equal(kioskFeeRate(r.available ? r.info : null), null);
   } finally {
@@ -827,7 +827,7 @@ test('fee: a kiosk quotes the CARD rate and never the bank rate', async () => {
   // would under-collect on every single payment.
   const on = stubBroker({ ...INFO_BASE, fee: { enabled: true, card: CARD, bank: BANK } });
   try {
-    const r = await studentsInfo(true);
+    const r = await studentsInfo(0);
     assert.ok(r.available);
     assert.deepEqual(kioskFeeRate(r.available ? r.info : null), CARD);
     assert.deepEqual(r.available && r.info.fee.bank, BANK, 'the bank rate is understood...');
@@ -841,7 +841,7 @@ test('fee: enabled with a null card rate still adds nothing', async () => {
   // `card: null` while enabled means the office is absorbing the card fee. A null is a decision.
   const on = stubBroker({ ...INFO_BASE, fee: { enabled: true, card: null, bank: BANK } });
   try {
-    const r = await studentsInfo(true);
+    const r = await studentsInfo(0);
     const rate = kioskFeeRate(r.available ? r.info : null);
     assert.equal(rate, null);
     assert.deepEqual(grossUpForStudentsFee(10_000, rate), { grossCents: 10_000, feeCents: 0 });

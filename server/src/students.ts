@@ -174,8 +174,12 @@ export interface StudentsInfo {
   allowAdvance: boolean;
   /** The floor for a typed amount, never below [MIN_TUITION_CENTS]. */
   minAmountCents: number;
+  /** The OpenMasjidOS vault id of the Stripe account Students takes its own payments with. An id,
+   *  never a key. '' from an older Students, which reads as "can't tell", never as a mismatch. */
+  stripeAccountId: string;
 }
-export type InfoResult = { available: true; info: StudentsInfo } | { available: false };
+/** `code` is why it isn't available: the broker's own (`target_not_installed`, `not_granted`, ...) or ours. */
+export type InfoResult = { available: true; info: StudentsInfo } | { available: false; code: string };
 
 /** One rate, or null. Null is the safe answer for anything malformed: a missing fee means the
  *  school absorbs it, which is exactly today's behavior and can never overcharge a parent. */
@@ -211,6 +215,7 @@ function parseInfo(d: Record<string, unknown>): StudentsInfo {
     allowAdvance: d.allowAdvance === true,
     // Take the stricter of the school's floor and ours — never let a provider lower it below a pound.
     minAmountCents: Math.max(MIN_TUITION_CENTS, intNonNeg(d.minAmountCents)),
+    stripeAccountId: str(d.stripeAccountId, 120).trim(),
   };
 }
 
@@ -276,16 +281,41 @@ let infoCache: { at: number; value: InfoResult } | null = null;
 const INFO_OK_MS = 5 * 60_000;
 const INFO_BAD_MS = 30_000;
 
-export async function studentsInfo(force = false): Promise<InfoResult> {
+/** Whether this app is showing a tuition appeal to anyone, so Students can say so on its own screen. */
+export type TuitionShown = 'live' | 'hidden' | 'none';
+let tuitionShown: (() => TuitionShown) | null = null;
+/** index.ts supplies this: the appeals live in the store, which this file doesn't know about. */
+export function reportTuitionShown(read: () => TuitionShown): void {
+  tuitionShown = read;
+}
+let toldStudents: TuitionShown | null = null;
+/** Call after an appeal is saved: tells Students straight away, but only if the answer is a new one. */
+export async function tuitionShownChanged(): Promise<void> {
+  if (billingConfigured() && tuitionShown && tuitionShown() !== toldStudents) await studentsInfo(0);
+}
+
+/** `maxAgeMs` asks for a fresher answer than the usual cache gives; 0 always asks. */
+export async function studentsInfo(maxAgeMs = Infinity): Promise<InfoResult> {
   const now = Date.now();
-  if (!force && infoCache) {
-    const ttl = infoCache.value.available ? INFO_OK_MS : INFO_BAD_MS;
+  if (infoCache) {
+    const ttl = Math.min(maxAgeMs, infoCache.value.available ? INFO_OK_MS : INFO_BAD_MS);
     if (now - infoCache.at < ttl) return infoCache.value;
   }
-  const r = await brokerCall('info', {});
-  const value: InfoResult = r.ok ? { available: true, info: parseInfo(r.data) } : { available: false };
+  toldStudents = tuitionShown?.() ?? null;
+  const r = await brokerCall('info', toldStudents ? { campaign: { state: toldStudents } } : {});
+  const value: InfoResult = r.ok ? { available: true, info: parseInfo(r.data) } : { available: false, code: r.code };
   infoCache = { at: now, value };
   return value;
+}
+
+/** What an admin is told about OpenMasjid Students. */
+export type StudentsState = 'ready' | 'off' | 'not-installed' | 'unreachable' | 'standalone';
+export function studentsState(r: InfoResult): StudentsState {
+  if (r.available) return r.info.enabled ? 'ready' : 'off';
+  if (r.code === 'no-fabric') return 'standalone';
+  // The broker checks the grant before it looks for the app, so an app that isn't there answers
+  // `not_granted` as often as `target_not_installed`.
+  return r.code === 'target_not_installed' || r.code === 'not_granted' ? 'not-installed' : 'unreachable';
 }
 
 // ── Student ID (the whole credential at v2) ─────────────────────────────────

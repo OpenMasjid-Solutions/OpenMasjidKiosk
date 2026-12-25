@@ -43,7 +43,7 @@ import {
   type AlertId,
 } from './alerts';
 import { escapeHtml, renderMonthlyStarted, renderReceipt, renderRefund, type ReceiptContext } from './email';
-import { studentsInfo, studentsIdentify, studentsLookup, recordStudentPayment, checkStudentPayment, createTuitionSession, getTuitionSession, computeTuitionAmount, studentKey, dueCents, billingConfigured, grossUpForStudentsFee, kioskFeeRate, MIN_TUITION_CENTS, MAX_TUITION_CENTS } from './students';
+import { studentsInfo, studentsState, reportTuitionShown, tuitionShownChanged, type TuitionShown, studentsIdentify, studentsLookup, recordStudentPayment, checkStudentPayment, createTuitionSession, getTuitionSession, computeTuitionAmount, studentKey, dueCents, billingConfigured, grossUpForStudentsFee, kioskFeeRate, MIN_TUITION_CENTS, MAX_TUITION_CENTS } from './students';
 import { GlobalAttemptBudget, LoginLimiter } from './rateLimit';
 import { END_WORDS, REMOTE_ACTIONS, RemoteScreens, TABLET_STATES } from './remote-screen';
 import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply, validFollowUpToken } from './commands';
@@ -426,7 +426,7 @@ async function main(): Promise<void> {
   });
 
   // ── Public bootstrap the web app reads on load (no secrets) ─────────────────
-  app.get('/api/app', async () => ({
+  app.get('/api/app', async (req) => ({
     data: {
       name: 'OpenMasjid Kiosk',
       version: config.version,
@@ -438,6 +438,9 @@ async function main(): Promise<void> {
       // running under OpenMasjidOS, the `environment:` block in docker-compose.yml didn't pass
       // OPENMASJID_BASE_URL through — and appearance/SSO/notifications all silently no-op.
       fabricReachable: !!config.omosBaseUrl,
+      // Where OpenMasjidOS answers on the masjid's network, for the links back to it. From outside it
+      // is the root of the page's own address, so the network address is not given out there.
+      dashboardUrl: viaTunnel(req) ? '' : config.omosBaseUrl,
       apkAvailable: fs.existsSync(config.apkPath),
       apkDownloadPath: '/download/openmasjidkiosk.apk',
       apkFilename,
@@ -645,16 +648,24 @@ async function main(): Promise<void> {
     return null;
   };
 
+  /** The vault accounts OpenMasjidOS lets this app use, and why there are none: it gave us none, or it
+   *  couldn't be asked. The panel sends the admin to a different place for each. */
+  const vaultAccounts = async () => {
+    const list = ssoConfigured() ? await fetchFabricStripeAccounts() : [];
+    const problem: '' | 'none' | 'unreachable' = !ssoConfigured() || list?.length ? '' : list ? 'none' : 'unreachable';
+    return { accounts: list ?? [], problem };
+  };
+
   /** Non-secret Payments status for the admin screen (publishable keys + booleans only). */
   const paymentsStatus = async () => {
     const embedded = ssoConfigured();
-    const accounts = embedded ? await fetchFabricStripeAccounts() : [];
+    const { accounts, problem } = await vaultAccounts();
     const chosenId = store.getFabricStripeChoice();
     const chosen = embedded ? await fetchFabricStripe(chosenId) : null;
     const resolved = await resolveAccount();
     return {
       embedded,
-      fabric: { available: accounts.length > 0, accounts, chosenId, status: chosen ? publicStripeStatus(chosen) : null },
+      fabric: { available: accounts.length > 0, accounts, problem, chosenId, status: chosen ? publicStripeStatus(chosen) : null },
       local: publicStripeStatus(store.getLocalStripe()),
       resolved: resolved ? { source: resolved.source, label: resolved.label, ...publicStripeStatus(resolved.keys) } : null,
       currency: store.getCurrency(),
@@ -812,7 +823,7 @@ async function main(): Promise<void> {
       store.getEmailReceipt(),
       sampleReceiptContext({
         masjidName: m.name || '',
-        masjidLogo: resolveEmailImage(m.logo),
+        masjidLogo: await receiptLogo(m.logo),
         contactEmail: m.email || '',
         contactPhone: m.phone || '',
         contactWebsite: m.website || '',
@@ -1710,10 +1721,58 @@ async function main(): Promise<void> {
   // The Stripe accounts a campaign can settle to (for the per-campaign picker), plus which one is
   // the primary (reader) account — a campaign on a different account is taken by keyed entry.
   const campaignAccounts = async () => {
-    const embedded = ssoConfigured();
-    const accounts = embedded ? await fetchFabricStripeAccounts() : [];
+    const { accounts, problem } = await vaultAccounts();
     const primary = await resolveAccount();
-    return { accounts, primaryAccountId: primary?.id ?? '', hasLocal: stripeConfigured(store.getLocalStripe()) };
+    return { accounts, accountsProblem: problem, primaryAccountId: primary?.id ?? '', hasLocal: stripeConfigured(store.getLocalStripe()) };
+  };
+
+  // ── Tuition and OpenMasjid Students ─────────────────────────────────────────
+  const tuitionShown = (): TuitionShown => {
+    const appeals = store.listCampaigns().filter((c) => c.type === 'tuition');
+    if (!appeals.length) return 'none';
+    // The same rule the tablets are given (store.getKioskConfig); a removed kiosk leaves every list.
+    return appeals.some((c) => c.live || c.isMain) && store.listDevices().length > 0 ? 'live' : 'hidden';
+  };
+  reportTuitionShown(tuitionShown);
+  app.addHook('onResponse', async (req) => {
+    if (req.method !== 'GET' && req.url.startsWith('/api/admin/campaigns')) void tuitionShownChanged();
+  });
+
+  /**
+   * How tuition stands with OpenMasjid Students, for a signed-in admin.
+   *
+   * Tuition is always charged to the reader's primary account and then recorded in Students, so if
+   * Students takes its own payments on another account the school's money is split across two. Only a
+   * vault account can be compared: keys typed in here, an older Students that doesn't say, and
+   * anything we couldn't ask are all 'unknown', and unknown never warns and never blocks.
+   *
+   * At most 10 s old: the platform allows this app 60 calls a minute, shared with parents' lookups.
+   */
+  const tuitionLink = async () => {
+    const r = await studentsInfo(10_000);
+    const primary = await resolveAccount();
+    const theirs = r.available ? r.info.stripeAccountId : '';
+    const account: 'same' | 'different' | 'unknown' =
+      !theirs || primary?.source !== 'fabric' ? 'unknown' : theirs === primary.id ? 'same' : 'different';
+    return {
+      state: studentsState(r),
+      schoolName: r.available ? r.info.schoolName : '',
+      currency: r.available ? r.info.currency : '',
+      payerCoversFee: r.available && kioskFeeRate(r.info) !== null,
+      account,
+      accountLabel: primary?.label ?? '',
+      studentsAccountLabel: account === 'different' ? ((await accountLabels()).get(theirs) ?? '') : '',
+      // False when nobody can be charged the wrong way yet, so the dashboard has nothing to shout about.
+      hasAppeal: tuitionShown() !== 'none',
+    };
+  };
+  app.get('/api/admin/tuition', { preHandler: requireAdmin }, async () => ({ data: await tuitionLink() }));
+
+  /** Why a NEW tuition appeal can't be made, or ''. One that already exists is only ever warned about:
+   *  a school's live payments must not stop because of an update. */
+  const tuitionRefusal = async (): Promise<string> => {
+    if ((await tuitionLink()).account !== 'different') return '';
+    return 'OpenMasjid Students takes payments with a different Stripe account from this kiosk, so tuition paid here would go to the wrong one. Choose the same account in both, then add the tuition appeal.';
   };
 
   app.get('/api/admin/campaigns', { preHandler: requireAdmin }, async () => ({
@@ -1732,13 +1791,18 @@ async function main(): Promise<void> {
     const parsed = CampaignBody.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: issueSentence(parsed.error, CAMPAIGN_FIELD_WORDS, 'We couldn’t save the campaign. Reload the page and try again.') });
     if (!parsed.data.title || !parsed.data.title.trim()) return reply.code(400).send({ error: 'Please give the campaign a title.' });
+    const refusal = parsed.data.type === 'tuition' ? await tuitionRefusal() : '';
+    if (refusal) return reply.code(409).send({ error: refusal });
     return { data: { campaign: store.createCampaign(parsed.data) } };
   });
 
   app.put('/api/admin/campaigns/:id', { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = CampaignBody.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: issueSentence(parsed.error, CAMPAIGN_FIELD_WORDS, 'We couldn’t save the campaign. Reload the page and try again.') });
-    const c = store.updateCampaign((req.params as { id: string }).id, parsed.data);
+    const id = (req.params as { id: string }).id;
+    const refusal = parsed.data.type === 'tuition' && store.getCampaign(id)?.type !== 'tuition' ? await tuitionRefusal() : '';
+    if (refusal) return reply.code(409).send({ error: refusal });
+    const c = store.updateCampaign(id, parsed.data);
     if (!c) return reply.code(404).send({ error: 'Campaign not found.' });
     return { data: { campaign: c } };
   });
@@ -1849,7 +1913,7 @@ async function main(): Promise<void> {
   let accountLabelCache: { at: number; labels: Map<string, string> } | null = null;
   const accountLabels = async (): Promise<Map<string, string>> => {
     if (accountLabelCache && Date.now() - accountLabelCache.at < 60_000) return accountLabelCache.labels;
-    const list = ssoConfigured() ? await fetchFabricStripeAccounts().catch(() => []) : [];
+    const list = ssoConfigured() ? ((await fetchFabricStripeAccounts()) ?? []) : [];
     const labels = new Map(list.map((a) => [a.id, a.label] as const));
     accountLabelCache = { at: Date.now(), labels };
     return labels;
@@ -2200,7 +2264,7 @@ async function main(): Promise<void> {
     if (news && looksLikeEmail(addr) && emailCanSend()) {
       try {
         const rendered = renderRefund(store.getEmailReceipt(), {
-          ...receiptContext(after),
+          ...(await receiptContext(after)),
           refundAmountText: formatMoney(refundedNow, after.currency),
           full: fullyRefunded,
           dateRefunded: fmtReceiptDate(after.refundedAt || new Date().toISOString()),
@@ -2394,7 +2458,7 @@ async function main(): Promise<void> {
   /**
    * The masjid's own logo for the page header, as a URL the page can load — or '' to show the name.
    *
-   * The same logo the emailed receipts carry (Settings → masjid details): an uploaded file, served
+   * The logo from Settings → masjid details, never the OpenMasjidOS one: an uploaded file, served
    * from /uploads, or an https address the admin typed. An uploaded one is checked on disk first,
    * because a donor opening this page is exactly who must never see a broken image — the app spec's
    * rule is the name as a wordmark instead. The upload route names files itself, so anything else
@@ -2858,6 +2922,20 @@ ${body}
     return '';
   };
   /**
+   * The logo at the top of an emailed receipt: the one uploaded here, else the masjid's logo from
+   * OpenMasjidOS, else '' and the receipt shows the masjid's name.
+   *
+   * The OpenMasjidOS one is linked from the root of the masjid's public address, where the platform
+   * serves it to anyone. So it needs remote access to be on: a donor's inbox can't open a network
+   * address. It is fetched first because a link to a logo that isn't there is a broken image in every
+   * receipt, and because an email can't show every type of image (fetchPlatformLogo allows those it can).
+   */
+  const receiptLogo = async (logo: string): Promise<string> => {
+    if ((logo ?? '').trim()) return resolveEmailImage(logo);
+    const pub = cachedFabricSite().publicUrl;
+    return pub && (await fetchPlatformLogo()) ? new URL('/api/public/logo', pub).href : '';
+  };
+  /**
    * A receipt's "Date paid" (and a refund's "Date refunded"): Gregorian and Hijri together, on the
    * masjid's clock — its time zone and its 12/24-hour choice (dates.ts formatDateTime).
    *
@@ -2875,14 +2953,14 @@ ${body}
     return 'Card';
   };
   /** Build the Stripe-style receipt context for a recorded donation (from the row + masjid). */
-  const receiptContext = (don: DonationRecord): ReceiptContext => {
+  const receiptContext = async (don: DonationRecord): Promise<ReceiptContext> => {
     const m = store.getMasjid();
     return {
       name: don.donorName || '',
       amountText: formatMoney(don.amountMinor, don.currency),
       campaignTitle: don.campaignTitle || '',
       masjidName: m.name || '',
-      masjidLogo: resolveEmailImage(m.logo),
+      masjidLogo: await receiptLogo(m.logo),
       datePaid: fmtReceiptDate(don.createdAt),
       paymentMethod: paymentMethodLabel(don.cardBrand, don.cardLast4),
       reference: don.paymentIntentId.replace(/^pi_/, '').slice(0, 10).toUpperCase(),
@@ -2928,7 +3006,7 @@ ${body}
     next.setMonth(next.getMonth() + 1);
     next.setDate(Math.min(day, days));
     const rendered = renderMonthlyStarted(store.getEmailReceipt(), {
-      ...receiptContext(don),
+      ...(await receiptContext(don)),
       // DATE ONLY, Gregorian · Hijri, on the masjid's clock: that instant's own day where the masjid
       // is. A time of day on a future charge would promise a precision Stripe does not.
       nextChargeDate: formatDate(next, store.getClock()),
@@ -2945,7 +3023,7 @@ ${body}
     const addr = (don.donorEmail || '').trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(addr)) return { sent: false, retry: false }; // no/invalid email → never sendable
     try {
-      const rendered = renderReceipt(store.getEmailReceipt(), receiptContext(don));
+      const rendered = renderReceipt(store.getEmailReceipt(), await receiptContext(don));
       const res = await fabricEmail({ to: addr, subject: rendered.subject, text: rendered.text, html: rendered.html });
       if (res.sent) return { sent: true, retry: false };
       // Permanent = the recipient is unusable, OR the platform has just told us no mail will ever
@@ -4038,7 +4116,7 @@ ${body}
   // reconciliation is the ultimate backstop). Only when the Fabric is configured.
   if (billingConfigured()) {
     void studentsInfo().catch(() => {});
-    setInterval(() => { void studentsInfo(true); }, 5 * 60_000).unref();
+    setInterval(() => { void studentsInfo(0); }, 5 * 60_000).unref();
     setInterval(() => { void drainTuitionOutbox(); }, 60_000).unref();
   }
 

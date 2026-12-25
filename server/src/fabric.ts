@@ -914,10 +914,11 @@ export interface FabricStripeAccountRef {
 }
 
 /** List the masjid's Stripe accounts from the OS vault (id + label only, NEVER keys) so the
- *  admin can pick one on the Payments screen — keeps install one-click. Server→server,
- *  fail-soft → [] when the Fabric isn't configured / unreachable. Never throws. */
-export async function fetchFabricStripeAccounts(): Promise<FabricStripeAccountRef[]> {
-  if (!config.omosBaseUrl || !config.omosAppSecret) return [];
+ *  admin can pick one on the Payments screen — keeps install one-click. Server→server.
+ *  [] = OpenMasjidOS has given this app none. null = it couldn't be asked, which is NOT the same
+ *  thing and must not be shown as it. Never throws. */
+export async function fetchFabricStripeAccounts(): Promise<FabricStripeAccountRef[] | null> {
+  if (!config.omosBaseUrl || !config.omosAppSecret) return null;
   warnIfCleartextSecret();
   try {
     const ctrl = new AbortController();
@@ -928,15 +929,16 @@ export async function fetchFabricStripeAccounts(): Promise<FabricStripeAccountRe
       redirect: 'error',
     });
     clearTimeout(t);
-    if (!res.ok) return [];
+    if (res.status === 403) return []; // it answered: this app may not use Stripe
+    if (!res.ok) return null;
     const j = (await res.json().catch(() => null)) as { accounts?: unknown } | null;
-    const list = Array.isArray(j?.accounts) ? j!.accounts : [];
-    return list
+    if (!Array.isArray(j?.accounts)) return null;
+    return j.accounts
       .filter((a): a is Record<string, unknown> => !!a && typeof a === 'object' && typeof (a as { id?: unknown }).id === 'string')
       .map((a) => ({ id: String(a.id), label: typeof a.label === 'string' && a.label ? a.label.slice(0, 80) : String(a.id) }));
   } catch (err) {
     log.debug(`Fabric stripe accounts list failed: ${err instanceof Error ? err.message : String(err)}`);
-    return [];
+    return null;
   }
 }
 
