@@ -616,6 +616,8 @@ function DeviceRow({
   const updatable = device.isDeviceOwner !== null;
   const updating = !!device.update && UPDATE_UNDER_WAY.includes(device.update);
   const shown = campaignsForDevice(campaigns, device.id);
+  // Removing this kiosk leaves these aimed at no kiosk, which means every kiosk (server revokeDevice).
+  const onlyHere = campaigns.filter((c) => !c.isMain && c.deviceIds.length === 1 && c.deviceIds[0] === device.id);
   const lastSeen = relativeTime(device.lastSeen);
   const pairedOn = formatDate(device.createdAt, clock);
 
@@ -767,7 +769,7 @@ function DeviceRow({
                 </time>
               </>
             ) : (
-              'Offline'
+              'Hasn’t checked in (a volunteer’s phone never does)'
             )}
             {pairedOn && <> · paired on {figures(pairedOn)}</>}
           </span>
@@ -916,6 +918,13 @@ function DeviceRow({
       {confirming && (
         <p className="hint" id={confirmHintId}>
           Removing unlinks this kiosk — the tablet returns to its pairing screen until you add it again.
+          {onlyHere.length > 0 && (
+            <>
+              {' '}
+              <strong>{onlyHere.map((c) => c.title || 'Untitled appeal').join(', ')}</strong> is set to show only here, so it
+              will show on every kiosk instead. To avoid that, change it in Appeals first.
+            </>
+          )}
         </p>
       )}
 
@@ -1159,6 +1168,8 @@ function PinCard() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState<'' | 'set' | 'cleared'>('');
+  /** Save was pressed on an empty box: ask before taking the PIN off every kiosk. */
+  const [removing, setRemoving] = useState(false);
   const hintId = useId();
 
   const save = async () => {
@@ -1169,6 +1180,11 @@ function PinCard() {
       setErr('Please use 4 to 8 digits, or leave it blank to remove the PIN.');
       return;
     }
+    if (!pin && !removing) {
+      setRemoving(true);
+      return;
+    }
+    setRemoving(false);
     setBusy(true);
     try {
       const res = await setKioskPin(pin);
@@ -1209,17 +1225,31 @@ function PinCard() {
           maxLength={8}
           placeholder="4–8 digits"
           aria-describedby={hintId}
-          onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 8))}
+          onChange={(e) => {
+            setPin(e.target.value.replace(/\D/g, '').slice(0, 8));
+            setRemoving(false);
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') void save();
           }}
         />
       </div>
       {err && <ResultLine ok={false}>{err}</ResultLine>}
+      {removing && (
+        <p className="note-amber" role="status" style={{ marginBlockEnd: '0.7rem' }}>
+          The box is empty, so this takes the PIN off every kiosk, and nobody can open a kiosk’s settings until you set a
+          new one.
+        </p>
+      )}
       <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
-        <button className="btn btn--primary btn--sm" onClick={() => void save()} aria-disabled={busy}>
-          {busy ? 'Saving…' : 'Save PIN'}
+        <button className={`btn btn--sm ${removing ? 'device-danger' : 'btn--primary'}`} onClick={() => void save()} aria-disabled={busy}>
+          {busy ? 'Saving…' : removing ? 'Yes, remove the PIN' : 'Save PIN'}
         </button>
+        {removing && (
+          <button className="btn btn--ghost btn--sm" onClick={() => setRemoving(false)}>
+            Keep the PIN
+          </button>
+        )}
       </div>
       {done === 'set' && <ResultLine ok>PIN saved.</ResultLine>}
       {done === 'cleared' && <ResultLine ok>PIN removed. Kiosk settings are locked until you set a new one.</ResultLine>}

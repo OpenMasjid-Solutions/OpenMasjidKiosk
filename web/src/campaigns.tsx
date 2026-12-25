@@ -360,7 +360,8 @@ function GlobalSettingsCard() {
     try {
       // Only the kiosk-wide subset lives here now; amounts/monthly/thank-you are per-campaign.
       const fresh = await saveGiving({
-        masjidName,
+        // Only when edited here: it is also in Settings, and a tab left open would put the old name back.
+        ...(masjidName !== loaded?.masjidName ? { masjidName } : {}),
         namePolicy,
         emailPolicy,
         maxBrightness,
@@ -786,7 +787,6 @@ function CampaignEditor({
   const [accentColor, setAccentColor] = useState(campaign?.accentColor ?? '');
   const [theme, setTheme] = useState<CampaignTheme>(campaign?.theme ?? 'auto');
   const [backgroundImage, setBackgroundImage] = useState(campaign?.backgroundImage ?? '');
-  const [coverImage, setCoverImage] = useState(campaign?.coverImage ?? '');
   const [logo, setLogo] = useState(campaign?.logo ?? '');
   const [stripeAccountId, setStripeAccountId] = useState(campaign?.stripeAccountId ?? '');
   // Prune any phantom ids (kiosks that were removed since this campaign was last saved) so the chip UI
@@ -812,7 +812,7 @@ function CampaignEditor({
   // Compared with how it opened, so undoing an edit by hand stops the warning too.
   const form = JSON.stringify([
     title, type, description, presets, allowCustom, customMin, customMax, primaryColor, accentColor, theme,
-    backgroundImage, coverImage, logo, stripeAccountId, deviceIds, coverFees, forceCoverFees, monthlyEnabled,
+    backgroundImage, logo, stripeAccountId, deviceIds, coverFees, forceCoverFees, monthlyEnabled,
     donorInfoOn, donorInfoAt, thankYou, live,
   ]);
   const opened = useRef(form);
@@ -932,7 +932,6 @@ function CampaignEditor({
       accentColor,
       theme,
       backgroundImage: backgroundImage.trim(),
-      coverImage: coverImage.trim(),
       logo: logo.trim(),
       presetsMinor,
       allowCustom,
@@ -1014,9 +1013,7 @@ function CampaignEditor({
                   description={description}
                   presetsMinor={previewPresets}
                   allowCustom={allowCustom}
-                  // The reader (and so Monthly) can't take a cross-account campaign — mirror the kiosk,
-                  // which only offers Monthly when the campaign is reader-capable.
-                  monthlyEnabled={monthlyEnabled && !crossAccount}
+                  monthlyEnabled={monthlyEnabled}
                   thankYou={thankYou}
                   currency={currency}
                   primaryColor={primaryColor}
@@ -1119,7 +1116,6 @@ function CampaignEditor({
                       <p className="hint">The kiosk defaults to a bright, vibrant look. Choose Dark for a calm night-time screen.</p>
                     </div>
 
-                    <ImageField id="c-cover" label="Cover image (optional)" hint="Shown on the giving card." value={coverImage} onChange={setCoverImage} />
                     <ImageField id="c-bg" label="Background image (optional)" hint="This tab's full-screen background. Leave empty for the default look." value={backgroundImage} onChange={setBackgroundImage} />
                     {/* The hint used to promise "Leave empty to use your masjid logo", but neither the tablet
                         nor the preview has ever fallen back to one — a blank logo shows nothing and the
@@ -1390,7 +1386,7 @@ function CampaignEditor({
 
                     <div className="field">
                       <label className="label" htmlFor="c-thanks">Custom thank-you for this appeal <span className="faint">(optional)</span></label>
-                      <textarea id="c-thanks" className="input" rows={2} maxLength={500} value={thankYou} placeholder="Leave blank to use your default thank-you." onChange={(e) => setThankYou(e.target.value)} />
+                      <textarea id="c-thanks" className="input" rows={2} maxLength={500} value={thankYou} placeholder="Leave blank for the usual thank-you." onChange={(e) => setThankYou(e.target.value)} />
                     </div>
                   </>
                 )}

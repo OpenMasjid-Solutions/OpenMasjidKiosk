@@ -181,7 +181,8 @@ export function EmailReceiptSection() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([getEmailReceipt(), getMasjid().catch(() => null), getGiving().catch(() => null)])
+    // The masjid details must load too: saving used to skip them when they hadn't, and still say "Saved".
+    Promise.all([getEmailReceipt(), getMasjid(), getGiving().catch(() => null)])
       .then(([r, m, g]) => {
         if (!alive) return;
         setCfg(r);
@@ -190,15 +191,13 @@ export function EmailReceiptSection() {
         setHeading(r.heading);
         setBody(r.body);
         setAccent(r.accent);
-        if (m) {
-          setMasjidState(m);
-          setLogo(m.logo);
-          setCEmail(m.email);
-          setCPhone(m.phone);
-          setCWebsite(m.website);
-          // The masjid's own contact address is the likeliest place an admin wants the sample.
-          setSampleTo((cur) => cur || m.email);
-        }
+        setMasjidState(m);
+        setLogo(m.logo);
+        setCEmail(m.email);
+        setCPhone(m.phone);
+        setCWebsite(m.website);
+        // The masjid's own contact address is the likeliest place an admin wants the sample.
+        setSampleTo((cur) => cur || m.email);
         if (g?.currency) setCurrencyCode(g.currency);
       })
       .catch((e) => alive && setLoadErr(failed(e, 'Couldn’t load the receipt settings.')))
@@ -250,14 +249,11 @@ export function EmailReceiptSection() {
     try {
       const [r, m] = await Promise.all([
         saveEmailReceipt({ enabled, subject, heading, body, accent: isHex(accent) ? accent : '' }),
-        // Only when the masjid details actually loaded. If that read failed, these boxes are empty
-        // because we never knew their values — not because the admin cleared them — and saving
-        // them would wipe the logo and contact line off every receipt.
-        masjid ? saveMasjid({ logo, email: cEmail, phone: cPhone, website: cWebsite }) : Promise.resolve(null),
+        saveMasjid({ logo, email: cEmail, phone: cPhone, website: cWebsite }),
       ]);
       setCfg(r);
       setEnabled(r.enabled);
-      if (m) setMasjidState(m);
+      setMasjidState(m);
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch (e) {

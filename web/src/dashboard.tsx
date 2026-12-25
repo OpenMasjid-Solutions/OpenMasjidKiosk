@@ -79,9 +79,11 @@ export function DashboardSection({ onSetup, onKiosks }: {
   const tuition = useTuitionLink();
 
   const failure = devErr || giftsErr;
-  const total = devErr ? null : devices?.length ?? null;
-  const online = devices?.filter((d) => d.online).length ?? 0;
-  const noKiosks = total === 0;
+  // Volunteers' phones are paired too but never check in, so they can't be called offline.
+  const kiosks = devices?.filter((d) => d.lastSeen);
+  const total = devErr ? null : kiosks?.length ?? null;
+  const online = kiosks?.filter((d) => d.online).length ?? 0;
+  const noKiosks = !devErr && devices?.length === 0;
 
   const waiting = <span className="skeleton" aria-hidden="true" />;
   const money = (pick: (t: DonationsData['totals']) => number): ReactNode =>

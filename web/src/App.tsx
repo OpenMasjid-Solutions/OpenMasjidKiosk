@@ -649,7 +649,7 @@ function SetupForm({ onDone }: { onDone: () => Promise<void> }) {
         </div>
         <h1 className="auth-title">Welcome</h1>
         <p className="auth-sub muted">
-          Set an admin password to manage your kiosk. You can change it later.
+          Set an admin password to manage your kiosk. Keep it somewhere safe: it can’t be changed or reset here.
         </p>
         <form onSubmit={submit}>
           <div className="field">

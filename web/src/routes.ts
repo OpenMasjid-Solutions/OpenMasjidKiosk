@@ -29,7 +29,13 @@ export interface Route {
 export function panelRoute(hash: string): Route {
   const h = hash.replace(/^#/, '');
   const editing = /^campaign\/(.+)$/.exec(h);
-  if (editing) return { tab: 'appeals', monthly: false, campaignId: decodeURIComponent(editing[1]) };
+  if (editing) {
+    try {
+      return { tab: 'appeals', monthly: false, campaignId: decodeURIComponent(editing[1]) };
+    } catch {
+      return { tab: 'appeals', monthly: false, campaignId: '' }; // a cut-off link ("%"): the list, not a crash
+    }
+  }
   const [id, sub] = (MOVED.get(h) ?? h).split('/');
   const tab = TAB_IDS.includes(id) ? (id as Tab) : 'dashboard';
   return { tab, monthly: tab === 'donations' && sub === 'monthly', campaignId: '' };

@@ -961,7 +961,7 @@ function PlanModal({ plan, onUpdated, onClose }: { plan: Plan; onUpdated: (p: Pl
                     <p className="note-danger">
                       This ends <strong>{who}</strong>'s <span className="num">{money(plan.amountMinor)}</span> {figures(every)} donation right now. Stripe
                       won't collect it again and it can't be restarted from here — {who} would have to give monthly at
-                      a kiosk again. To stop only the next payment, pause it instead.
+                      a kiosk again. To stop the payments for a while, pause it instead.
                     </p>
                     <div className="plan-act__row" style={{ marginBlockStart: '0.5rem' }}>
                       <button
