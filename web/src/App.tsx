@@ -67,6 +67,7 @@ import { formatMoney } from './money';
 import { resolveTheme, useOmosAppearanceSync, useOmosLogo, usePrefs, useReadableTheme } from './prefs';
 import { ServerAddress } from './serverAddress';
 import { Brand, Clock, Crescent, figures, ProfileMenu, ResultLine, Scene, Skeleton, useClock } from './ui';
+import { okToLeave } from './unsaved';
 
 const SOURCE_URL = 'https://github.com/OpenMasjid-Solutions/OpenMasjidKiosk';
 
@@ -357,7 +358,11 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
   // live kiosk preview, so it opens in its own browser tab instead of a dialog over the list.
   const [campaignId, setCampaignId] = useState<string>(() => campaignFromHash());
   useEffect(() => {
-    const onHash = () => {
+    const onHash = (e: HashChangeEvent) => {
+      if (!okToLeave()) {
+        history.replaceState(null, '', e.oldURL);
+        return;
+      }
       setTabState(tabFromHash());
       setCampaignId(campaignFromHash());
     };
@@ -365,6 +370,7 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
   const setTab = (t: Tab) => {
+    if (!okToLeave()) return;
     if (typeof location !== 'undefined') history.replaceState(null, '', `${location.pathname}#${t}`);
     setTabState(t);
     setCampaignId(''); // replaceState fires no hashchange, so leave the editor page explicitly

@@ -6,6 +6,8 @@
    tokens.css — no raw hex here. */
 
 html, body { height: 100%; }
+/* Keeps whatever the browser scrolls to (a focused button, a field) above the floating dock, not under it. */
+html { scroll-padding-block-end: 6rem; }
 body {
   margin: 0;
   font-family: var(--font-sans);
@@ -722,6 +724,7 @@ button.status-pill:hover { filter: brightness(1.08); }
      preview do not need a blur behind them. */
   background: var(--color-surface-raised); border: 1px solid var(--color-border);
   border-radius: var(--radius-card); padding: 1.2rem 1.3rem;
+  margin-block-end: 2.5rem; /* Save and Cancel are its last row: well clear of the dock at full scroll */
 }
 .ce-page .modal-body { overflow: visible; max-height: none; padding-inline-end: 0; }
 .ce-page .field { margin-block-end: 1.1rem; }

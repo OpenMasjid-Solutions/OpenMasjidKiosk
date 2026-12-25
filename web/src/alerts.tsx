@@ -14,10 +14,10 @@
  *  it in the table means "who hears about a refund?" is one column to read down, with nothing
  *  hiding elsewhere on the screen.
  *
- *  BUSY NEVER TAKES FOCUS AWAY. Every control that starts a save stays focusable while it runs —
- *  `aria-disabled` plus a guard in `run()`, not `disabled`. Disabling the checkbox a keyboard user
- *  has just ticked with Space drops their focus to the top of the document (the HTML focus-fixup
- *  rule), so every tick in a wide table would have sent them back to the start of the page. */
+ *  BUSY NEVER TAKES FOCUS AWAY, AND NEVER LOSES A CLICK. Every control stays usable while a save
+ *  runs, and what is pressed meanwhile waits its turn in `run()`. Disabling the checkbox a keyboard
+ *  user has just ticked with Space drops their focus to the top of the document (the HTML focus-fixup
+ *  rule), and turning a press away silently left alerts off that the admin believed were on. */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BellRing,
@@ -66,6 +66,7 @@ import {
   toE164Digits,
   type Country,
 } from './phone';
+import { serialQueue } from './serial';
 import { formatDateTime, formatTime, sameDay } from './dates';
 import { figures, ResultLine, Skeleton, useClock } from './ui';
 
@@ -232,7 +233,7 @@ function LastWhatsApp({ rec }: { rec: WhatsAppSendRecord | null }) {
  * pointed at the hours the masjid actually lived through, or the Donations page they go to next
  * will not line up with what this says.
  */
-function SuspectBanner({ w, busy, onDismiss }: { w: SuspectWindow; busy: boolean; onDismiss: () => void }) {
+function SuspectBanner({ w, onDismiss }: { w: SuspectWindow; onDismiss: () => void }) {
   const clock = useClock();
   const oneDay = sameDay(w.from, w.to, clock);
   // Worded from the platform's `cause` rather than guessed, because each one needs a different
@@ -271,8 +272,7 @@ function SuspectBanner({ w, busy, onDismiss }: { w: SuspectWindow; busy: boolean
       <button
         type="button"
         className="btn btn--ghost btn--sm"
-        onClick={() => !busy && onDismiss()}
-        aria-disabled={busy || undefined}
+        onClick={onDismiss}
       >
         I’ve checked — dismiss
       </button>
@@ -344,21 +344,17 @@ function RecipientRow({
   r,
   alerts,
   groupLabels,
-  busy,
-  onPatch,
+  onToggle,
+  onIncludeNames,
   onRemove,
 }: {
   r: AlertRecipient;
   alerts: AlertSetting[];
   groupLabels: Map<string, string>;
-  busy: boolean;
-  onPatch: (patch: { label?: string; alerts?: string[]; includeNames?: boolean }) => void;
+  onToggle: (alertId: string, on: boolean) => void;
+  onIncludeNames: (on: boolean) => void;
   onRemove: () => void;
 }) {
-  const toggle = (id: string, on: boolean) => {
-    const next = on ? [...r.alerts, id] : r.alerts.filter((a) => a !== id);
-    onPatch({ alerts: next });
-  };
   const address = addressLabel(r, groupLabels);
   // What a screen reader calls this row in every control's name — the admin's own name for it when
   // they gave one, otherwise the address.
@@ -383,8 +379,7 @@ function RecipientRow({
             <input
               type="checkbox"
               checked={r.includeNames}
-              aria-disabled={busy || undefined}
-              onChange={(e) => onPatch({ includeNames: e.target.checked })}
+              onChange={(e) => onIncludeNames(e.target.checked)}
             />
             <span>
               Include donor names
@@ -402,8 +397,7 @@ function RecipientRow({
             type="checkbox"
             aria-label={`${who} — ${a.label}`}
             checked={r.alerts.includes(a.id)}
-            aria-disabled={busy || undefined}
-            onChange={(e) => toggle(a.id, e.target.checked)}
+            onChange={(e) => onToggle(a.id, e.target.checked)}
           />
         </td>
       ))}
@@ -415,7 +409,6 @@ function RecipientRow({
           aria-label={`Remove ${who}`}
           data-remove={r.id}
           onClick={onRemove}
-          aria-disabled={busy || undefined}
         >
           <Trash2 size={14} aria-hidden="true" />
         </button>
@@ -438,13 +431,11 @@ function countryForAddress(iso: string): Country | undefined {
 // ── Adding one ───────────────────────────────────────────────────────────────
 function AddRecipient({
   view,
-  busy,
   refreshing,
   onAdd,
   onRecheck,
 }: {
   view: AlertsView;
-  busy: boolean;
   refreshing: boolean;
   /** Resolves true when the recipient was saved — only then is the form cleared. */
   onAdd: (kind: RecipientKind, address: string, label: string) => Promise<boolean>;
@@ -456,6 +447,7 @@ function AddRecipient({
   const [national, setNational] = useState('');
   const [group, setGroup] = useState('');
   const [label, setLabel] = useState('');
+  const [busy, setBusy] = useState(false); // this form's own save, not one elsewhere on the screen
   const addressRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
 
   // START ON THE MASJID'S OWN COUNTRY. The list opens on +1 because it has to open somewhere, and
@@ -498,7 +490,10 @@ function AddRecipient({
     const address = kind === 'email' ? email.trim() : kind === 'phone' ? stored : group;
     // Cleared only once it SAVED. A refusal ("That number needs its country code…") is telling the
     // admin to correct what they typed, and a box that empties itself would make them retype it.
-    if (!(await onAdd(kind, address, label.trim()))) return;
+    setBusy(true);
+    const added = await onAdd(kind, address, label.trim());
+    setBusy(false);
+    if (!added) return;
     // Back to the address box, ready for the next one — and before the now-empty form disables
     // the Add button this focus is sitting on.
     addressRef.current?.focus();
@@ -711,7 +706,11 @@ function PacingPanel({
   }, [view.pacing]);
 
   const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
-  const commit = () => onSave({ minGapMinutes: num(gap), maxPerHour: num(hour), maxPerDay: num(day) });
+  const commit = () => {
+    const p = view.pacing;
+    if (gap === String(p.minGapMinutes) && hour === String(p.maxPerHour) && day === String(p.maxPerDay)) return;
+    onSave({ minGapMinutes: num(gap), maxPerHour: num(hour), maxPerDay: num(day) });
+  };
   const lim = view.pacingLimits;
 
   // readOnly rather than disabled while a save runs: these save on blur, so tabbing out of one
@@ -808,7 +807,10 @@ export function NotificationsSection() {
   const [refreshing, setRefreshing] = useState(false);
 
   const alive = useRef(true);
-  const busyRef = useRef(false);
+  const queue = useRef(serialQueue());
+  const queued = useRef(0);
+  /** The newest answer from the server, for a queued change to build on (state is a render behind). */
+  const latest = useRef<AlertsView | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   /** Where focus goes once a removal has re-rendered: a recipient id (its Remove button), '' for the
@@ -828,7 +830,7 @@ export function NotificationsSection() {
       .then((v) => {
         if (!alive.current) return;
         setLoadErr('');
-        setView(v);
+        show(v);
       })
       .catch((e) => {
         if (!alive.current) return;
@@ -865,40 +867,62 @@ export function NotificationsSection() {
   const groupLabels = useMemo(() => new Map((view?.groups ?? []).map((g) => [g.id, g.label])), [view?.groups]);
 
   /** Every mutation returns the whole view, so the screen can never drift from the server.
-   *  Resolves true when the save went through. One at a time: the controls stay focusable while
-   *  one runs (see the file comment), so this is where a second press is turned away. */
+   *  Resolves true when the save went through. One at a time, in the order they were pressed. */
   const run = async (fn: () => Promise<AlertsView>): Promise<boolean> => {
-    if (busyRef.current) return false;
-    busyRef.current = true;
+    if (queued.current++ === 0) setErr(''); // not later: a queued save must not wipe the last one's error
     setBusy(true);
-    setErr('');
     try {
-      setView(await fn());
-      return true;
-    } catch (e) {
-      setErr(errorText(e, 'Couldn’t save that. Please try again.'));
-      // Put the screen back to what the server actually holds, so it never shows a refused value.
-      await getAlerts()
-        .then(setView)
-        .catch(() => {});
-      return false;
+      return await queue.current(async () => {
+        try {
+          show(await fn());
+          return true;
+        } catch (e) {
+          setErr(errorText(e, 'Couldn’t save that. Please try again.'));
+          // Put the screen back to what the server actually holds, so it never shows a refused value.
+          await getAlerts()
+            .then(show)
+            .catch(() => {});
+          return false;
+        }
+      });
     } finally {
-      busyRef.current = false;
-      setBusy(false);
+      if (--queued.current === 0) setBusy(false);
     }
   };
 
+  const show = (v: AlertsView) => {
+    latest.current = v;
+    setView(v);
+  };
+
+  /** The whole list is what gets saved, so it is built when its turn comes: built at the press, a
+   *  second quick tick would send a list without the first and undo it. */
+  const toggleAlert = (r: AlertRecipient, alertId: string, on: boolean) =>
+    run(() => {
+      const now = latest.current?.recipients.find((x) => x.id === r.id)?.alerts ?? r.alerts;
+      const rest = now.filter((a) => a !== alertId);
+      return updateAlertRecipient(r.id, { alerts: on ? [...rest, alertId] : rest });
+    });
+
+  // Both say where focus goes only when their turn comes: an earlier save's answer would use it up.
   const remove = async (id: string) => {
-    const list = view?.recipients ?? [];
-    const i = list.findIndex((x) => x.id === id);
-    const neighbour = list[i + 1] ?? list[i - 1];
-    pendingFocus.current = neighbour ? neighbour.id : '';
-    if (!(await run(() => removeAlertRecipient(id)))) pendingFocus.current = null;
+    const removed = await run(async () => {
+      const list = latest.current?.recipients ?? [];
+      const i = list.findIndex((x) => x.id === id);
+      if (i < 0 && latest.current) return latest.current; // pressed twice: already gone
+      const neighbour = list[i + 1] ?? list[i - 1];
+      pendingFocus.current = neighbour ? neighbour.id : '';
+      return removeAlertRecipient(id);
+    });
+    if (!removed) pendingFocus.current = null;
   };
 
   const dismiss = async (from: number) => {
-    pendingFocus.current = '';
-    if (!(await run(() => dismissSuspectWindow(from)))) pendingFocus.current = null;
+    const dismissed = await run(() => {
+      pendingFocus.current = '';
+      return dismissSuspectWindow(from);
+    });
+    if (!dismissed) pendingFocus.current = null;
   };
 
   const recheck = async () => {
@@ -906,7 +930,7 @@ export function NotificationsSection() {
     setRefreshing(true);
     try {
       const v = await refreshWhatsApp();
-      setView(v);
+      show(v);
       // Ready now: the note goes, and this button with it — keep focus in the section, not the page.
       if (!whatsappNote(v.whatsapp)) headingRef.current?.focus();
     } catch {
@@ -927,7 +951,7 @@ export function NotificationsSection() {
       // The test writes each WhatsApp row's "last message" record — a refusal lands on the row
       // that caused it — so re-read, or the rows would still be describing the message before.
       getAlerts()
-        .then((v) => alive.current && setView(v))
+        .then((v) => alive.current && show(v))
         .catch(() => {});
     } catch (e) {
       setTestResult({ tone: 'bad', text: errorText(e, 'Couldn’t send the test. Please try again.') });
@@ -975,7 +999,7 @@ export function NotificationsSection() {
           )}
 
           {view.suspectWindows.map((w) => (
-            <SuspectBanner key={w.from} w={w} busy={busy} onDismiss={() => void dismiss(w.from)} />
+            <SuspectBanner key={w.from} w={w} onDismiss={() => void dismiss(w.from)} />
           ))}
 
           {waNote && (
@@ -1028,7 +1052,6 @@ export function NotificationsSection() {
                         type="checkbox"
                         aria-label={`OpenMasjidOS — ${a.label}`}
                         checked={a.os}
-                        aria-disabled={busy || undefined}
                         onChange={(e) => void run(() => setAlertRelay(a.id, e.target.checked))}
                       />
                     </td>
@@ -1042,8 +1065,8 @@ export function NotificationsSection() {
                     r={r}
                     alerts={view.alerts}
                     groupLabels={groupLabels}
-                    busy={busy}
-                    onPatch={(patch) => void run(() => updateAlertRecipient(r.id, patch))}
+                    onToggle={(alertId, on) => void toggleAlert(r, alertId, on)}
+                    onIncludeNames={(on) => void run(() => updateAlertRecipient(r.id, { includeNames: on }))}
                     onRemove={() => void remove(r.id)}
                   />
                 ))}
@@ -1073,7 +1096,6 @@ export function NotificationsSection() {
 
           <AddRecipient
             view={view}
-            busy={busy}
             refreshing={refreshing}
             onAdd={(k, a, l) => run(() => addAlertRecipient(k, a, l))}
             onRecheck={() => void recheck()}

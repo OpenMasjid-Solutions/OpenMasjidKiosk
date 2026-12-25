@@ -19,6 +19,8 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "noEmit": true,
+    // For the panel modules under test that touch `window`.
+    "lib": ["ES2022", "DOM"],
     // The base config pins `rootDir` to `src` because that is what shapes `dist`. Nothing is
     // emitted here, and two tests deliberately reach into `web/` — `theme-contrast.test.ts` reads
     // the design tokens, `refund-amount.test.ts` imports the currency arithmetic — because the

@@ -66,6 +66,7 @@ import {
 } from './contrast';
 import { factor, formatMoney, symbolFor, toMajorStr, toMinor } from './money';
 import { ResultLine, safeImageUrl, Skeleton, Toggle, useClock } from './ui';
+import { okToLeave, setUnsaved } from './unsaved';
 
 const MAX_PRESETS = 6;
 
@@ -159,6 +160,16 @@ export function CampaignsSection() {
 
   useEffect(() => {
     void reload();
+    // The editor is another tab, so a campaign saved there is only on this list once it asks again.
+    const back = () => {
+      if (document.visibilityState === 'visible') void reload();
+    };
+    window.addEventListener('focus', back);
+    document.addEventListener('visibilitychange', back);
+    return () => {
+      window.removeEventListener('focus', back);
+      document.removeEventListener('visibilitychange', back);
+    };
   }, [reload]);
 
   // A real retry. The failure line used to promise "trying again shortly", but the list only ever
@@ -790,6 +801,16 @@ function CampaignEditor({
   const deleteRef = useReturnFocus(confirmingDel);
   const tabRefs = useRef<Partial<Record<CampaignTabId, HTMLButtonElement | null>>>({});
 
+  // Compared with how it opened, so undoing an edit by hand stops the warning too.
+  const form = JSON.stringify([
+    title, type, description, presets, allowCustom, customMin, customMax, primaryColor, accentColor, theme,
+    backgroundImage, coverImage, logo, stripeAccountId, deviceIds, coverFees, forceCoverFees, monthlyEnabled,
+    donorInfoOn, donorInfoAt, thankYou, live,
+  ]);
+  const opened = useRef(form);
+  useEffect(() => setUnsaved(form !== opened.current), [form]);
+  useEffect(() => () => setUnsaved(false), []);
+
   // Keep the local fee state honest with the type→fee rule as the admin switches type, so the labels
   // match what the server will actually save (the server re-derives authoritatively via deriveFees).
   useEffect(() => {
@@ -923,6 +944,7 @@ function CampaignEditor({
     try {
       if (editing && campaign) await updateCampaign(campaign.id, patch);
       else await createCampaign(patch);
+      setUnsaved(false);
       onSaved(); // parent closes + re-hydrates; this component unmounts
     } catch (e) {
       setErr(errorText(e));
@@ -936,6 +958,7 @@ function CampaignEditor({
     setDel(true);
     try {
       await deleteCampaign(campaign.id);
+      setUnsaved(false);
       onSaved();
     } catch (e) {
       setErr(errorText(e));
@@ -1372,7 +1395,7 @@ function CampaignEditor({
                   <span />
                 )}
                 <div className="row" style={{ gap: '0.4rem' }}>
-                  <button className="btn btn--ghost btn--sm" onClick={onClose} disabled={busy || del}>
+                  <button className="btn btn--ghost btn--sm" onClick={() => okToLeave() && onClose()} disabled={busy || del}>
                     Cancel
                   </button>
                   <button className="btn btn--primary btn--sm" onClick={() => void save()} aria-disabled={busy || del}>

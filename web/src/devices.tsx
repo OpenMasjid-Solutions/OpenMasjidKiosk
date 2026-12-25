@@ -60,6 +60,7 @@ import {
   type RemoteInfo,
 } from './api';
 import { BASE, withBase } from './base';
+import { versionNewer } from './changelog';
 import { DEFAULT_CAMPAIGN_ACCENT } from './contrast';
 import { formatDate, formatDateTime, relativeTime } from './dates';
 import { Modal } from './modal';
@@ -581,7 +582,7 @@ function DeviceRow({
     (target === 'name' ? nameBtnRef : removeBtnRef).current?.focus();
   }, [editing, confirming]);
 
-  const outOfDate = !!serverVersion && !!device.appVersion && device.appVersion !== serverVersion;
+  const outOfDate = !!serverVersion && !!device.appVersion && versionNewer(serverVersion, device.appVersion);
   const shown = campaignsForDevice(campaigns, device.id);
   const lastSeen = relativeTime(device.lastSeen);
   const pairedOn = formatDate(device.createdAt, clock);

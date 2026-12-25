@@ -45,15 +45,15 @@ function readVersion(): string {
  * halves matter, and this is why:
  *
  * `latestAppVersion` (this value) is what the heartbeat tells a tablet, and the tablet decides an
- * update is available by plain string inequality against its own versionName. Suffix only the APK
- * and a dev tablet running 0.10.1-dev would compare itself against a server saying 0.10.1 —
- * permanently "update available", including immediately after updating. Suffixing both keeps the
- * comparison honest in all four combinations:
+ * update is available when that is NEWER than its own versionName (a prerelease is older than its
+ * release). Suffix only the APK and a dev tablet running 0.10.1-dev would compare itself against a
+ * server saying 0.10.1 — permanently "update available", including immediately after updating.
+ * Suffixing both keeps the comparison honest:
  *
  *   dev server + dev tablet        0.10.1-dev vs 0.10.1-dev   equal    → no update offered
  *   stable server + stable tablet  0.10.1     vs 0.10.1       equal    → no update offered
- *   dev server + stable tablet     0.10.1-dev vs 0.10.1       differ   → offered (correct)
- *   stable server + dev tablet     0.10.1     vs 0.10.1-dev   differ   → offered (correct)
+ *   dev server + stable tablet     0.10.1-dev vs 0.10.1       older    → no update offered
+ *   stable server + dev tablet     0.10.1     vs 0.10.1-dev   newer    → offered (correct)
  *
  * Empty on the stable channel, so a release is byte-for-byte what it was before this existed.
  * Pure and exported so the rule is unit-tested rather than asserted in a comment.

@@ -3,10 +3,12 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { versionNewer } from '../../web/src/changelog';
 import { applyVersionSuffix } from './config';
 
 // The update-channel suffix. This value is what the heartbeat reports as `latestAppVersion`, and
-// the tablet decides an update is available by plain string inequality against its own APK
+// the tablet decides an update is available when that is newer than its own APK
 // versionName — which CI stamps with the SAME suffix. These tests pin the arithmetic of that
 // comparison, because getting it wrong is silent: a dev tablet would either nag forever or never
 // be offered anything at all.
@@ -29,9 +31,8 @@ test('the dev channel appends its suffix', () => {
 });
 
 test('all four server/tablet combinations compare the way the update check needs', () => {
-  // The tablet's rule, verbatim from MaintenanceScreen.kt:
-  //   updateAvailable = latestAppVersion != appVersion
-  const offered = (server: string, tablet: string) => server !== tablet;
+  // The panel's rule; the tablet's own copy (AppVersion.kt) has the same cases in its test.
+  const offered = versionNewer;
   const V = '0.10.1';
   const stableServer = applyVersionSuffix(V, '');
   const devServer = applyVersionSuffix(V, '-dev');
@@ -40,8 +41,20 @@ test('all four server/tablet combinations compare the way the update check needs
 
   assert.equal(offered(devServer, devApk), false, 'a current dev tablet must NOT be nagged');
   assert.equal(offered(stableServer, stableApk), false, 'a current stable tablet must NOT be nagged');
-  assert.equal(offered(devServer, stableApk), true, 'a stable tablet on a dev server should be offered the dev APK');
+  assert.equal(offered(devServer, stableApk), false, 'the dev build of a version comes before its release');
   assert.equal(offered(stableServer, devApk), true, 'a dev tablet on a stable server should be offered the stable APK');
+});
+
+test('an update is offered only when the server has a NEWER app', () => {
+  // The reported case: v0.14.0 was offered as an "update" to a tablet already on 0.15.0-dev.
+  assert.equal(versionNewer('0.14.0', '0.15.0-dev.3'), false);
+  assert.equal(versionNewer('0.15.0-dev.3', '0.14.0'), true);
+  assert.equal(versionNewer('0.15.0-dev.10', '0.15.0-dev.9'), true);
+  assert.equal(versionNewer('0.15.0', '0.15.0-dev.10'), true);
+  assert.equal(versionNewer('0.15.0', '0.15.0'), false);
+  // And that is the rule the Devices page uses.
+  const devices = readFileSync(new URL('../../web/src/devices.tsx', import.meta.url), 'utf8');
+  assert.match(devices, /const outOfDate = .*versionNewer\(serverVersion, device\.appVersion\);/);
 });
 
 test('this is the bug the pairing exists to avoid: suffixing only the APK nags forever', () => {
