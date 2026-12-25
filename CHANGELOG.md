@@ -7,7 +7,7 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
-### Next development build
+### 0.15.0-dev.4
 **Update the tablets and volunteers' phones after installing this build.**
 
 - **Changed: a simpler admin panel, with the same names as the other OpenMasjid apps.**
