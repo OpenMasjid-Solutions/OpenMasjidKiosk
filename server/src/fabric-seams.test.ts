@@ -6,6 +6,7 @@
 // masjid's logo on receipts, and the way back to the dashboard. Run against the real server.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { osAddress, pairLink } from '../../web/src/osAddress';
 import { studentsState } from './students';
 import { GOOD, boot, call, eventually, platform, platformUrl, sessionCookie, shutDown } from './testing/harness';
 
@@ -125,6 +126,23 @@ test('a receipt carries the OpenMasjidOS logo only when no other is set and ther
   } finally {
     platform.logo = null;
   }
+});
+
+test('links to OpenMasjidOS keep the name the admin came by, and the right root from outside', () => {
+  const at = (hostname: string, origin = `https://${hostname}`) => ({ hostname, origin });
+  const lan = 'http://192.168.1.5:8080';
+  assert.equal(osAddress(lan, '/settings/payments', at('masjid.local'), ''), 'http://masjid.local:8080/settings/payments');
+  assert.equal(osAddress('http://omos.example.org', '/', at('10.0.0.2'), ''), 'http://omos.example.org/');
+  assert.equal(osAddress('', '/settings/remote', at('omos.example.org'), '/kiosk'), 'https://omos.example.org/settings/remote');
+  assert.equal(osAddress('', '/', at('10.0.0.2'), ''), '', 'standalone: nowhere to go');
+});
+
+test('the pairing link carries the address and nothing else', () => {
+  assert.equal(
+    pairLink('https://omos.example.org/kiosk', 'https://omos.example.org/kiosk/new?app=missing'),
+    'intent://pair?server=https%3A%2F%2Fomos.example.org%2Fkiosk#Intent;scheme=openmasjidkiosk;package=org.openmasjidos.kiosk;' +
+      'S.browser_fallback_url=https%3A%2F%2Fomos.example.org%2Fkiosk%2Fnew%3Fapp%3Dmissing;end',
+  );
 });
 
 test('the dashboard’s network address is given on the network and never from outside', slow, async () => {

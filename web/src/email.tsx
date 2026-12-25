@@ -33,6 +33,8 @@ import { withBase } from './base';
 import { readableOn } from './contrast';
 import { formatDateTime } from './dates';
 import { factor, formatMoney } from './money';
+import { OsText } from './osLink';
+import { useOmosLogo } from './prefs';
 import { ResultLine, Skeleton, Toggle, useClock } from './ui';
 
 // Must equal ACCENT_DEFAULT in server/src/email.ts — the preview is only worth looking at if it is
@@ -69,7 +71,7 @@ function OutcomeLine({ outcome }: { outcome: Outcome }) {
   if (!outcome) return null;
   return (
     <>
-      <ResultLine ok={outcome.ok}>{outcome.text}</ResultLine>
+      <ResultLine ok={outcome.ok}><OsText text={outcome.text} /></ResultLine>
       {outcome.detail && (
         <details className="tech-details">
           <summary>Technical details</summary>
@@ -130,7 +132,7 @@ function StatusLine({ tone, text }: { tone: 'ok' | 'warn' | 'info'; text: string
   return (
     <p className={`result result--${tone}`}>
       <Icon size={15} aria-hidden="true" />
-      <span>{text}</span>
+      <span><OsText text={text} /></span>
     </p>
   );
 }
@@ -145,6 +147,7 @@ export function EmailReceiptSection() {
   const [body, setBody] = useState('');
   const [accent, setAccent] = useState('');
   const [logo, setLogo] = useState('');
+  const osLogo = useOmosLogo();
   const [cEmail, setCEmail] = useState('');
   const [cPhone, setCPhone] = useState('');
   const [cWebsite, setCWebsite] = useState('');
@@ -348,7 +351,8 @@ export function EmailReceiptSection() {
   // The masjid's own currency, scaled by ITS decimals — "£50", "KWD 50" — never a hardcoded "$50.00".
   const sampleAmount = formatMoney(50 * factor(currency), currency);
   const vars = { name: 'Yusuf', amount: sampleAmount, campaign: 'General Fund', masjid: masjidName };
-  const logoSrc = logo ? (/^https?:\/\//i.test(logo) ? logo : withBase(logo)) : '';
+  // With none uploaded here, receipts carry the masjid's logo from OpenMasjidOS (index.ts receiptLogo).
+  const logoSrc = /^https?:\/\//i.test(logo) ? logo : logo || osLogo ? withBase(logo || osLogo) : '';
   // The sample uses the design as SAVED (the server renders it), so say so when the form holds changes
   // the sample would not show.
   const designDirty =
@@ -477,7 +481,10 @@ export function EmailReceiptSection() {
                   }}
                 />
               </div>
-              <span className="hint" id="er-logo-hint">Shown at the top of the receipt. Only loads in email when your kiosk is reachable over the internet (remote access).</span>
+              <span className="hint" id="er-logo-hint">
+                {!logo && osLogo ? 'This is your logo from OpenMasjidOS. Upload another to use it here instead. ' : 'Shown at the top of the receipt. '}
+                It only shows in an email when remote access is on.
+              </span>
               <OutcomeLine outcome={logoErr} />
             </div>
 

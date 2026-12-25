@@ -426,7 +426,13 @@ html[dir="rtl"] { --align-start: right; --align-end: left; text-align: right; }
   box-shadow: inset 0 0 0 1px var(--color-gold);
 }
 .banner .badge { flex: none; }
-.banner a { font-weight: 600; text-decoration: underline; }
+.banner a, .os-link, .note-danger a { font-weight: 600; text-decoration: underline; }
+.os-link svg { vertical-align: -0.1em; }
+.note-danger a { color: inherit; }
+.banner--danger {
+  background: linear-gradient(var(--color-danger-subtle), var(--color-danger-subtle)), var(--color-surface-raised);
+  box-shadow: inset 0 0 0 1px var(--color-danger);
+}
 .empty-actions, .quick-links { flex-wrap: wrap; justify-content: center; }
 
 /* ── Stat tiles (dashboard + donations) ─────────────────────────────────────── */

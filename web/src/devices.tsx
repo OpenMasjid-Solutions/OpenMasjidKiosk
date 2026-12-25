@@ -69,6 +69,7 @@ import { versionNewer } from './changelog';
 import { DEFAULT_CAMPAIGN_ACCENT } from './contrast';
 import { formatDate, formatDateTime, relativeTime } from './dates';
 import { Modal } from './modal';
+import { OsText } from './osLink';
 import { RemoteScreenModal } from './remoteScreen';
 import { CopyableAddress, ServerAddress } from './serverAddress';
 import { figures, ResultLine, Skeleton, Toggle, useClock } from './ui';
@@ -406,9 +407,7 @@ function RemoteAdopt() {
         </div>
         <p className="empty-title">Remote access isn't on yet</p>
         <p className="muted" style={{ maxWidth: '32rem', lineHeight: 1.55 }}>
-          To pair a tablet at another site, first turn on <strong>Remote access</strong> in{' '}
-          <strong>OpenMasjidOS → Settings</strong>, and switch it on for <strong>OpenMasjid Kiosk</strong> there. Then
-          check again here — the internet address to type on the tablet will appear.
+          <OsText text="To pair a tablet at another site, first turn it on in OpenMasjidOS → Settings → Remote access, and switch it on for OpenMasjid Kiosk there. Then check again here — the internet address to type on the tablet will appear." />
         </p>
         <button type="button" className="btn btn--ghost btn--sm" onClick={() => void recheck()} aria-disabled={checking}>
           {checking ? 'Checking…' : 'Check again'}

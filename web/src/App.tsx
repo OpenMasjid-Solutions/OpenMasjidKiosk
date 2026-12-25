@@ -54,9 +54,12 @@ import {
 } from './api';
 import { withBase, stripBase } from './base';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock } from './locale';
+import { pairLink } from './osAddress';
+import { osUrl, setDashboardUrl } from './osLink';
 import { resolveTheme, useOmosAppearanceSync, useOmosLogo, usePrefs, useReadableTheme } from './prefs';
 import { panelRoute, type Tab } from './routes';
 import { ServerAddress } from './serverAddress';
+import { tuitionStatus, useTuitionLink } from './tuition';
 import { Brand, Clock, Crescent, ProfileMenu, ResultLine, Scene, Skeleton } from './ui';
 import { okToLeave } from './unsaved';
 
@@ -128,7 +131,10 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void Promise.allSettled([getAppInfo().then(setApp), reloadSession()]).then(() => setLoaded(true));
+    void Promise.allSettled([getAppInfo().then((info) => {
+      setDashboardUrl(info.dashboardUrl);
+      setApp(info);
+    }), reloadSession()]).then(() => setLoaded(true));
   }, [reloadSession]);
 
   // An admin call came back 401 — almost always an SSO session that ran out while the panel sat open
@@ -468,6 +474,7 @@ function SettingsTab({ app, session, embedded }: { app: AppInfo | null; session:
       ? 'Connected'
       : 'Set up, but not answering right now — check OpenMasjidOS is running'
     : 'Not connected to OpenMasjidOS';
+  const tuition = useTuitionLink(embedded);
 
   return (
     <>
@@ -492,6 +499,12 @@ function SettingsTab({ app, session, embedded }: { app: AppInfo | null; session:
             <span className="kv-k">OpenMasjidOS</span>
             <span className="kv-v">{platform}</span>
           </div>
+          {tuition && (
+            <div className="kv-row">
+              <span className="kv-k">OpenMasjid Students</span>
+              <span className="kv-v">{tuitionStatus(tuition)}</span>
+            </div>
+          )}
           <div className="kv-row">
             <span className="kv-k">Signed in as</span>
             <span className="kv-v">{session.sso.username ?? 'Local admin'}</span>
@@ -581,6 +594,7 @@ function SsoPrompt({ onDone, remote, down }: { onDone: () => Promise<void>; remo
         <button className="btn btn--primary btn--block" onClick={() => void check()} aria-disabled={busy}>
           {busy ? 'Checking…' : down ? 'Try again' : 'I’ve signed in — continue'}
         </button>
+        {!down && <DashboardLink />}
         {notYet && (
           <ResultLine ok={false}>
             {down
@@ -591,6 +605,16 @@ function SsoPrompt({ onDone, remote, down }: { onDone: () => Promise<void>; remo
       </section>
     </div>
   );
+}
+
+/** To the OpenMasjidOS dashboard, where signing in happens. Nothing when there isn't one. */
+function DashboardLink() {
+  const href = osUrl();
+  return href ? (
+    <a className="btn btn--ghost btn--block" href={href}>
+      <LayoutDashboard size={16} aria-hidden="true" /> OpenMasjidOS dashboard
+    </a>
+  ) : null;
 }
 
 function SetupForm({ onDone }: { onDone: () => Promise<void> }) {
@@ -707,6 +731,7 @@ function LoginForm({ sso, onDone }: { sso: Session['sso'] | undefined; onDone: (
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
+        {sso?.enabled && sso.reachable && <DashboardLink />}
       </section>
     </div>
   );
@@ -760,6 +785,38 @@ function MasjidMark({ name, fallback }: { name: string; fallback: ReactNode }) {
     );
   }
   return <>{fallback}</>;
+}
+
+/**
+ * "Open and pair": opens the app on this tablet with the server's address filled in, so all that is
+ * left to type is the code. Only offered where it can work. A tablet's Chrome asks for desktop pages
+ * and calls itself Linux, so a Linux with a touch screen counts as one; a computer is told where to look.
+ */
+function OpenAndPair() {
+  const android = /Android/i.test(navigator.userAgent) || (/Linux/i.test(navigator.userAgent) && navigator.maxTouchPoints > 0);
+  // The browser comes back here when the app isn't on the tablet, or is too old to know the link.
+  const missing = new URLSearchParams(location.search).get('app') === 'missing';
+  if (/^(localhost|127\.|\[::1\])/i.test(location.hostname)) return null;
+  if (!android) {
+    return <p className="setup-step__sub">Open this page on the tablet and it can fill in the address for you.</p>;
+  }
+  const here = `${location.origin}${withBase('/')}`.replace(/\/$/, '');
+  return (
+    <>
+      {missing && (
+        <ResultLine ok={false}>
+          The Kiosk app isn’t on this tablet yet, or it’s an older one. Download and install it in steps 1 and 2, then tap
+          Open and pair again.
+        </ResultLine>
+      )}
+      <div className="download-row">
+        <a className="btn btn--primary" href={pairLink(here, `${here}/new?app=missing`)}>
+          <Tablet size={17} aria-hidden="true" /> Open and pair
+        </a>
+        <span className="hint">Fills in this server’s address. You still type the code.</span>
+      </div>
+    </>
+  );
 }
 
 function NewPage({ app }: { app: AppInfo | null }) {
@@ -882,6 +939,7 @@ function NewPage({ app }: { app: AppInfo | null }) {
                 code, then type it into the app along with this server’s address (no camera needed — the code expires
                 after 10 minutes and works once).
               </p>
+              {isKiosk && secure && <OpenAndPair />}
               {secure ? (
                 <div style={{ marginBlockStart: '0.7rem' }}>
                   <ServerAddress device={device} />

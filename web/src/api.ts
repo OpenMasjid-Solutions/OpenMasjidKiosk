@@ -25,6 +25,8 @@ export interface AppInfo {
   mobileApkAvailable: boolean;
   mobileApkDownloadPath: string;
   mobileApkFilename: string;
+  /** OpenMasjidOS on the masjid's network; '' standalone, and from outside (see osAddress.ts). */
+  dashboardUrl: string;
 }
 
 export interface Session {
@@ -418,12 +420,16 @@ export interface CreateLocationAddress {
 }
 
 /** The full picture the Payments screen renders from. */
+export type AccountsProblem = '' | 'none' | 'unreachable';
+
 export interface PaymentsStatus {
   /** Running embedded under OpenMasjidOS (so the Fabric account picker is available). */
   embedded: boolean;
   fabric: {
     available: boolean;
     accounts: StripeAccountRef[];
+    /** Why there are none: OpenMasjidOS gave this app none, or it couldn't be asked. */
+    problem: AccountsProblem;
     chosenId: string;
     status: StripePublicStatus | null;
   };
@@ -823,6 +829,7 @@ export interface CampaignsData {
   /** The paired kiosks a campaign can be targeted at ("show on which kiosk"). */
   devices: { id: string; name: string }[];
   accounts: StripeAccountRef[];
+  accountsProblem: AccountsProblem;
   /** The reader (primary) account id; a campaign on a different account is keyed-entry only. */
   primaryAccountId: string;
   /** A Stripe account is configured on this device (the standalone fallback). */
@@ -830,6 +837,22 @@ export interface CampaignsData {
   /** Kiosk-wide bottom tagline (shown on the giving screen), so the campaign preview can mirror it. */
   footerText: string;
 }
+
+/** How tuition stands with OpenMasjid Students. */
+export interface TuitionLink {
+  state: 'ready' | 'off' | 'not-installed' | 'unreachable' | 'standalone';
+  schoolName: string;
+  currency: string;
+  /** Students' own policy: the payer covers the card fee. */
+  payerCoversFee: boolean;
+  /** Whether both apps take money with the same Stripe account. 'unknown' is never shown as a problem. */
+  account: 'same' | 'different' | 'unknown';
+  accountLabel: string;
+  /** '' when this app wasn't given that account, so doesn't know its name. */
+  studentsAccountLabel: string;
+  hasAppeal: boolean;
+}
+export const getTuitionLink = () => request<TuitionLink>('/api/admin/tuition');
 
 export const getCampaigns = () => request<CampaignsData>('/api/admin/campaigns');
 

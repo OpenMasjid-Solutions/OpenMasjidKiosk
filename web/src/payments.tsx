@@ -45,6 +45,7 @@ import {
 } from './api';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock, type ClockSettings } from './locale';
 import { formatDateTime, formatTime, hijriDate } from './dates';
+import { OsText } from './osLink';
 import { ResultLine, Skeleton, useClock } from './ui';
 
 /** "test mode" / "live mode" / "" — empty when the mode is unknown, so callers can drop it. */
@@ -232,7 +233,7 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
   const fabric = status.fabric;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Failure>(null);
-  const [showManual, setShowManual] = useState(!fabric.available);
+  const [showManual, setShowManual] = useState(!status.embedded);
   // Whether the account's status line is news (see ManualKeys): announced after a pick, silent when
   // it is just how things stand on opening Settings.
   const [justChose, setJustChose] = useState(false);
@@ -247,6 +248,19 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
     try {
       onStatus(await setStripeAccount(id));
       setJustChose(true);
+    } catch (e) {
+      setErr(failureOf(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const recheck = async () => {
+    if (busy) return;
+    setErr(null);
+    setBusy(true);
+    try {
+      onStatus(await getPayments());
     } catch (e) {
       setErr(failureOf(e));
     } finally {
@@ -281,10 +295,33 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
             <ResultLine key={justChose ? 'chosen' : 'standing'} ok={fabric.status.configured} live={justChose}>
               {fabric.status.configured
                 ? `Connected${modeLabel(fabric.status.mode) ? ` in ${modeLabel(fabric.status.mode)}` : ''}.`
-                : 'This account has no keys yet — add them in OpenMasjidOS → Settings → Payments.'}
+                : <OsText text="This account has no keys yet — add them in OpenMasjidOS → Settings → Payments." />}
             </ResultLine>
           )}
-          <p className="hint" style={{ marginBlockStart: '0.6rem' }}>Add or manage Stripe accounts in OpenMasjidOS → Settings → Payments.</p>
+          <p className="hint" style={{ marginBlockStart: '0.6rem' }}>
+            <OsText text="Add or manage Stripe accounts in OpenMasjidOS → Settings → Payments." />
+          </p>
+        </>
+      ) : status.embedded ? (
+        <>
+          <ResultLine ok={false} live={false}>
+            <OsText
+              text={
+                fabric.problem === 'unreachable'
+                  ? 'OpenMasjidOS didn’t answer, so we can’t show its Stripe accounts. Check it’s running, then check again.'
+                  : 'OpenMasjidOS hasn’t given Kiosk a Stripe account yet. Give it one in OpenMasjidOS → Settings → Payments, then check again.'
+              }
+            />
+          </ResultLine>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            style={{ marginBlockStart: '0.6rem' }}
+            onClick={() => void recheck()}
+            aria-disabled={busy}
+          >
+            {busy ? 'Checking…' : 'Check again'}
+          </button>
         </>
       ) : (
         <p className="hint" style={{ marginBlockEnd: '0.6rem' }}>
@@ -294,7 +331,7 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
 
       <FailureLine failure={err} />
 
-      {fabric.available && (
+      {status.embedded && (
         <button
           className="btn btn--ghost btn--sm pay-disclose"
           onClick={() => setShowManual((v) => !v)}

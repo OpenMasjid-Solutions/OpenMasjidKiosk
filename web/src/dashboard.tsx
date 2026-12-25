@@ -14,6 +14,7 @@ import { errorText, getDevices, getDonations, getPayments, type Device, type Don
 import { withBase } from './base';
 import { DonationModal, DonationRow, StatTile } from './donations';
 import { formatMoney } from './money';
+import { MismatchText, useTuitionLink } from './tuition';
 import { ResultLine, Skeleton, useClock } from './ui';
 
 export function DashboardSection({ onSetup, onKiosks }: {
@@ -75,6 +76,8 @@ export function DashboardSection({ onSetup, onKiosks }: {
     if (alive.current) setRetrying(false);
   };
 
+  const tuition = useTuitionLink();
+
   const failure = devErr || giftsErr;
   const total = devErr ? null : devices?.length ?? null;
   const online = devices?.filter((d) => d.online).length ?? 0;
@@ -100,6 +103,12 @@ export function DashboardSection({ onSetup, onKiosks }: {
           <span>
             Kiosks can’t take donations yet. Connect your Stripe account in <a href="#settings">Settings</a>.
           </span>
+        </p>
+      )}
+
+      {tuition?.hasAppeal && tuition.account === 'different' && (
+        <p className="banner banner--danger">
+          <span><MismatchText link={tuition} /></span>
         </p>
       )}
 

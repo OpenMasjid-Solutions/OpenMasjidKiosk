@@ -68,6 +68,7 @@ import {
 } from './phone';
 import { serialQueue } from './serial';
 import { formatDateTime, formatTime, sameDay } from './dates';
+import { OsText } from './osLink';
 import { figures, ResultLine, Skeleton, useClock } from './ui';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
@@ -199,7 +200,7 @@ function LastWhatsApp({ rec }: { rec: WhatsAppSendRecord | null }) {
   return (
     <>
       <span className={`mx-last${tone === 'bad' ? ' text-warn' : ''}`} title={formatDateTime(rec.at, clock)}>
-        <Icon size={12} aria-hidden="true" /> {text}
+        <Icon size={12} aria-hidden="true" /> <OsText text={text} />
         {rec.suppressed > 0
           ? figures(` (${plural(rec.suppressed, 'earlier one', 'earlier ones')} held back by your WhatsApp limits)`)
           : ''}
@@ -256,7 +257,7 @@ function SuspectBanner({ w, onDismiss }: { w: SuspectWindow; onDismiss: () => vo
             {/* dir="ltr" on the two times: a date is a run of Latin letters, digits and commas, and
                 under an Arabic or Urdu page the bidi algorithm would otherwise put the time before
                 the date and the comma at the wrong end. */}
-            {because} It was down between <b dir="ltr">{figures(formatDateTime(w.from, clock))}</b> and{' '}
+            <OsText text={because} /> It was down between <b dir="ltr">{figures(formatDateTime(w.from, clock))}</b> and{' '}
             <b dir="ltr">{figures(oneDay ? formatTime(w.to, clock) : formatDateTime(w.to, clock))}</b>, and OpenMasjidOS
             didn’t notice straight away. <b className="num">{w.count}</b> message{w.count === 1 ? '' : 's'} sent in that time
             {w.count === 1 ? ' was' : ' were'} recorded as sent but may never have been delivered.
@@ -637,8 +638,7 @@ function AddRecipient({
                 </p>
               ) : (
                 <p className="muted">
-                  No groups are approved yet. In OpenMasjidOS → Settings → WhatsApp → Groups, find your groups and
-                  approve the ones apps may post into.
+                  <OsText text="No groups are approved yet. In OpenMasjidOS → Settings → WhatsApp → Groups, find your groups and approve the ones apps may post into." />
                 </p>
               )}
             </div>
@@ -1004,7 +1004,7 @@ export function NotificationsSection() {
 
           {waNote && (
             <p className="muted note">
-              <MessageCircle size={14} aria-hidden="true" /> {waNote}{' '}
+              <MessageCircle size={14} aria-hidden="true" /> <OsText text={waNote} />{' '}
               <button
                 type="button"
                 className="btn btn--ghost btn--sm"

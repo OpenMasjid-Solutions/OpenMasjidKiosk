@@ -44,6 +44,7 @@ import {
   setMainCampaign,
   updateCampaign,
   uploadImage,
+  type AccountsProblem,
   type Campaign,
   type CampaignPatch,
   type CampaignsData,
@@ -66,6 +67,8 @@ import {
 } from './contrast';
 import { factor, formatMoney, symbolFor, toMajorStr, toMinor } from './money';
 import { ResultLine, safeImageUrl, Skeleton, Toggle, useClock } from './ui';
+import { OsText } from './osLink';
+import { MismatchText, TuitionStatusLine, useTuitionLink } from './tuition';
 import { okToLeave, setUnsaved } from './unsaved';
 
 const MAX_PRESETS = 6;
@@ -198,6 +201,8 @@ export function CampaignsSection() {
     }
   };
 
+  const tuition = useTuitionLink(!!data?.campaigns.some((c) => c.type === 'tuition'));
+
   // Only non-main campaigns are reorderable; the main stays pinned first.
   const nonMain = useMemo(() => (data?.campaigns ?? []).filter((c) => !c.isMain), [data]);
 
@@ -255,6 +260,7 @@ export function CampaignsSection() {
         ) : (
           <>
             {actErr && <ResultLine ok={false}>{actErr}</ResultLine>}
+            {tuition?.account === 'different' && <p className="note-danger"><MismatchText link={tuition} /></p>}
             <div className="camp-list">
               {data.campaigns.map((c) => (
                 <CampaignRow
@@ -746,6 +752,7 @@ function CampaignEditor({
   campaign,
   currency,
   accounts,
+  accountsProblem,
   devices,
   primaryAccountId,
   hasLocal,
@@ -756,6 +763,7 @@ function CampaignEditor({
   campaign: Campaign | null;
   currency: string;
   accounts: StripeAccountRef[];
+  accountsProblem: AccountsProblem;
   devices: { id: string; name: string }[];
   primaryAccountId: string;
   hasLocal: boolean;
@@ -820,7 +828,7 @@ function CampaignEditor({
     } else if (type === 'donation') {
       setForceCoverFees(false);
     }
-    // tuition: leave forceCoverFees to the admin's "require" toggle.
+    // tuition: OpenMasjid Students decides who pays the fee, so neither setting is read.
   }, [type]);
 
   // No Escape handler, deliberately. This used to close on Escape "like the Devices logs modal", from
@@ -881,6 +889,7 @@ function CampaignEditor({
   // `hasLocal` still lets the picker mean "the reader account".
   const crossAccount = !!stripeAccountId && stripeAccountId !== primaryAccountId;
   const showAccountPicker = accounts.length > 0 || hasLocal;
+  const tuition = useTuitionLink(type === 'tuition');
 
   const save = async () => {
     if (busy || del) return; // aria-disabled rather than disabled, so the pressed button keeps focus
@@ -1211,20 +1220,25 @@ function CampaignEditor({
                         {type === 'zakat'
                           ? 'Zakat always covers the card fee, so the full Zakat reaches the masjid.'
                           : type === 'tuition'
-                            ? 'For tuition you can require the payer to cover the card fee.'
+                            ? 'Parents pay their child’s balance at the kiosk.'
                             : 'For a donation you can offer donors the option to cover the card fee.'}
                       </p>
                     </div>
 
                     {type === 'tuition' && (
-                      <p className="note-amber">
-                        A tuition appeal is powered by <strong>OpenMasjid Students</strong>: the parent types their
-                        child's <strong>Student ID</strong> (on their statement), confirms the child's name, and pays
-                        the balance on the card reader. Turn it on in OpenMasjidOS and in
-                        the Students app (if it's off, the tile stays hidden), and charge it on the{' '}
-                        <strong>same Stripe account the school uses in OpenMasjid Students</strong> — that's the
-                        reader's account, so tuition lands in the school's account and reconciles there.
-                      </p>
+                      <>
+                        {tuition && <TuitionStatusLine link={tuition} />}
+                        {tuition?.account === 'different' && (
+                          <p className="note-danger" style={{ marginBlock: '0.6rem' }}>
+                            <MismatchText link={tuition} />
+                            {campaign?.type !== 'tuition' && ' You can add a tuition appeal once they match.'}
+                          </p>
+                        )}
+                        <p className="hint">
+                          The parent types their child’s Student ID (it’s on their statement), confirms the child’s name, and
+                          pays the balance on the card reader. OpenMasjid Students keeps the balances and receipts.
+                        </p>
+                      </>
                     )}
 
                     {/* Card-fee control, driven by the campaign type (the server re-derives + enforces it). */}
@@ -1234,12 +1248,12 @@ function CampaignEditor({
                         tells the donor the fee is added because it's Zakat.
                       </p>
                     ) : type === 'tuition' ? (
-                      <Toggle
-                        label="Require the payer to cover the card fee"
-                        hint="Adds the card fee (≈2.9% + a small fixed fee) to the payment so the masjid keeps the full amount. Leave off and the masjid absorbs the fee."
-                        checked={forceCoverFees}
-                        onChange={setForceCoverFees}
-                      />
+                      <p className="hint">
+                        {tuition?.state === 'ready'
+                          ? `Card fee: ${tuition.payerCoversFee ? 'added to what the parent pays' : 'paid by the school'}. `
+                          : ''}
+                        Who pays the card fee is set in OpenMasjid Students.
+                      </p>
                     ) : (
                       <Toggle
                         label="Offer donors the option to cover card fees"
@@ -1251,7 +1265,19 @@ function CampaignEditor({
                   </>
                 )}
 
-                {tab === 'payments' && (
+                {tab === 'payments' && type === 'tuition' && (
+                  <>
+                    <p className="hint">
+                      Tuition is always taken with the card reader’s account
+                      {tuition?.accountLabel ? <>, “<bdi>{tuition.accountLabel}</bdi>”</> : ''}. You can change it in Settings.
+                    </p>
+                    {tuition?.account === 'different' && (
+                      <p className="note-danger" style={{ marginBlockStart: '0.6rem' }}><MismatchText link={tuition} /></p>
+                    )}
+                  </>
+                )}
+
+                {tab === 'payments' && type !== 'tuition' && (
                   <>
                     {showAccountPicker ? (
                       <div className="field">
@@ -1273,8 +1299,15 @@ function CampaignEditor({
                       </div>
                     ) : (
                       <p className="hint">
-                        No Stripe account is linked yet. Add one in <strong>OpenMasjidOS → Settings → Payments</strong>, then
-                        choose it here.
+                        <OsText
+                          text={
+                            accountsProblem === 'unreachable'
+                              ? 'OpenMasjidOS didn’t answer, so we can’t show its Stripe accounts. Check it’s running, then reload this page.'
+                              : accountsProblem === 'none'
+                                ? 'OpenMasjidOS hasn’t given Kiosk a Stripe account yet. Give it one in OpenMasjidOS → Settings → Payments, then choose it here.'
+                                : 'No Stripe account is linked yet. Enter your Stripe keys in Settings first.'
+                          }
+                        />
                       </p>
                     )}
                     {/* Two different truths. Linked through OpenMasjidOS, the keys stay in the platform; on a
@@ -1287,8 +1320,7 @@ function CampaignEditor({
                       </p>
                     ) : (
                       <p className="hint">
-                        Stripe accounts and secret keys are managed in <strong>OpenMasjidOS → Settings → Payments</strong> — they
-                        never live in this app. Here you just choose which linked account this appeal’s donations are paid into.
+                        <OsText text="Stripe accounts and secret keys are managed in OpenMasjidOS → Settings → Payments — they never live in this app. Here you just choose which linked account this appeal’s donations are paid into." />
                       </p>
                     )}
                   </>
@@ -1499,6 +1531,7 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
       campaign={campaign}
       currency={data.currency}
       accounts={data.accounts}
+      accountsProblem={data.accountsProblem}
       devices={data.devices}
       primaryAccountId={data.primaryAccountId}
       hasLocal={data.hasLocal}

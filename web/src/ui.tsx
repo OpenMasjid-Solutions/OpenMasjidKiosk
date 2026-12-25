@@ -7,11 +7,12 @@
  *  every section uses — Skeleton, ResultLine, Toggle, useClock, figures — live in primitives.tsx and are
  *  re-exported from here. */
 import { useEffect, useId, useRef, useState, type FocusEvent } from 'react';
-import { LogOut, Moon, Settings, Sparkles, Sun, User } from 'lucide-react';
+import { LayoutDashboard, LogOut, Moon, Settings, Sparkles, Sun, User } from 'lucide-react';
 import { prefsStore, resolveTheme, usePrefs } from './prefs';
 import { getSession, logout, type AppInfo, type Session } from './api';
 import { withBase } from './base';
 import { formatTime, weekdayDate } from './dates';
+import { osUrl } from './osLink';
 import { useClock } from './primitives';
 import { useUnreadRelease, WhatsNewModal } from './whatsnew';
 
@@ -108,6 +109,7 @@ export function ProfileMenu({ info }: { info: AppInfo | null }) {
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
   const version = info?.version ?? __APP_VERSION__;
+  const dashboard = osUrl();
   // A quiet dot when OpenMasjidOS has updated this app since the notes were last opened —
   // otherwise "What's new" is a menu item nobody has a reason to press.
   const unread = useUnreadRelease(info?.version);
@@ -180,6 +182,12 @@ export function ProfileMenu({ info }: { info: AppInfo | null }) {
             {unread && <span className="menu-dot" aria-hidden="true" />}
             {unread && <span className="sr-only"> — new release notes</span>}
           </button>
+          {dashboard && (
+            <a className="menu-item" href={dashboard}>
+              <LayoutDashboard size={17} aria-hidden="true" />
+              <span>OpenMasjidOS dashboard</span>
+            </a>
+          )}
           <a className="menu-item" href="#settings" onClick={() => setOpen(false)}>
             <Settings size={17} aria-hidden="true" />
             <span>Settings</span>
