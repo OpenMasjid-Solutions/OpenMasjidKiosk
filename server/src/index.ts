@@ -47,6 +47,7 @@ import { studentsInfo, studentsIdentify, studentsLookup, recordStudentPayment, c
 import { GlobalAttemptBudget, LoginLimiter } from './rateLimit';
 import { END_WORDS, REMOTE_ACTIONS, RemoteScreens, TABLET_STATES } from './remote-screen';
 import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply, validFollowUpToken } from './commands';
+import { TabletUpdates, UPDATE_STEPS, versionNewer } from './tablet-updates';
 import { blockedOverTunnel } from './tunnel';
 import { CSV_BOM, donationCsvRows, toCsv } from './csv';
 import { formatCalendarDate, formatDate, formatDateTime, isValidTimeZone } from './dates';
@@ -1408,8 +1409,15 @@ async function main(): Promise<void> {
   const deviceView = (d: Device) => ({
     ...d,
     online: !!d.lastSeen && Date.now() - Date.parse(d.lastSeen) < ONLINE_MS,
-    remoteScreen: remoteReady.get(d.id) ?? '',
+    remoteScreen: said.get(d.id)?.remoteScreen ?? '',
+    playProtect: said.get(d.id)?.playProtect ?? '',
+    isDeviceOwner: said.get(d.id)?.isDeviceOwner ?? null,
+    update: updates.state(d.id),
   });
+  /** What each running kiosk last said about itself. In memory: it says it all again within seconds.
+   *  Missing values = an older kiosk app. */
+  const said = new Map<string, Pick<z.infer<typeof HeartbeatBody>, 'remoteScreen' | 'playProtect' | 'isDeviceOwner'>>();
+  const updates = new TabletUpdates();
 
   // Admin: list the fleet.
   app.get('/api/admin/devices', { preHandler: requireAdmin }, async () => ({
@@ -1418,8 +1426,6 @@ async function main(): Promise<void> {
 
   // ── Remote screen: an admin sees and controls a tablet ──────────────────────
   // See remote-screen.ts. Plain requests, so requireAdmin and authDevice judge every single one.
-  /** What each tablet last said about it ('ready' | 'off' | 'unsupported'); '' = an older kiosk app. */
-  const remoteReady = new Map<string, string>();
   const remotes = new RemoteScreens((s, reason, ms) => {
     const name = store.getDevice(s.deviceId)?.name ?? '';
     const lasted = `${Math.floor(ms / 60_000)} min ${Math.floor((ms % 60_000) / 1000)} s`;
@@ -1573,7 +1579,8 @@ async function main(): Promise<void> {
     const name = store.getDevice(id)?.name ?? '';
     store.revokeDevice(id);
     remotes.end(id, 'kiosk_removed');
-    remoteReady.delete(id);
+    said.delete(id);
+    updates.forget(id);
     await audit(req, 'device.revoke', id, name ? `kiosk "${name}" removed — its token no longer works` : 'kiosk removed');
     return { data: { ok: true } };
   });
@@ -1585,10 +1592,25 @@ async function main(): Promise<void> {
     return { data: { ok: true } };
   });
 
-  // (Removed the remote "push update" endpoint: a kiosk is the HOME launcher, so it can't be made to
-  //  open a browser remotely in a reliable way. Updating is done AT the tablet — 7-tap → PIN →
-  //  "Update app" — which ends kiosk mode and opens the APK link. The admin panel just explains that.)
-
+  // Ask a kiosk to update its app. It does so when nobody is using it (tablet-updates.ts).
+  app.post('/api/admin/devices/:id/update', { preHandler: requireAdmin }, async (req, reply) => {
+    const id = (req.params as { id: string }).id;
+    const d = store.getDevice(id);
+    if (!d || d.revoked) return reply.code(404).send({ error: 'Kiosk not found.' });
+    const no = (error: string) => reply.code(409).send({ error });
+    // The phone app pairs the same way but never checks in.
+    if (!d.appVersion) return no('Only a wall kiosk can be updated from here. A phone is updated on the phone itself.');
+    if (!versionNewer(config.version, d.appVersion)) return no('This kiosk already has the latest app.');
+    if (!fs.existsSync(config.apkPath)) return no('This server has no kiosk app to install. Update OpenMasjidKiosk in OpenMasjidOS first.');
+    if (!deviceView(d).online) return no('This kiosk is offline. Check the tablet is on and on the Wi-Fi.');
+    if (said.get(id)?.isDeviceOwner === undefined) return no('The app on this tablet is too old to be updated from here. Update it once at the tablet.');
+    if (!updates.underWay(id)) {
+      updates.request(id, config.version);
+      store.addLogs(id, [{ level: 'info', event: 'kiosk_update_requested', detail: `to ${config.version}` }]);
+      await audit(req, 'kiosk_update_requested', id, `kiosk "${d.name}" asked to update from ${d.appVersion} to ${config.version}`);
+    }
+    return { data: deviceView(d) };
+  });
 
   app.get('/api/admin/devices/:id/logs', { preHandler: requireAdmin }, async (req) => ({
     data: { logs: store.listLogs((req.params as { id: string }).id) },
@@ -2609,6 +2631,10 @@ ${body}
     // Absent, from an older tablet, counts as foreground — which is what that tablet always got.
     foreground: z.boolean().optional(),
     remoteScreen: z.enum(['ready', 'off', 'unsupported']).optional(),
+    // A word we don't know, from a newer app, must not cost the whole check-in.
+    playProtect: z.enum(['on', 'off', 'none', 'unknown']).optional().catch(undefined),
+    isDeviceOwner: z.boolean().optional(),
+    updateStep: z.enum(UPDATE_STEPS).optional().catch(undefined),
   });
   // ── Reader-offline alert (derived from the heartbeat's readerStatus) ─────────
   // The tablet already reports its reader status every heartbeat, so we detect a real outage here —
@@ -2673,7 +2699,8 @@ ${body}
     const parsed = HeartbeatBody.safeParse(req.body ?? {});
     if (parsed.success) {
       store.updateHeartbeat(d.id, parsed.data);
-      if (parsed.data.foreground !== false) remoteReady.set(d.id, parsed.data.remoteScreen ?? '');
+      if (parsed.data.foreground !== false) said.set(d.id, parsed.data);
+      updates.report(d.id, parsed.data.appVersion, parsed.data.updateStep);
       // Watch the reported reader status for a sustained outage (fail-soft; never blocks the beat).
       if (parsed.data.readerStatus) noteReaderStatus(d.id, d.name, parsed.data.readerStatus, d.readerSerial);
     }
@@ -2685,6 +2712,8 @@ ${body}
         revoked: false,
         // Only the running kiosk can show its screen, never the background check-in.
         remote: parsed.success && parsed.data.foreground === false ? '' : remotes.wanted(d.id),
+        // Nor can the background check-in update it.
+        update: parsed.success && parsed.data.foreground === false ? undefined : updates.wanted(d.id),
       },
     };
   });
