@@ -38,6 +38,15 @@ test('what the browser scrolls to stops above the floating dock', () => {
   assert.ok(rem(/html \{ scroll-padding-block: [\d.]+rem calc\(([\d.]+)rem/) > dock);
 });
 
+test('the figure tiles are never see-through, not even while they move in', () => {
+  const css = readFileSync(new URL('../../web/src/styles/app.css', import.meta.url), 'utf8');
+  const [, name, fill] = /\.stagger > \* \{ animation: (\w+) .* (\w+);/.exec(css) ?? [];
+  assert.equal(fill, 'backwards');
+  const frames = css.split(`@keyframes ${name} {`)[1]?.split('\n')[0];
+  assert.ok(frames, 'the keyframes were found');
+  assert.doesNotMatch(frames, /opacity/);
+});
+
 test('unsaved edits ask before leaving, and only then', () => {
   let asked = 0;
   let answer = false;

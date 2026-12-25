@@ -19,6 +19,7 @@ detail of every change — it is distilled into a major-changes-only entry when 
   - The clock at the top shows the time and the short date, as in the other apps. Hijri dates stay everywhere else.
   - On tablets and phones the top bar scrolls away with the page instead of covering it, and the menu at the
     bottom no longer lets the page show through.
+  - A figure on the Dashboard could be missing on a phone, leaving a gap. The figures no longer fade in.
   - The tablet apps and some messages still say Devices for Kiosks.
 - **New: see and control a kiosk's screen from the panel.** Kiosks → **View screen** shows the tablet and
   lets you tap, swipe and open its settings, with nobody standing at it, at the masjid or from outside

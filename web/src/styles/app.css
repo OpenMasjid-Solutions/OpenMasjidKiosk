@@ -451,8 +451,11 @@ html[dir="rtl"] { --align-start: right; --align-end: left; text-align: right; }
    `--i` is each child's index (set inline). Never on a refresh: these grids stay mounted across the
    20 s / 60 s polls, and React keeps their nodes, so the animation cannot replay — if the screen
    re-animated every poll it would never settle (spec §5). The reduced-motion rule is explicit because
-   the global one does not reset animation-DELAY, which would leave later items invisible for it. */
-.stagger > * { animation: enter var(--dur-settle) var(--ease-settle) both; animation-delay: calc(40ms + var(--i, 0) * 50ms); }
+   the global one does not reset animation-DELAY, which would leave later items sitting low for it. */
+/* The figures move but never fade, and nothing outlives the animation (`backwards`, not `both`): a
+   phone once drew this grid with a tile missing, so no moment of it may depend on opacity. */
+.stagger > * { animation: rise var(--dur-settle) var(--ease-settle) backwards; animation-delay: calc(40ms + var(--i, 0) * 50ms); }
+@keyframes rise { from { transform: translateY(8px); } }
 @media (prefers-reduced-motion: reduce) { .stagger > * { animation: none; } }
 .stat-tile--accent .stat-tile__value { color: var(--color-primary); }
 .stat-tile__sub { font-size: 0.71rem; color: var(--color-ink-faint); min-height: 0.85rem; }
