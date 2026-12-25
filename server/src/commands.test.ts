@@ -429,6 +429,19 @@ test('a revoked kiosk is not reported as offline hardware', async () => {
   assert.ok(!(r.ok ? r.text : '').includes('Old tablet'));
 });
 
+test('a volunteer’s phone, which never checks in, is not reported as a broken kiosk', async () => {
+  const phone = { id: 'd3', name: 'Event phone', lastSeen: '', readerStatus: '', appVersion: '', revoked: false };
+  const kiosk = { id: 'd1', name: 'Foyer', lastSeen: new Date().toISOString(), readerStatus: 'connected', appVersion: '0.12.0', revoked: false };
+  const say = async (devices: (typeof phone)[]) => {
+    const r = await runCommand(findCommand(buildCommands({ store: fakeStore({ listDevices: () => devices }), money, onlineWithinMs: 35_000 }), 'kiosks')!, turn());
+    return r.ok ? r.text : '';
+  };
+  const both = await say([kiosk, phone]);
+  assert.match(both, /All 1 kiosk/);
+  assert.ok(!both.includes('Event phone'));
+  assert.equal(await say([phone]), 'No kiosk has checked in yet.');
+});
+
 test('recent lists the last few gifts and NEVER a donor', async () => {
   const r = await run('recent');
   assert.equal(r.ok, true);

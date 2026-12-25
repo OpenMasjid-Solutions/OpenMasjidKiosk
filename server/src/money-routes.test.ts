@@ -68,6 +68,8 @@ test('pressing Refund again after losing the answer gives the money back once', 
   assert.equal(again.json.data?.news, false);
   assert.equal(givenBack(0), 3000, 'Stripe gave it back once');
   assert.equal(platform.alerts.length, 1, 'and nobody is told twice');
+  const trail = await call(port, 'GET', '/api/admin/audit', admin);
+  assert.match(trail.text, /reason not given/, 'no reason was chosen, and the log says so in words');
 });
 
 test('a second refund of the same size, on purpose, still works', slow, async () => {
@@ -164,6 +166,31 @@ test('Students refuses a charged tuition payment: an admin is told', slow, async
   const alert = await eventually(() => platform.alerts.find((a) => a.alert === 'tuition-unrecorded' && a.text.includes('$200')), 'the tuition alert');
   assert.match(alert.text, /The Example family/);
   assert.match(await logs(), /pi_refused[^"]*family_not_found/);
+});
+
+test('Students is told which vault account took the money, and one bad payment holds nobody up', slow, async () => {
+  const ids = ['pi_vault', 'pi_typed'];
+  const asked = (method: string) => platform.billingCalls.filter((c) => c.method === method).map((c) => c.body as { idempotencyKey: string; externalRef: Record<string, string> });
+  // Students answers, but can't look the first one up: the second must still be asked about.
+  platform.billing = { check: { status: 500, body: { error: { code: 'internal' } } } };
+  platform.billingCalls.length = 0;
+  await boot({
+    env: { TEST_FAST_JOBS: '1' },
+    seed: (store) => {
+      for (const pi of ids) {
+        store.enqueueTuitionPayment({ ...tuition(pi), stripeAccountId: pi === 'pi_vault' ? 'acct' : 'local' });
+        store.markTuitionPaid(pi, 'succeeded', 'ch_1');
+      }
+    },
+  });
+  await eventually(() => ids.every((id) => asked('check').some((b) => b.idempotencyKey === id)), 'both to be asked about');
+  assert.equal(asked('record-payment').length, 0, 'an error is not "not recorded"');
+
+  platform.billing = { check: { status: 200, body: { recorded: false } }, 'record-payment': { status: 200, body: { recorded: true, paymentId: 'pay_1' } } };
+  await eventually(() => asked('record-payment').length === 2, 'both to be recorded');
+  const ref = (id: string) => asked('record-payment').find((b) => b.idempotencyKey === id)!.externalRef;
+  assert.deepEqual(ref('pi_vault'), { stripePaymentIntentId: 'pi_vault', stripeChargeId: 'ch_1', stripeAccountId: 'acct' });
+  assert.deepEqual(ref('pi_typed'), { stripePaymentIntentId: 'pi_typed', stripeChargeId: 'ch_1' }, 'keys typed in here have no vault id');
 });
 
 test('Students has been out of reach for an hour: said once, not every minute', slow, async () => {

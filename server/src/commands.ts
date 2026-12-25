@@ -419,8 +419,11 @@ export function buildCommands(deps: CommandDeps): KioskCommand[] {
       // a lobby, and the person who can fix it is not in the building.
       id: 'kiosks',
       run: async () => {
-        const devices = store.listDevices().filter((d) => !d.revoked);
-        if (!devices.length) return { ok: true, text: 'No kiosks are paired yet.' };
+        const paired = store.listDevices().filter((d) => !d.revoked);
+        if (!paired.length) return { ok: true, text: 'No kiosks are paired yet.' };
+        // Volunteers' phones are paired too and never check in, so they are no fault to report.
+        const devices = paired.filter((d) => d.lastSeen);
+        if (!devices.length) return { ok: true, text: 'No kiosk has checked in yet.' };
         const now = Date.now();
         const lines = devices.map((d) => {
           const seen = Date.parse(d.lastSeen);

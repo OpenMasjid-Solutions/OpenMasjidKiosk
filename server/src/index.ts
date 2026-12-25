@@ -2285,7 +2285,7 @@ async function main(): Promise<void> {
         fullyRefunded ? 'This was the full donation.' : `This was part of ${formatMoney(after.amountMinor, after.currency)}.`,
         addr ? (donorEmailed ? 'The donor has been emailed.' : 'The donor could NOT be emailed — please contact them.') : 'No donor email was given, so they have not been told.',
         monthlyStillLive
-          ? 'NOTE: this donor has a MONTHLY plan. Refunding this payment does NOT cancel it — end it on the Recurring page if they asked to stop.'
+          ? 'NOTE: this donor has a MONTHLY plan. Refunding this payment does NOT cancel it — end it in Donations → Monthly if they asked to stop.'
           : '',
       ]
         .filter(Boolean)
@@ -2313,7 +2313,7 @@ async function main(): Promise<void> {
       'donation.refund',
       after.id,
       `${formatMoney(refundedNow, after.currency)} of ${formatMoney(after.amountMinor, after.currency)} refunded` +
-        `${fullyRefunded ? ' (in full)' : ' (part)'} · reason ${parsed.data.reason} · ${refund.refundId}`,
+        `${fullyRefunded ? ' (in full)' : ' (part)'} · reason ${parsed.data.reason ?? 'not given'} · ${refund.refundId}`,
     );
 
     log.info(`refunded ${refundedNow} ${after.currency} of donation ${after.id} (${refund.refundId})`);
@@ -2665,12 +2665,12 @@ ${body}
       return reply.code(403).send({ error: 'Remote adoption is turned off for this kiosk. Ask the masjid admin to enable it in the kiosk’s admin panel.' });
     }
     const parsed = PairBody.safeParse(req.body);
-    if (!parsed.success) return reply.code(400).send({ error: 'Enter the 6-digit pairing code from Admin → Devices.' });
+    if (!parsed.success) return reply.code(400).send({ error: 'Enter the 6-digit pairing code from Admin → Kiosks.' });
     const code = parsed.data.code.trim();
     if (!store.consumePairingCode(code)) {
       pairLimiter.fail(peer);
       pairBudget.fail(); // a wrong code costs the shared budget too, whoever sent it
-      return reply.code(400).send({ error: 'That pairing code is invalid or has expired. Generate a fresh one in Admin → Devices.' });
+      return reply.code(400).send({ error: 'That pairing code is invalid or has expired. Generate a fresh one in Admin → Kiosks.' });
     }
     pairLimiter.succeed(peer);
     const token = makeDeviceToken();
@@ -3130,7 +3130,7 @@ ${body}
         'monthly-failed',
         'Monthly donations are not being set up',
         `Stripe didn’t set up a monthly donation at ${d.name || 'the kiosk'} · ${campaign.title}. The donor was NOT charged, and was asked to try again or give once instead. ` +
-          `The technical reason is saved in Devices → ${d.name || 'this kiosk'} → Logs.`,
+          `The technical reason is saved in Kiosks → ${d.name || 'this kiosk'} → Logs.`,
         'warning',
       );
       return reply.code(409).send({ error: 'Monthly giving couldn’t be set up, so nothing was charged. Please try again, or give a one-time gift instead.' });
@@ -3217,7 +3217,7 @@ ${body}
       return { data: { paymentIntentId: pi.id, clientSecret: pi.clientSecret, chargeMinor, coverFees, publishableKey: manual ? acct.keys.publishableKey : undefined } };
     } catch (err) {
       // Surface the REAL Stripe reason (e.g. `payment_method_unactivated` — online Cards not enabled
-      // on the account) in Admin → Devices → Logs, not just the container log. Previously swallowed,
+      // on the account) in Admin → Kiosks → Logs, not just the container log. Previously swallowed,
       // which is why keyed-entry failures were undiagnosable.
       const e = err as { code?: string; type?: string; message?: string };
       const why = `${e.code ?? e.type ?? ''} ${e.message ?? ''}`.trim().slice(0, 300);
@@ -3414,7 +3414,7 @@ ${body}
           `${formatMoney(result.amountMinor, result.currency)} was taken once at ${d.name || 'the kiosk'}` +
             `${(meta.campaign || '').trim() ? ` · ${(meta.campaign || '').trim()}` : ''}, but the donor's monthly plan could NOT be created, ` +
             `so nothing will be collected again and there is nothing to cancel. ${monthlyProblem}` +
-            `${monthlyDetail ? ` The technical reason is saved in Devices → ${d.name || 'this kiosk'} → Logs.` : ''}` +
+            `${monthlyDetail ? ` The technical reason is saved in Kiosks → ${d.name || 'this kiosk'} → Logs.` : ''}` +
             ` If the donor expected a monthly plan, please contact them.`,
           'warning',
         );
@@ -3506,7 +3506,7 @@ ${body}
     const body = (withNames: boolean) =>
       `A card was charged ${amount} for tuition at ${where}${withNames && row?.familyLabel ? ` (${row.familyLabel})` : ''}, but OpenMasjid Students didn’t record it, ` +
       `so the balance still shows as owed. Check that family in Students and add the payment by hand if it isn’t there. ` +
-      `The Stripe payment ID is saved in Devices → ${where} → Logs.`;
+      `The Stripe payment ID is saved in Kiosks → ${where} → Logs.`;
     alert('tuition-unrecorded', 'A tuition payment isn’t in Students', body(true), 'error', body(false));
   };
 
@@ -3531,7 +3531,9 @@ ${body}
       externalRef: {
         stripePaymentIntentId: piId,
         stripeChargeId: row.chargeId || undefined,
-        stripeAccountId: row.stripeAccountId || undefined,
+        // The vault's id (§11.0c). Keys typed in here have none, and 'local' would name an account
+        // Students can't find when it refunds.
+        stripeAccountId: row.stripeAccountId && row.stripeAccountId !== 'local' ? row.stripeAccountId : undefined,
       },
       allocations: row.allocations ?? undefined,
       // The per-child split of a "choose what to pay" charge (v2). Students derives its own when this
@@ -3581,6 +3583,7 @@ ${body}
         continue;
       }
       if (chk.status === 'unavailable') break; // platform down — retry next tick
+      if (chk.status === 'refused') continue; // about this payment only: the ones behind it still go
       await tryRecordTuition(row.paymentIntentId); // not-recorded → push it
     }
     await warnOfStuckTuition();

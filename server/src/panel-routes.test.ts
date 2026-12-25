@@ -30,6 +30,10 @@ test('the appeal editor belongs to Appeals and keeps its id', () => {
   assert.equal(panelRoute('#campaign/new').tab, 'appeals');
 });
 
+test('a cut-off link to an appeal opens the list instead of crashing the panel', () => {
+  assert.equal(where('#campaign/%'), 'appeals');
+});
+
 test('anything unknown is the dashboard', () => {
   for (const h of ['', '#', '#nope', '#toString', '#dashboard/monthly']) assert.equal(where(h), 'dashboard');
 });

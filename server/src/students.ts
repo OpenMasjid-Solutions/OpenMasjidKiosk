@@ -581,7 +581,7 @@ export async function recordStudentPayment(input: RecordPaymentInput): Promise<R
 }
 
 // ── check (outbox retry helper) ─────────────────────────────────────────────
-export type CheckResult = { status: 'recorded'; paymentId: string } | { status: 'not-recorded' } | { status: 'unavailable' };
+export type CheckResult = { status: 'recorded'; paymentId: string } | { status: 'not-recorded' } | { status: 'unavailable' } | { status: 'refused' }; // refused = Students answered, with an error
 
 export async function checkStudentPayment(idempotencyKey: string): Promise<CheckResult> {
   const r = await brokerCall('check', { idempotencyKey });
@@ -589,7 +589,7 @@ export async function checkStudentPayment(idempotencyKey: string): Promise<Check
     if (r.data.recorded === true) return { status: 'recorded', paymentId: str(r.data.paymentId, 128) };
     return { status: 'not-recorded' };
   }
-  return { status: 'unavailable' };
+  return { status: r.unavailable ? 'unavailable' : 'refused' };
 }
 
 // ── Server-side tuition session (so the client never dictates the family or amount) ──

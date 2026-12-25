@@ -64,7 +64,7 @@ export function refundFailure(e: unknown): { error: string; detail: string; unkn
       case 'StripeConnectionError':
         return 'We lost the connection to Stripe, so we don’t know yet whether this refund went through. Press Refund again in a minute: the same refund can’t be taken twice.';
       case 'StripeAPIError':
-        return 'Stripe had a problem and nothing was refunded. Try again in a minute.';
+        return 'Stripe had a problem, so we can’t be sure whether this refund went through. Try again in a minute: we check with Stripe first, so it can’t be taken twice.';
       case 'StripeRateLimitError':
         return 'Stripe asked us to slow down, so nothing was refunded. Try again in a minute.';
       case 'StripeAuthenticationError':

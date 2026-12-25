@@ -54,6 +54,11 @@ test('a refused refund is words, says whether money moved, and carries Stripe’
   assert.equal(already.unknown, false);
   assert.match(offline.detail, /retried 2 times/);
 
+  // Nor is Stripe's own failure. But Stripe repeats that answer to the same key, so the next try is a new one.
+  const broken = refundFailure(Object.assign(new Error('An unknown error occurred'), { type: 'StripeAPIError' }));
+  assert.match(broken.error, /can’t be sure whether this refund went through/);
+  assert.equal(broken.unknown, false);
+
   const keys = refundFailure(Object.assign(new Error('Invalid API Key provided: sk_live_****'), { type: 'StripeAuthenticationError' }));
   assert.match(keys.error, /Settings → Payments/);
   assert.ok(!keys.error.includes('sk_'), 'nothing key-shaped in the sentence');

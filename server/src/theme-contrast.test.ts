@@ -168,7 +168,7 @@ test('the default button’s ink reads on its fill in both themes', () => {
 test('filled selected controls paint the FILL colour their ink was chosen for', () => {
   // In light theme --color-primary is a darker FOREGROUND shade; the on-primary ink belongs on
   // --color-btn. A selected tab painted with --color-primary puts dark ink on a dark fill.
-  for (const sel of ['.btn--primary', '.seg__opt--on', '.ce-tab--on', '.emblem']) {
+  for (const sel of ['.btn--primary', '.seg__opt--on', '.ce-tab--on', '.emblem', '.switch--on']) {
     const i = appCss.indexOf(`\n${sel}`);
     assert.ok(i >= 0, `${sel} not found`);
     const rule = appCss.slice(i, appCss.indexOf('}', i));
