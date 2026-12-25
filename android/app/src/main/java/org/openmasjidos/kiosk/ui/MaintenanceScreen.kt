@@ -276,7 +276,7 @@ private fun StatusPills(diagnostics: Diagnostics, reader: ReaderUiState) = WrapR
     if (diagnostics.online) {
         Pill(stringResource(R.string.pill_server_online), SuccessDark)
     } else {
-        Pill(stringResource(R.string.diag_offline), WarningDark)
+        Pill(stringResource(if (diagnostics.unknownToServer) R.string.pill_server_unknown else R.string.diag_offline), WarningDark)
     }
     when (reader.conn) {
         ReaderConn.Connected -> Pill(stringResource(R.string.pill_reader_ready), SuccessDark)
@@ -417,7 +417,13 @@ private fun DiagnosticsCard(diagnostics: Diagnostics) = SectionCard(title = stri
     )
     DiagnosticRow(
         stringResource(R.string.diag_connection),
-        if (diagnostics.online) stringResource(R.string.diag_online) else stringResource(R.string.diag_offline),
+        stringResource(
+            when {
+                diagnostics.online -> R.string.diag_online
+                diagnostics.unknownToServer -> R.string.diag_unknown_to_server
+                else -> R.string.diag_offline
+            },
+        ),
         valueTone = if (diagnostics.online) SuccessDark else WarningDark,
     )
     DiagnosticRow(

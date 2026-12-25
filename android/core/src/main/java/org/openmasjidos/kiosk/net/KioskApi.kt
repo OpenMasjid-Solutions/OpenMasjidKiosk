@@ -478,7 +478,7 @@ class KioskApi(private val client: OkHttpClient) {
      *  withdrawn or locked ID all look the same); a broker outage throws ApiException(503). */
     fun tuitionIdentify(baseUrl: String, token: String, campaignId: String, studentCode: String): TuitionIdentifyResult {
         val body = JSONObject().put("campaignId", campaignId).put("studentCode", studentCode)
-        val json = post(baseUrl, "/api/kiosk/tuition/identify", body, token)
+        val json = post(baseUrl, "/api/kiosk/tuition/identify", body, token, patient = true)
         if (!json.optBoolean("found", false)) return TuitionIdentifyResult(false, "")
         val s = json.optJSONObject("student") ?: JSONObject()
         val name = listOf(s.optString("firstName"), s.optString("lastInitial")).filter { it.isNotBlank() }.joinToString(" ")
@@ -490,7 +490,7 @@ class KioskApi(private val client: OkHttpClient) {
      *  `found:false` is uniform; a broker outage throws ApiException(503). */
     fun tuitionLookup(baseUrl: String, token: String, campaignId: String, studentCode: String): TuitionLookupResult {
         val body = JSONObject().put("campaignId", campaignId).put("studentCode", studentCode)
-        val json = post(baseUrl, "/api/kiosk/tuition/lookup", body, token)
+        val json = post(baseUrl, "/api/kiosk/tuition/lookup", body, token, patient = true)
         if (!json.optBoolean("found", false)) return TuitionLookupResult(false, null)
         val f = json.getJSONObject("family")
         val stuArr = f.optJSONArray("students") ?: JSONArray()
@@ -568,7 +568,7 @@ class KioskApi(private val client: OkHttpClient) {
             TuitionPay.Full -> JSONObject().put("kind", "full")
         }
         val body = JSONObject().put("session", session).put("selection", selection).put("idempotencyKey", idempotencyKey)
-        val json = post(baseUrl, "/api/kiosk/tuition/payment-intents", body, token)
+        val json = post(baseUrl, "/api/kiosk/tuition/payment-intents", body, token, patient = true)
         val charge = json.optLong("chargeMinor", 0L)
         return CreatedPaymentIntent(
             json.getString("paymentIntentId"),

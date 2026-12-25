@@ -4,6 +4,7 @@
 package org.openmasjidos.kiosk.net
 
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.CertificateException
@@ -104,6 +105,7 @@ object PinnedHttp {
      */
     fun systemClient(): OkHttpClient =
         OkHttpClient.Builder()
+            .staysOnServer()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
@@ -111,11 +113,21 @@ object PinnedHttp {
             .retryOnConnectionFailure(true)
             .build()
 
+    /** Refuse a redirect to another host or to plain HTTP: OkHttp would send the device token, and on a
+     *  307 the donor's details, along with it. One on the same host is followed (tunnel.ts sends those). */
+    internal fun OkHttpClient.Builder.staysOnServer() = addNetworkInterceptor { chain ->
+        val asked = chain.call().request().url
+        val now = chain.request().url
+        if (now.host != asked.host || now.isHttps != asked.isHttps) throw IOException("redirected away from the server")
+        chain.proceed(chain.request())
+    }
+
     private fun build(trustManager: X509TrustManager): OkHttpClient {
         val sslContext = SSLContext.getInstance("TLS").apply {
             init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
         }
         return OkHttpClient.Builder()
+            .staysOnServer()
             .sslSocketFactory(sslContext.socketFactory, trustManager)
             // Hostname verification is meaningless for a self-signed cert addressed by LAN IP:
             // the certificate PIN above is our sole, stronger trust anchor. We never fall back

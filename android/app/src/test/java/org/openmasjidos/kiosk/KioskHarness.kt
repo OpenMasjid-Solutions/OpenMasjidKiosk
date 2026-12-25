@@ -122,7 +122,7 @@ internal class FakeServer : AutoCloseable {
     @Volatile var holdPairing = false
     /** A path that is received but not answered while set. */
     @Volatile var held: String? = null
-    /** What to answer for a path instead of the below: status and body. */
+    /** What to answer for a path instead of the below: status and body (for a 307, where to go). */
     val answers = ConcurrentHashMap<String, Pair<Int, String>>()
     val requests = CopyOnWriteArrayList<String>()
     /** Every check-in's body, oldest first. */
@@ -169,7 +169,7 @@ internal class FakeServer : AutoCloseable {
             else -> 404 to "{}"
         }
         client.getOutputStream().apply {
-            write("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${reply.toByteArray().size}\r\nConnection: close\r\n\r\n$reply".toByteArray())
+            write("HTTP/1.1 $status X\r\n${if (status == 307) "Location: $reply\r\n" else ""}Content-Type: application/json\r\nContent-Length: ${reply.toByteArray().size}\r\nConnection: close\r\n\r\n$reply".toByteArray())
             flush()
         }
     }

@@ -391,6 +391,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         val charging: Boolean? = null,
         val lastHeartbeatMs: Long? = null,
         val online: Boolean = false,
+        /** The server answered, but doesn't know this kiosk. */
+        val unknownToServer: Boolean = false,
         val maintUnlockedViaPin: Boolean = false,
         val giving: GivingState = GivingState(),
         /** The selected campaign tab ('' = fall back to the main campaign). */
@@ -522,8 +524,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // then walks away doesn't leave their name/email on screen — see rescheduleIdleReset).
         viewModelScope.launch {
             // The card form opening, and Pay being pressed on it, change how long is allowed too.
-            // So does the amount pad opening, or a tuition lookup being started.
-            local.map { listOf(it.giving.step, it.giving.manual?.piId, it.giving.manual?.confirming, it.giving.untouched) }.distinctUntilChanged().collect {
+            // So does the amount pad opening, Monthly being chosen, or a tuition lookup being started.
+            local.map { listOf(it.giving.step, it.giving.manual?.piId, it.giving.manual?.confirming, it.giving.untouched, it.giving.monthly) }.distinctUntilChanged().collect {
                 rescheduleIdleReset()
                 // …and re-evaluate the return-to-main timer, which self-cancels off the amount screen.
                 // Without this it was only ever re-evaluated BY onUserActivity while already on that
@@ -707,7 +709,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
      *  checks this first. Reads [local], never [ui], which lags it by a frame. */
     private fun paymentsBlocked(): Boolean {
         val l = local.value
-        return l.overlay != Overlay.None || l.rePair != null || l.installing || remoteTouching || SystemClock.elapsedRealtime() < tapsHeldUntilMs
+        return l.overlay != Overlay.None || l.rePair != null || l.installing || remoteTouching || PaymentController.confirming || SystemClock.elapsedRealtime() < tapsHeldUntilMs
     }
 
     /** Drop a donation that has not reached a card yet, because PIN / maintenance / a lockout is taking
@@ -744,6 +746,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         if (id == local.value.selectedCampaignId && local.value.giving.step == GivingStep.Amount) {
             onUserActivity(); return
         }
+        if (PaymentController.confirming) return // as in cancelGiving
         givingJob?.cancel()
         PaymentController.cancelCollect()
         ReaderManager.clearPrompt()
@@ -789,9 +792,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // and clear the field on timeout.
         val tuitionDirty = step == GivingStep.Amount && activeCampaign()?.type == "tuition" &&
             g.tuition?.untouched == false
-        // An amount pad someone walked away from goes back to the amounts.
-        val padOpen = step == GivingStep.Amount && g.enteringAmount
-        if (!armStep && !tuitionDirty && !padOpen) {
+        // An amount pad someone walked away from goes back to the amounts, and Monthly to one-time, or the
+        // next donor starts a monthly gift they never chose.
+        val choosing = step == GivingStep.Amount && (g.enteringAmount || g.monthly)
+        if (!armStep && !tuitionDirty && !choosing) {
             if (local.value.idleReturnStartedMs != null) local.update { it.copy(idleReturnStartedMs = null) }
             return
         }
@@ -809,7 +813,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             val cur = local.value.giving
             val s = cur.step
             if (s == GivingStep.LargeAmount || s == GivingStep.Details || s == GivingStep.Card || s == GivingStep.Error ||
-                s == GivingStep.TuitionConfirm || s == GivingStep.TuitionInvoices || (s == GivingStep.Amount && cur.enteringAmount)
+                s == GivingStep.TuitionConfirm || s == GivingStep.TuitionInvoices || (s == GivingStep.Amount && (cur.enteringAmount || cur.monthly))
             ) {
                 cancelGiving()
             } else if (s == GivingStep.Amount && activeCampaign()?.type == "tuition" &&
@@ -840,8 +844,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         rescheduleAutoReturn()
     }
 
-    /** Cancel the flow and go back to the amount screen. */
+    /** Cancel the flow and go back to the amount screen. Too late once the card has been read: that payment
+     *  finishes, and going back would show its result to the next donor. */
     fun cancelGiving() {
+        if (PaymentController.confirming) return
         // Release the fee gate FIRST. Canceling the job would strand a coroutine suspended on it,
         // and the parent pressing Cancel on the fee screen must mean the same thing as walking away.
         feeGate?.complete(false)
@@ -1052,6 +1058,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             // four separate reports of "Sorry, we couldn't start the payment" had nothing to diagnose
             // from: a server error, a timeout and a Stripe refusal all looked identical from the tablet.
             var createWhy = ""
+            var refused: Exception? = null
             var said: String? = null // the server's own words when it refuses a monthly gift
             val pi = try {
                 repo.createPaymentIntent(g.amountMinor, campaign.id, name, email, monthly, manual = false, coverFees = g.coverFees, idem)
@@ -1059,13 +1066,14 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 throw c
             } catch (e: Exception) {
                 createWhy = (e.javaClass.simpleName + ": " + e.message.orEmpty()).take(240)
+                refused = e
                 if (monthly && e is ApiException && e.status == 409) said = e.message
                 null
             }
             if (pi == null) {
                 ensureActive()
                 repo.log("warn", "donation_create_failed", "$kind · $createWhy")
-                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = said ?: "Couldn’t start the payment. Please try again.") }
+                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = said ?: whyNotStarted(refused, "Couldn’t start the payment. Please try again.")) }
                 repo.flushLogs()
                 return@launch
             }
@@ -1119,6 +1127,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Trying again can't help a kiosk its server doesn't know, so don't ask a donor to. */
+    private fun whyNotStarted(e: Exception?, otherwise: String) =
+        if ((e as? ApiException)?.status == 401) "This kiosk needs to be set up again, so it can’t take payments. Please tell a volunteer." else otherwise
+
     /** Monthly was asked for and can't be done. Say so: never take the gift once instead without asking. */
     private fun monthlyFailed() = updateGiving {
         it.copy(
@@ -1164,12 +1176,14 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             val idem = UUID.randomUUID().toString()
             repo.log("info", "donation_started", "${g.amountMinor} minor · manual · ${campaign?.title ?: ""}")
             var manualWhy = ""
+            var refused: Exception? = null
             val pi = try {
                 repo.createPaymentIntent(g.amountMinor, campaign?.id, name, email, monthly = false, manual = true, coverFees = g.coverFees, idem)
             } catch (c: CancellationException) {
                 throw c // superseded/canceled — don't flash an error
             } catch (e: Exception) {
                 manualWhy = (e.javaClass.simpleName + ": " + e.message.orEmpty()).take(240)
+                refused = e
                 null
             }
             // The publishable key comes back with the manual PI; fall back to the one in config (the
@@ -1182,7 +1196,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                     "donation_create_failed",
                     "manual · " + manualWhy.ifBlank { if (pi == null) "no intent" else "missing client secret or publishable key" },
                 )
-                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "Couldn’t start card entry. Please try again.", preparingManual = false) }
+                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = whyNotStarted(refused, "Couldn’t start card entry. Please try again."), preparingManual = false) }
                 repo.flushLogs()
                 return@launch
             }
@@ -1496,17 +1510,19 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         givingJob = viewModelScope.launch {
             val idem = UUID.randomUUID().toString()
             repo.log("info", "tuition_started", if (amountMinor != null) "typedAmount" else "payFull=$payFull items=${ids.size}")
+            var refused: Exception? = null
             val pi = try {
                 repo.createTuitionPaymentIntent(t.session, pay, idem)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
+                refused = e
                 null
             }
             if (pi == null) {
                 ensureActive()
                 repo.log("warn", "tuition_create_failed", "")
-                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "Couldn’t start the payment. Please try again.") }
+                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = whyNotStarted(refused, "Couldn’t start the payment. Please try again.")) }
                 repo.flushLogs()
                 return@launch
             }
@@ -1781,7 +1797,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 )) {
                     is HeartbeatOutcome.Ok -> {
                         local.update {
-                            it.copy(lastHeartbeatMs = System.currentTimeMillis(), online = true, latestAppVersion = outcome.latestAppVersion)
+                            it.copy(lastHeartbeatMs = System.currentTimeMillis(), online = true, unknownToServer = false, latestAppVersion = outcome.latestAppVersion)
                         }
                         if (outcome.identify) flashIdentify()
                         joinRemote(outcome.remote)
@@ -1800,7 +1816,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                         stopPayment()
                     }
                     HeartbeatOutcome.NetworkError ->
-                        local.update { it.copy(online = false) }
+                        local.update { it.copy(online = false, unknownToServer = false) }
+                    HeartbeatOutcome.Unknown ->
+                        local.update { it.copy(online = false, unknownToServer = true) }
                     HeartbeatOutcome.NotPaired -> return@launch
                 }
                 repo.flushLogs()
@@ -1838,6 +1856,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         serverUrl = pairing?.serverUrl,
         lastHeartbeatMs = l.lastHeartbeatMs,
         online = l.online,
+        unknownToServer = l.unknownToServer,
         uptimeMs = System.currentTimeMillis() - startedAtMs,
     )
 

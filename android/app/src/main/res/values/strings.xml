@@ -19,15 +19,15 @@
 
     <!-- Pairing screen -->
     <string name="pairing_title">Set up this kiosk</string>
-    <string name="pairing_subtitle">Enter your masjid server address and the 6-digit code shown in Admin → Devices.</string>
+    <string name="pairing_subtitle">Enter your masjid server address and the 6-digit code shown in Admin → Kiosks.</string>
     <string name="pairing_server_label">Server address</string>
     <string name="pairing_code_label">Pairing code</string>
     <string name="pairing_name_label">Name this kiosk</string>
     <string name="pairing_button">Pair kiosk</string>
     <string name="pairing_busy">Pairing…</string>
-    <string name="pairing_error_url">Enter the full https:// address shown in Admin → Devices.</string>
+    <string name="pairing_error_url">Enter the full https:// address shown in Admin → Kiosks.</string>
     <string name="pairing_error_code">The pairing code is 6 digits.</string>
-    <string name="pairing_error_rejected">That code didn\'t work. Generate a fresh code in Admin → Devices and try again.</string>
+    <string name="pairing_error_rejected">That code didn\'t work. Generate a fresh code in Admin → Kiosks and try again.</string>
     <string name="pairing_error_too_many">Too many tries. Wait a few minutes, then try again.</string>
     <string name="pairing_error_unreachable">Couldn\'t reach the server. Check the address, and that this tablet and the server are on the same Wi-Fi.</string>
     <string name="pairing_error_cert">Couldn\'t secure the connection to the server. Ask an admin to check the setup.</string>
@@ -46,7 +46,7 @@
     <!-- Finish setting up (straight after pairing) -->
     <string name="setup_title">Finish setting up</string>
     <string name="setup_subtitle">This kiosk is paired. Allow what is missing, or start now: 10 taps on the giving screen\'s background and the exit PIN bring this list back.</string>
-    <string name="setup_no_pin">Set an exit PIN in Admin → Devices. Until this tablet has one, nobody can open its settings again, you included.</string>
+    <string name="setup_no_pin">Set an exit PIN in Admin → Kiosks. Until this tablet has one, nobody can open its settings again, you included.</string>
     <string name="setup_start">Start the kiosk</string>
 
     <!-- Re-pair (fail-closed lockout) -->
@@ -58,7 +58,7 @@
     <string name="pin_title">Enter kiosk PIN</string>
     <string name="pin_subtitle">Ask a masjid admin if you don\'t have it.</string>
     <string name="pin_none_title">No exit PIN yet</string>
-    <string name="pin_none_body">Kiosk settings stay locked until this tablet has an exit PIN. Set one in Admin → Devices. It arrives here within a few seconds, and this screen becomes the PIN pad.</string>
+    <string name="pin_none_body">Kiosk settings stay locked until this tablet has an exit PIN. Set one in Admin → Kiosks. It arrives here within a few seconds, and this screen becomes the PIN pad.</string>
     <string name="pin_none_close">Back to the kiosk</string>
     <string name="pin_unlock">Unlock</string>
     <string name="pin_delete">Delete</string>
@@ -76,6 +76,7 @@
     <string name="tab_badge_needed">%1$d needed</string>
     <string name="tab_badge_update">Update</string>
     <string name="pill_server_online">Server connected</string>
+    <string name="pill_server_unknown">Needs pairing again</string>
     <string name="pill_reader_ready">Reader M2 ready</string>
     <string name="pill_reader_missing">Reader not connected</string>
     <string name="pill_check_cable">Check power cable</string>
@@ -115,7 +116,7 @@
     <string name="maintenance_android_settings">Open Android settings</string>
     <string name="maintenance_diagnostics_title">Diagnostics</string>
     <string name="maintenance_repair">Re-pair this kiosk</string>
-    <string name="repair_body">Moves this kiosk to another server, or starts it afresh. You\'ll need a new 6-digit code from Admin → Devices.</string>
+    <string name="repair_body">Moves this kiosk to another server, or starts it afresh. You\'ll need a new 6-digit code from Admin → Kiosks.</string>
     <string name="repair_confirm">Unpair now? The kiosk stops taking donations until someone enters a new pairing code.</string>
     <string name="repair_keep">Keep it paired</string>
     <string name="repair_yes">Yes, unpair it</string>
@@ -138,6 +139,7 @@
     <string name="diag_connection">Server connection</string>
     <string name="diag_online">Connected</string>
     <string name="diag_offline">Offline</string>
+    <string name="diag_unknown_to_server">The server doesn\'t know this kiosk. Re-pair it in App &amp; tablet.</string>
     <string name="diag_app_version">App version</string>
     <string name="diag_certificate">Server certificate</string>
     <string name="diag_device_id">Device ID</string>
@@ -155,7 +157,7 @@
     <string name="kiosk_set_home_app">Set as Home</string>
     <string name="accessibility_service_label">OpenMasjid Kiosk — remote screen and shade lock</string>
     <string name="accessibility_service_summary">Lets your masjid admin see and control this kiosk from the admin panel, and keeps the notification shade closed.</string>
-    <string name="accessibility_service_description">Two jobs.\n\nRemote screen: an admin signed in to your masjid\'s Kiosk panel can see this tablet\'s screen and tap on it, to fix it without coming here. A notice shows on the tablet the whole time. It stops by itself while anyone is giving, paying, looking up fees or typing the PIN, so none of that is ever seen. It can be switched off in Admin → Devices.\n\nShade lock: while the kiosk is locked, it closes the notification shade the moment it is pulled down.\n\nIt never reads the text or fields on your screen.</string>
+    <string name="accessibility_service_description">Two jobs.\n\nRemote screen: an admin signed in to your masjid\'s Kiosk panel can see this tablet\'s screen and tap on it, to fix it without coming here. A notice shows on the tablet the whole time. It stops by itself while anyone is giving, paying, looking up fees or typing the PIN, so none of that is ever seen. It can be switched off in Admin → Kiosks.\n\nShade lock: while the kiosk is locked, it closes the notification shade the moment it is pulled down.\n\nIt never reads the text or fields on your screen.</string>
     <string name="remote_pill">Admin viewing screen</string>
     <string name="remote_pill_paused">Admin view paused: they can\'t see this</string>
 

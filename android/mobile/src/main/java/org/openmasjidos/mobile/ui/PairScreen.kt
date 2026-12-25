@@ -83,7 +83,7 @@ fun PairScreen(
             style = MaterialTheme.typography.headlineSmall,
         )
         Text(
-            text = "Enter the address your masjid gave you and the 6-digit code from Devices. " +
+            text = "Enter the address your masjid gave you and the 6-digit code from Kiosks in its admin panel. " +
                 "The code works once and expires after 10 minutes.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -134,7 +134,7 @@ fun PairScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
-            text = "This is what the masjid sees in Devices, so give it a name they will recognise " +
+            text = "This is what the masjid sees in Kiosks, so give it a name they will recognise " +
                 "when several people are collecting at once.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

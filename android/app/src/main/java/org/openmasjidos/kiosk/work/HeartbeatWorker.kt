@@ -47,6 +47,7 @@ class HeartbeatWorker(appContext: Context, params: WorkerParameters) :
             is HeartbeatOutcome.Ok,
             HeartbeatOutcome.Revoked,
             HeartbeatOutcome.NotPaired,
+            HeartbeatOutcome.Unknown,
             HeartbeatOutcome.CertMismatch -> {
                 repo.flushLogs()
                 Result.success()

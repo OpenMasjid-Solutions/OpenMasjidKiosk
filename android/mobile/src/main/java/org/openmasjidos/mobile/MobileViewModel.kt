@@ -368,9 +368,9 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         PairResult.Reason.INVALID_URL ->
             "That address doesn’t look right. It should start with https:// — copy it exactly as the masjid gave it to you."
         PairResult.Reason.INVALID_CODE ->
-            "A pairing code is 6 digits. Check it against the one in Devices and try again."
+            "A pairing code is 6 digits. Check it against the one in Kiosks and try again."
         PairResult.Reason.CODE_REJECTED ->
-            "That code wasn’t accepted. Codes work once and expire after 10 minutes — ask for a fresh one in Devices."
+            "That code wasn’t accepted. Codes work once and expire after 10 minutes — ask for a fresh one in Kiosks."
         PairResult.Reason.TOO_MANY_TRIES ->
             "Too many tries. Wait a few minutes, then try again."
         PairResult.Reason.UNREACHABLE ->

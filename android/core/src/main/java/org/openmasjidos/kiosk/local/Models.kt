@@ -141,6 +141,8 @@ data class Diagnostics(
     val serverUrl: String? = null,
     val lastHeartbeatMs: Long? = null,
     val online: Boolean = false,
+    /** Not [online] because the server answered that it doesn't know this kiosk. */
+    val unknownToServer: Boolean = false,
     val uptimeMs: Long = 0, // how long this kiosk app has been running
 )
 

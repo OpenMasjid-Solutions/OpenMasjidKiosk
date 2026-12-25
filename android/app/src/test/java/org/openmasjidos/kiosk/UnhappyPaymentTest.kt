@@ -17,6 +17,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.openmasjidos.kiosk.local.Campaign
+import org.openmasjidos.kiosk.readers.PaymentController
 import org.openmasjidos.kiosk.readers.ReaderConn
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -182,6 +183,54 @@ class UnhappyPaymentTest {
         assertEquals(CARD_FORM, giving.manual)
         passTime(1_000)
         assertEquals(GivingState(), giving)
+    }
+
+    // ---- The card has been read: too late to change anything ----
+
+    @Test fun `once the card is read, neither Cancel nor typing a card does anything`() {
+        val paying = GivingState(step = GivingStep.Card, amountMinor = 5_000, busy = true)
+        vm.poke("giving" to paying)
+        field(PaymentController, "confirming").set(PaymentController, true)
+        try {
+            vm.cancelGiving()
+            vm.enterManually()
+            settleAWhile()
+            assertEquals(paying, giving)
+            assertFalse("a second payment was started", PAYMENTS in server.requests)
+        } finally {
+            field(PaymentController, "confirming").set(PaymentController, false)
+        }
+        vm.cancelGiving()
+        assertEquals("the control", GivingState(), giving)
+    }
+
+    // ---- Someone chose Monthly and walked away ----
+
+    @Test fun `Monthly does not wait there for the next donor`() {
+        vm.setMonthly(true)
+        passTime(44_000)
+        assertTrue(giving.monthly)
+        vm.onUserActivity()
+        passTime(44_000)
+        assertTrue("a touch must start the time again", giving.monthly)
+        passTime(1_000)
+        assertFalse(giving.monthly)
+    }
+
+    // ---- The server has forgotten this kiosk ----
+
+    @Test fun `a kiosk its server doesn't know says so, and stays paired`() {
+        server.answers["/api/kiosk/heartbeat"] = 401 to """{"error":"This kiosk isn’t paired."}"""
+        server.answers[PAYMENTS] = 401 to """{"error":"This kiosk isn’t paired."}"""
+        waitUntil("the check-in") { passTime(1_000); vm.ui.value.diagnostics.unknownToServer }
+        vm.chooseAmount(5_000)
+        waitUntil("the refusal") { vm.ui.value.giving.step == GivingStep.Error }
+        assertTrue(giving.error!!, "Please tell a volunteer" in giving.error!!)
+        assertEquals("one bad answer must not unpair a tablet", Phase.Paired, vm.ui.value.phase)
+
+        server.answers.remove("/api/kiosk/heartbeat")
+        waitUntil("the server to know it again") { passTime(1_000); vm.ui.value.diagnostics.online }
+        assertFalse(vm.ui.value.diagnostics.unknownToServer)
     }
 
     private companion object {

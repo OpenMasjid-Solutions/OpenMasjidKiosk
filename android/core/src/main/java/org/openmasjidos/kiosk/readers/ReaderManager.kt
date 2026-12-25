@@ -198,7 +198,7 @@ object ReaderManager {
                     r.log("info", "reader_token_ok")
                     callback.onSuccess(ct.secret)
                 } catch (e: Exception) {
-                    // Surfaces the SERVER's reason (e.g. "Payments aren't set up yet.") in Devices → Logs,
+                    // Surfaces the SERVER's reason (e.g. "Payments aren't set up yet.") in Kiosks → Logs,
                     // which is the usual cause of "the reader won't connect".
                     val why = e.message ?: "server unreachable"
                     r.log("error", "reader_token_failed", why)
@@ -445,7 +445,7 @@ object ReaderManager {
                     if (started != epoch) return
                     autoConnecting = false
                     // Log the errorCode too (not just the message) so a BLUETOOTH_DISCONNECTED can be
-                    // told apart from an update/location/permission failure in Devices → Logs.
+                    // told apart from an update/location/permission failure in Kiosks → Logs.
                     repo?.log("error", "reader_connect_failed", "${e.errorCode} · ${e.errorMessage}")
                     // A first connect that drops with a transient Bluetooth error usually succeeds on a
                     // clean retry (fresh discovery, no stale object). Retry a couple of times before
@@ -726,7 +726,7 @@ object ReaderManager {
             }
             override fun onFailure(e: TerminalException) {
                 // Logged before it is put in words, like every other caller of friendly(): the words
-                // send the volunteer to Devices → Logs, so the reason has to be there.
+                // send the volunteer to Kiosks → Logs, so the reason has to be there.
                 repo?.log("error", "reader_disconnect_failed", "${e.errorCode} · ${e.errorMessage}")
                 _state.update { it.copy(error = friendly(e)) }
             }
@@ -913,7 +913,7 @@ object ReaderManager {
      * NEVER [TerminalException.errorMessage] itself. That is Stripe's developer text — "No such
      * location: 'tml_…'", "Bluetooth unexpectedly disconnected during operation" — and it used to be
      * this function's default, so the rarer a failure was, the more likely a volunteer saw it raw.
-     * Every caller logs `errorCode · errorMessage` to Devices → Logs before calling this, and that is
+     * Every caller logs `errorCode · errorMessage` to Kiosks → Logs before calling this, and that is
      * this app's "technical details" place; the screen gets plain words.
      *
      * Matched on [TerminalErrorCode]. Every code named here was checked against the classes of the
@@ -959,7 +959,7 @@ object ReaderManager {
             // The token provider above failed: our SERVER could not (or would not) set the reader up.
             TerminalErrorCode.CONNECTION_TOKEN_PROVIDER_ERROR,
             TerminalErrorCode.CONNECTION_TOKEN_PROVIDER_ERROR_WHILE_FORWARDING ->
-                "Couldn’t reach your masjid’s server to set up the reader. Check this device is online, then try again. If it keeps happening, Devices → Logs in the admin panel says why."
+                "Couldn’t reach your masjid’s server to set up the reader. Check this device is online, then try again. If it keeps happening, Kiosks → Logs in the admin panel says why."
             TerminalErrorCode.STRIPE_API_CONNECTION_ERROR,
             TerminalErrorCode.REQUEST_TIMED_OUT,
             TerminalErrorCode.NOT_CONNECTED_TO_INTERNET_AND_REQUIRE_ONLINE_SET ->
@@ -982,7 +982,7 @@ object ReaderManager {
                     "The card-reader location saved for this masjid no longer exists in Stripe. An admin needs to open Settings → Payments in the admin panel and choose the location again."
                 "permission" in low -> PERMISSIONS_MISSING
                 else ->
-                    "The card reader ran into a problem. Try again — if it keeps happening, Devices → Logs in the admin panel says what went wrong."
+                    "The card reader ran into a problem. Try again — if it keeps happening, Kiosks → Logs in the admin panel says what went wrong."
             }
         }
     }

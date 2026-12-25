@@ -45,6 +45,9 @@ sealed interface HeartbeatOutcome {
     data object CertMismatch : HeartbeatOutcome  // pinned cert changed → fail closed, re-pair
     data object NotPaired : HeartbeatOutcome
     data object NetworkError : HeartbeatOutcome  // fail soft: keep serving, try again next tick
+    /** The server answered that it has never heard of this kiosk (restored from an old backup, say). Only
+     *  said, never acted on: wiping here would unpair every tablet because of one bad start of a server. */
+    data object Unknown : HeartbeatOutcome
 }
 
 /**
@@ -232,8 +235,11 @@ class KioskRepository(context: Context) {
             }
             HeartbeatOutcome.Ok(resp.identify, resp.latestAppVersion, resp.remote, resp.update)
         } catch (e: IOException) {
-            if (PinnedHttp.isCertMismatch(e)) HeartbeatOutcome.CertMismatch
-            else HeartbeatOutcome.NetworkError
+            when {
+                PinnedHttp.isCertMismatch(e) -> HeartbeatOutcome.CertMismatch
+                e is ApiException && e.status == 401 -> HeartbeatOutcome.Unknown
+                else -> HeartbeatOutcome.NetworkError
+            }
         } catch (_: Exception) {
             HeartbeatOutcome.NetworkError
         }
