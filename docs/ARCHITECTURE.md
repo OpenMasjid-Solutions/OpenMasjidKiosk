@@ -49,6 +49,31 @@ reference repos, **those win — and flag it.** Resolutions:
 | 7 | **Cookie Secure** | — | `COOKIE_SECURE=1` in `docker-compose.yml`'s `environment:` (we're always behind the platform's TLS). |
 | 8 | **Stripe Terminal** | Mirror Donations | Donations uses **web Elements / `automatic_payment_methods`**, NOT Terminal — so connection tokens, Terminal Locations, `card_present`, and `generated_card`→Subscription are **net-new** here, built from the Stripe Terminal SDK docs (slices 3, 6, 7). Only the Fabric/SSO/DB/CSV patterns are mirrored. |
 
+### Remote screen (0.15.0)
+
+An admin sees and controls a tablet from Admin → Devices. The panel, the server and the tablet each only
+make ordinary HTTPS requests; there is no WebSocket and nothing new to open in a firewall, so it works
+the same on the masjid's network and through the OpenMasjidOS tunnel.
+
+1. The panel asks for a session (`POST /api/admin/devices/:id/remote`). One admin per tablet; a second is
+   told who is there and may take over.
+2. The tablet hears of it in its next check-in (every 10 s) and starts `POST /api/kiosk/remote/:session`
+   in a loop: each request brings a picture, or says why there is none, and takes back what the admin
+   pressed. The panel does the same from its side with `…/frame` and `…/input`. Requests are held open for
+   news, so a press arrives at once.
+3. It ends by Disconnect, 5 minutes without a press, 15 seconds without either side, or being switched off.
+
+**The tablet decides what may be seen and touched** (`RemoteScreen.look`), because only it knows that a
+donor has just walked up. It allows the untouched giving home, Kiosk Settings, Android's own settings and the
+tablet's launcher, and hides everything else, including anything it doesn't recognise. A picture is sent only if the screen was
+allowed before it was taken, still is after, and nothing changed in between; after a hidden screen it waits
+1.5 seconds. `FLAG_SECURE` keeps the same screens out of every screenshot as a second layer. The server
+keeps the newest picture in memory only and writes who, when and for how long to the audit trail.
+
+The pictures and taps come from the accessibility service, which stays the class `ShadeGuardService`: Android
+remembers the permission by that name. It does not read what is on the screen (`canRetrieveWindowContent`
+is false).
+
 ### Decisions locked by the maintainer (2026-07-02)
 
 - **Hashing = scrypt** (see row 3 above).

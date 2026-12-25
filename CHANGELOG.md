@@ -10,6 +10,18 @@ detail of every change — it is distilled into a major-changes-only entry when 
 ### Next development build
 **Update the tablets and volunteers' phones after installing this build.**
 
+- **New: see and control a kiosk's screen from the panel.** Devices → **View screen** shows the tablet and
+  lets you tap, swipe and open its settings, with nobody standing at it, at the masjid or from outside
+  through OpenMasjidOS. It needs Android 11 and one permission, turned on once at the tablet: Kiosk
+  Settings → Permissions → **Remote screen and shade lock**. It stays on after a restart.
+  - The screen is hidden from you while anyone is giving, paying or looking up fees, and on the PIN pad.
+    Your taps can't start a donation.
+  - The tablet shows **Admin viewing screen** while you are connected, and each connection is in its log.
+  - It disconnects after 5 minutes without a press, then the giving screen comes back and locks. Exit,
+    Re-pair and Remove full lock still need someone at the tablet.
+  - It is on from the start. To switch it off for every kiosk: Devices → **Remote screen**.
+- **Changed (security): donors' screens and the PIN pad are left out of every screenshot** on the tablet.
+- **Fixed (kiosk): the amount pad stayed open** when someone walked away from it. It closes after 45 seconds.
 - **New: Kiosk Settings, a simpler screen on the tablet.** Server, reader and power are always in view at the
   top, with **Return to kiosk** and **Exit kiosk** beside them. Four tabs replace the long page: Card
   reader, Permissions, App & tablet, Advanced. Permissions puts what is missing first, with one button to

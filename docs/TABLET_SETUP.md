@@ -50,7 +50,7 @@ three rows below are under **Optional extras & tighter lockdown**. It covers:
 | Location switch | The tablet's own location switch, needed alongside the permission. |
 | Default Home app | Home returns to the giving screen, and the kiosk restarts itself after a reboot. The button opens Android's Home app settings: choose **OpenMasjid Kiosk** there. |
 | Bluetooth turned on | Only for a wireless reader. |
-| Shade lock (Accessibility) | Optional backstop that shuts the notification shade if it's ever pulled down. |
+| Remote screen and shade lock (Accessibility) | Optional. Lets an admin see and control this tablet from the panel (below), and shuts the notification shade if it's ever pulled down. |
 | Full kiosk lock (device owner) | Status only — see the ADB step below. Not required. |
 
 Each button steps the kiosk out of the way, opens the right screen, and picks the kiosk back up
@@ -72,7 +72,7 @@ on or off; the kiosk ignores both.
   → choose **Gesture navigation** / **Swipe gestures**. That removes the Back, Home and Recents
   buttons. Naming is OEM-specific; some tablets add a pin icon that keeps the bar hidden.
 - **Top notification bar** — Android gives an ordinary app **no way** to remove this, and no
-  tablet setting hides it. The shade lock closes it the moment it is pulled down. Removing the bar outright needs **device owner** (below), which the
+  tablet setting hides it. **Remote screen and shade lock** closes it the moment it is pulled down. Removing the bar outright needs **device owner** (below), which the
   kiosk then does for you automatically.
 
 That's a strong, self-contained kiosk with nothing but the tablet.
@@ -94,6 +94,32 @@ adb shell dpm set-device-owner org.openmasjidos.kiosk/.KioskAdminReceiver
 The app then enters true **Lock Task Mode** automatically — the only mode that makes the
 notification shade genuinely unreachable.
 This is optional — the soft-kiosk steps above are enough for most masjids.
+
+### Help from the admin panel (Remote screen)
+
+An admin can see a tablet's screen and tap on it from **Devices → View screen**, with nobody standing at
+the tablet. It needs Android 11 or newer and one permission, turned on once at the tablet:
+
+1. **Kiosk Settings** (10 taps → PIN) → **Permissions** → **Remote screen and shade lock**.
+2. In Android's list, open **OpenMasjid Kiosk — remote screen and shade lock** and turn it on.
+3. If Android says **Restricted setting** (Android 13 and newer): open **Settings → Apps → OpenMasjid
+   Kiosk**, tap **⋮**, choose **Allow restricted settings**, then do step 2 again.
+
+It stays on after a restart. If an app update ever turns it off, the row shows as missing again.
+
+What to know:
+
+- **Donors are never shown.** The screen is hidden from the admin, and their taps do nothing, from the
+  moment someone picks an amount, opens the amount pad or enters a Student ID until the giving screen is
+  back. The PIN pad, setup, Android's lock screen and other apps are hidden too. Only the giving screen,
+  Kiosk Settings, Android's own settings and the tablet's home screen can be seen.
+- **An admin's tap never starts a donation.** Amounts on the giving screen don't react to it.
+- The tablet shows **Admin viewing screen** the whole time.
+- **Exit, Re-pair and Remove full lock** can't be used from the panel; they need someone at the tablet.
+- It disconnects after 5 minutes without a press. The tablet then goes back to the giving screen and locks.
+- **Careful with Wi-Fi.** Move the tablet to a network that doesn't work and you lose it until someone
+  fixes it at the tablet.
+- To switch it off for every kiosk: **Devices → Remote screen**.
 
 ## 4. Keep it running
 - Keep the tablet **plugged in**. (The Devices page does not show its battery: many tablets report
