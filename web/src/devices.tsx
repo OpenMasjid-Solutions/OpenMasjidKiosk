@@ -25,6 +25,7 @@ import {
   Loader2,
   Lock,
   MonitorSmartphone,
+  MonitorUp,
   OctagonAlert,
   Pencil,
   Plus,
@@ -50,6 +51,7 @@ import {
   setDeviceOrientation,
   setDeviceNfcSide,
   setRemoteAdoption,
+  setRemoteScreen,
   type DeviceOrientation,
   type DeviceNfcSide,
   setKioskPin,
@@ -64,6 +66,7 @@ import { versionNewer } from './changelog';
 import { DEFAULT_CAMPAIGN_ACCENT } from './contrast';
 import { formatDate, formatDateTime, relativeTime } from './dates';
 import { Modal } from './modal';
+import { RemoteScreenModal } from './remoteScreen';
 import { CopyableAddress, ServerAddress } from './serverAddress';
 import { figures, ResultLine, Skeleton, Toggle, useClock } from './ui';
 
@@ -130,7 +133,10 @@ const EVENT_WORDS: Record<string, string> = {
   pair_cert: 'Couldn’t pair — the secure connection didn’t check out',
   revoked: 'Removed from this server',
   kiosk_unlocked: 'Staff unlocked the kiosk',
+  kiosk_settings_opened_remotely: 'An admin opened Kiosk Settings from the panel',
   pin_failed: 'Wrong exit PIN entered',
+  remote_screen_started: 'An admin opened this kiosk’s screen',
+  remote_screen_ended: 'An admin’s view of this kiosk’s screen ended',
   app_update_requested: 'App update started at the tablet',
   app_update_download_failed: 'App update didn’t download',
   // The card reader
@@ -519,12 +525,14 @@ function DeviceList({
   devices,
   campaigns,
   serverVersion,
+  remoteAllowed,
   onChange,
   onRemoved,
 }: {
   devices: Device[];
   campaigns: Campaign[];
   serverVersion: string;
+  remoteAllowed: boolean;
   onChange: () => void;
   onRemoved: (name: string) => void;
 }) {
@@ -542,7 +550,15 @@ function DeviceList({
   return (
     <div className="stack">
       {devices.map((d) => (
-        <DeviceRow key={d.id} device={d} campaigns={campaigns} serverVersion={serverVersion} onChange={onChange} onRemoved={onRemoved} />
+        <DeviceRow
+          key={d.id}
+          device={d}
+          campaigns={campaigns}
+          serverVersion={serverVersion}
+          remoteAllowed={remoteAllowed}
+          onChange={onChange}
+          onRemoved={onRemoved}
+        />
       ))}
     </div>
   );
@@ -552,12 +568,14 @@ function DeviceRow({
   device,
   campaigns,
   serverVersion,
+  remoteAllowed,
   onChange,
   onRemoved,
 }: {
   device: Device;
   campaigns: Campaign[];
   serverVersion: string;
+  remoteAllowed: boolean;
   onChange: () => void;
   onRemoved: (name: string) => void;
 }) {
@@ -569,6 +587,8 @@ function DeviceRow({
   const [confirming, setConfirming] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
   const [showUpdateHelp, setShowUpdateHelp] = useState(false);
+  const [showScreen, setShowScreen] = useState(false);
+  const [showScreenHelp, setShowScreenHelp] = useState(false);
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
   const confirmHintId = useId();
@@ -586,6 +606,7 @@ function DeviceRow({
     (target === 'name' ? nameBtnRef : removeBtnRef).current?.focus();
   }, [editing, confirming]);
 
+  const screenReady = device.remoteScreen === 'ready';
   const outOfDate = !!serverVersion && !!device.appVersion && versionNewer(serverVersion, device.appVersion);
   const shown = campaignsForDevice(campaigns, device.id);
   const lastSeen = relativeTime(device.lastSeen);
@@ -817,6 +838,17 @@ function DeviceRow({
         <button className="btn btn--ghost btn--sm" onClick={() => setShowLogs(true)}>
           <ScrollText size={14} aria-hidden="true" /> Logs
         </button>
+        {remoteAllowed && (
+          <button
+            className="btn btn--ghost btn--sm"
+            onClick={() => (screenReady ? setShowScreen(true) : setShowScreenHelp((v) => !v))}
+            disabled={!device.online}
+            aria-expanded={screenReady ? undefined : showScreenHelp}
+            title={device.online ? 'See and control this kiosk’s screen' : 'Only works while the kiosk is online'}
+          >
+            <MonitorUp size={14} aria-hidden="true" /> View screen
+          </button>
+        )}
         {confirming ? (
           <>
             <button
@@ -870,6 +902,8 @@ function DeviceRow({
         </div>
       )}
 
+      {remoteAllowed && !screenReady && showScreenHelp && <RemoteScreenHelp why={device.remoteScreen} />}
+
       {note && (
         <ResultLine ok tone="info">
           {note}
@@ -878,6 +912,29 @@ function DeviceRow({
       {err && <ResultLine ok={false}>{err}</ResultLine>}
 
       {showLogs && <LogsModal device={device} onClose={() => setShowLogs(false)} />}
+      {showScreen && <RemoteScreenModal device={device} onClose={() => setShowScreen(false)} />}
+    </div>
+  );
+}
+
+/** Why a kiosk's screen can't be opened yet, and what to do about it. */
+function RemoteScreenHelp({ why }: { why: Device['remoteScreen'] }) {
+  if (why === 'unsupported') return <p className="hint">This tablet’s Android is too old to show its screen here. It needs Android 11 or newer.</p>;
+  if (why !== 'off') return <p className="hint">Update the kiosk app on this tablet first. The version it has can’t show its screen here.</p>;
+  return (
+    <div className="update-help">
+      <p className="hint" style={{ marginBlockEnd: '0.5rem' }}>
+        Turn this on once, <strong>at the tablet</strong>. It stays on after that, even when the tablet restarts:
+      </p>
+      <ol className="update-steps">
+        <li>Tap the giving screen <strong>10 times quickly</strong> (anywhere on the background), then enter the kiosk PIN.</li>
+        <li>Open <strong>Permissions</strong> and press the button beside <strong>Remote screen and shade lock</strong>.</li>
+        <li>In Android’s list, open <strong>OpenMasjid Kiosk — remote screen and shade lock</strong> and turn it on.</li>
+        <li>
+          If Android says <strong>Restricted setting</strong> (Android 13 and newer): open Settings → Apps → OpenMasjid
+          Kiosk, tap <strong>⋮</strong>, choose <strong>Allow restricted settings</strong>, then try again.
+        </li>
+      </ol>
     </div>
   );
 }
@@ -1093,11 +1150,48 @@ function PinCard() {
   );
 }
 
+// ── Remote screen on or off ─────────────────────────────────────────────────────
+function RemoteScreenCard({ allowed, onChange }: { allowed: boolean; onChange: (allowed: boolean) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const toggle = async (allow: boolean) => {
+    setErr('');
+    setBusy(true);
+    try {
+      onChange((await setRemoteScreen(allow)).remoteScreenAllowed);
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="glass panel">
+      <div className="card-head">
+        <MonitorUp size={18} className="panel-ico" aria-hidden="true" />
+        <div className="card-head__main">
+          <h2 className="section-title-inline">Remote screen</h2>
+          <p className="muted">See and control a kiosk from here, with nobody standing at it.</p>
+        </div>
+      </div>
+      <Toggle
+        label="Let admins see and control kiosk screens"
+        hint="Each tablet also needs its Remote screen permission turned on once. While a donor is giving, the screen is hidden from here. The tablet shows a notice while someone is connected, and every connection is written in its log."
+        checked={allowed}
+        busy={busy}
+        onChange={(v) => void toggle(v)}
+      />
+      {err && <ResultLine ok={false}>{err}</ResultLine>}
+    </section>
+  );
+}
+
 // ── The Devices screen ──────────────────────────────────────────────────────────
 export function DevicesSection() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [serverVersion, setServerVersion] = useState('');
+  const [remoteAllowed, setRemoteAllowed] = useState(true);
   const [err, setErr] = useState('');
   const [announce, setAnnounce] = useState('');
   const [removed, setRemoved] = useState('');
@@ -1132,6 +1226,7 @@ export function DevicesSection() {
       }
       seen.current = new Map(r.devices.map((d) => [d.id, d.online]));
       setDevices(r.devices);
+      setRemoteAllowed(r.remoteScreenAllowed);
       setErr('');
       // Campaigns feed the "what each kiosk is showing" list — best-effort, never block the fleet view.
       try {
@@ -1198,12 +1293,15 @@ export function DevicesSection() {
               devices={devices}
               campaigns={campaigns}
               serverVersion={serverVersion}
+              remoteAllowed={remoteAllowed}
               onChange={() => void load()}
               onRemoved={onRemoved}
             />
           </>
         )}
       </section>
+
+      {devices !== null && <RemoteScreenCard allowed={remoteAllowed} onChange={setRemoteAllowed} />}
 
       <PinCard />
     </>

@@ -553,6 +553,9 @@ export interface Device {
   /** Which side of the tablet the card reader sits on, so the kiosk can point donors to it during the
    *  card step. 'off' = no hint. */
   nfcSide: DeviceNfcSide;
+  /** Whether its screen can be opened from here: 'off' = the permission isn't on at the tablet yet,
+   *  'unsupported' = Android is older than 11, '' = its app is older than this feature. */
+  remoteScreen: 'ready' | 'off' | 'unsupported' | '';
 }
 
 /** Kiosk UI rotation in degrees ('0' = as mounted). The tablet rotates its own UI by this angle, so it
@@ -579,7 +582,52 @@ export interface PairCode {
   expiresAt: number;
 }
 
-export const getDevices = () => request<{ devices: Device[] }>('/api/admin/devices');
+export const getDevices = () => request<{ devices: Device[]; remoteScreenAllowed: boolean }>('/api/admin/devices');
+
+// ── Remote screen (remoteScreen.tsx) ──
+export type RemoteAction = 'back' | 'home' | 'recents' | 'shade' | 'settings' | 'return';
+/** Places are 0..1 across the tablet's real screen, in the picture they were aimed at. */
+export type RemoteInput =
+  | { kind: 'tap'; picture: number; x: number; y: number }
+  | { kind: 'drag'; picture: number; x: number; y: number; x2: number; y2: number; ms: number }
+  | { kind: 'action'; picture: number; action: RemoteAction }
+  | { kind: 'stay' };
+export interface RemoteView {
+  state: 'connecting' | 'live' | 'paused_for_payment' | 'paused_private' | 'ended';
+  reason?: string;
+  seq: number;
+  picture: number;
+  /** How far clockwise the kiosk draws itself turned. */
+  rotation: number;
+  idleLeftMs: number;
+}
+
+const remotePath = (id: string, session = '') =>
+  `/api/admin/devices/${encodeURIComponent(id)}/remote${session && `/${encodeURIComponent(session)}`}`;
+
+export const setRemoteScreen = (allow: boolean) =>
+  request<{ remoteScreenAllowed: boolean }>('/api/admin/remote-screen', { method: 'PUT', body: JSON.stringify({ allow }) });
+
+export const startRemoteScreen = (id: string, takeOver: boolean) =>
+  request<{ session: string } | { busy: string }>(remotePath(id), { method: 'POST', body: JSON.stringify({ takeOver }) });
+
+/** `keepalive` so it still goes out when the page is being closed. If it doesn't, the server notices. */
+export const endRemoteScreen = (id: string, session: string): void => {
+  request(remotePath(id, session), { method: 'DELETE', keepalive: true }).catch(() => {});
+};
+
+export const remoteInput = (id: string, session: string, input: RemoteInput) =>
+  request<{ ok: true }>(`${remotePath(id, session)}/input`, { method: 'POST', body: JSON.stringify(input) });
+
+/** The next picture or change of state after `after`. Takes up to 10 seconds when nothing happens. */
+export async function remoteView(id: string, session: string, after: number, signal: AbortSignal): Promise<{ about: RemoteView; jpeg: Blob | null }> {
+  const path = `${remotePath(id, session)}/frame?after=${after}`;
+  const res = await send(path, { signal });
+  if (!res.ok) throw await failure(res, path, 'Couldn’t show the kiosk’s screen. Please try again.');
+  const about = res.headers.get('x-remote-about');
+  if (about) return { about: JSON.parse(about) as RemoteView, jpeg: await res.blob() };
+  return { about: ((await res.json()) as { data: RemoteView }).data, jpeg: null };
+}
 
 export const createPairCode = () => request<PairCode>('/api/admin/devices/pair-code', { method: 'POST' });
 
