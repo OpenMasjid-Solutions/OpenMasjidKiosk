@@ -142,10 +142,16 @@ the Students app’s secret and never reach it directly.
 
 ### `info` — should the tuition tile show at all?
 ```jsonc
-{ "v": 1 }
+{ "v": 1, "campaign": { "state": "live" } }
 → { "v": 2, "enabled": true, "schoolName": "An-Noor Weekend School",
-    "currency": "usd", "tagline": "Pay tuition with your child's Student ID" }
+    "currency": "usd", "tagline": "Pay tuition with your child's Student ID",
+    "stripeAccountId": "..." }
 ```
+`campaign.state` (optional) lets Students show whether tuition is on a kiosk: `live` = a tuition appeal is
+on and at least one kiosk is paired, `hidden` = there is one but nobody sees it, `none`. It goes with every
+`info` call, and an extra one is made as soon as saving an appeal changes it. We send no `payUrl`: a kiosk
+has no web page to pay on. `stripeAccountId` (optional) is a vault account **id**, never a key: see §4.
+
 `enabled:false` (school not set up / external payments off) → **hide the tuition tile**. Poll on the
 same cadence you refresh campaigns.
 
@@ -305,10 +311,18 @@ Because:
   a different account would never be reconciled if our push call was missed.
 
 If the masjid wants tuition on a *different* Stripe account than its general kiosk donations, that
-requires a second reader bound to that account — out of scope here. Surface a clear setup note: *“To
-accept tuition at the kiosk, use the same Stripe account as OpenMasjid Students.”* When `info` says
-`enabled:true` but the kiosk’s account differs from the school’s, warn the admin rather than silently
-charging the wrong account.
+requires a second reader bound to that account — out of scope here.
+
+`GET /api/admin/tuition` compares `info.stripeAccountId` with the primary account:
+
+- **Different:** the Dashboard, Appeals and the appeal's page warn in red. A **new** tuition appeal, or
+  turning another appeal into one, is refused (409). One that exists is never stopped: a school's live
+  payments must not break because of an update.
+- **Unknown:** an older Students that doesn't send the id, an app we couldn't ask, or keys typed into Kiosk
+  by hand. No warning and nothing refused.
+
+A tuition appeal has no account or card-fee setting of its own. Values saved by an older version stay in the
+database and are not read.
 
 ---
 

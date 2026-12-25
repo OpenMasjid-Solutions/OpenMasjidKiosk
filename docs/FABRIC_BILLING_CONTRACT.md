@@ -165,6 +165,12 @@ one is a charge for nothing.
 // "enabled": false (setup incomplete or external payments turned off by admin) → consumers hide the campaign
 ```
 
+**Two optional fields, additive, still `v: 2`.** The response may carry `stripeAccountId`: the OpenMasjidOS
+vault **id** (never a key) of the account this app takes payments with, so a consumer can warn when it would
+charge a different one. Absent means "can't tell", never "different". The request may carry
+`campaign: { "state": "live" | "hidden" | "none", "payUrl"?: string }`: whether the consumer is showing
+tuition, for this app's own screen. Both sides must ignore them when missing.
+
 **`allowAdvance` (added 0.41.0, additive — no version bump).** A parent may pay **any amount at any
 time, including when nothing is due**. Tuition is not a donation appeal: families pay a term up front,
 hand over cash at the start of Ramadan, or clear the year in one go. Money beyond the open invoices is

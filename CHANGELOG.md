@@ -7,6 +7,31 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
+### Next build
+**Update the tablets after installing this build, for Open and pair.**
+
+- **Fixed: tuition can no longer quietly go to a different Stripe account from the one OpenMasjid Students
+  uses.** If the two differ, the Dashboard, Appeals and the appeal's own page say so in red, naming the
+  accounts where Kiosk knows them. A tuition appeal you already have keeps taking payments; adding a new one
+  waits until they match. Needs an OpenMasjid Students that says which account it uses. With an older one
+  nothing is shown and nothing is refused. Keys typed into Kiosk by hand can't be compared.
+- **Fixed: two tuition settings that did nothing are gone.** A tuition appeal offered its own Stripe account
+  and "Require the payer to cover the card fee". Tuition has always used the card reader's account, and
+  OpenMasjid Students decides who pays the fee. The appeal now says both instead.
+- **Fixed: Settings → Payments said "Not connected to OpenMasjidOS" when it was connected.** It now says
+  whether OpenMasjidOS hasn't given Kiosk a Stripe account, or didn't answer, with **Check again**. Typing
+  keys in by hand is still there, behind **Enter keys manually**.
+- **New: see how tuition stands with OpenMasjid Students** on the tuition appeal and in Settings: ready
+  (with the school's name and currency), switched off, not installed, or unreachable. Students is told
+  whether a tuition appeal is showing on a kiosk.
+- **New: receipts carry your OpenMasjidOS logo** when you haven't uploaded one here. It needs remote access
+  to be on, because an email can't load a picture from your network. Without it, the masjid's name shows.
+- **New: links back to OpenMasjidOS.** The account menu and the sign-in card link to its dashboard, and
+  "OpenMasjidOS → Settings → …" in a hint now opens that page.
+- **New (kiosk): Open and pair.** On the setup page, opened on the tablet, **Open and pair** opens the app with
+  the server's address filled in. The tablet shows the address for you to confirm, and you still type the
+  6-digit code. A tablet that is already paired ignores it. Not in the volunteers' phone app.
+
 ### 0.15.0-dev.4
 **Update the tablets and volunteers' phones after installing this build.**
 

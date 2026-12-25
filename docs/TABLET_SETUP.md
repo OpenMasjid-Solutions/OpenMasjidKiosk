@@ -17,7 +17,9 @@ mount that keeps it **plugged in** is strongly recommended.
 1. In the admin panel, go to **Kiosks → Add kiosk** — you'll get a **6-digit code** (valid
    10 minutes). No camera or QR needed.
 2. Open the kiosk app on the tablet, type the **server address** and the **6-digit code**,
-   and tap Pair. The app pins the server's certificate on this first connection
+   and tap Pair. Or, on the setup page from step 1, tap **Open and pair**: the app opens with the address
+   filled in, asks you to check it, and you type only the code. (It does nothing on a paired tablet.)
+   The app pins the server's certificate on this first connection
    (trust-on-first-use) and won't talk to anything else afterward.
 3. The kiosk appears in **Kiosks** with live status (online, reader, app version).
 4. The tablet shows **Finish setting up**: everything it needs from Android, one button each (the

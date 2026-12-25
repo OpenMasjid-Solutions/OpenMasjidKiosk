@@ -315,8 +315,8 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
           </ResultLine>
           <button
             type="button"
-            className="btn btn--ghost btn--sm"
-            style={{ marginBlockStart: '0.6rem' }}
+            className="btn btn--ghost btn--sm pay-disclose"
+            style={{ marginInlineEnd: '0.5rem' }}
             onClick={() => void recheck()}
             aria-disabled={busy}
           >

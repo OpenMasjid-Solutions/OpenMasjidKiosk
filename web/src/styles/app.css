@@ -488,7 +488,7 @@ html[dir="rtl"] { --align-start: right; --align-end: left; text-align: right; }
 @media (max-width: 460px) { .grid2 { grid-template-columns: 1fr; } }
 /* Manual-key entry panel (the standalone fallback). */
 .pay-manual { margin-block-start: 0.7rem; padding: 0.9rem; }
-.pay-disclose { margin-block-start: 0.2rem; }
+.pay-disclose { margin-block-start: 0.6rem; }
 .pay-chev { transition: transform var(--dur-micro) ease; }
 .pay-chev--open { transform: rotate(180deg); }
 /* Busy spinner on buttons (reduced-motion is handled globally in tokens.css). */
