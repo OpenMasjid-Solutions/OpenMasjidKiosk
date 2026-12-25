@@ -80,7 +80,20 @@ That's a strong, self-contained kiosk with nothing but the tablet.
 **Updating the app** is now in-app: when an update is available, open Kiosk Settings →
 **App & tablet** → **Update app**. The tablet downloads the new version over the same secure connection and hands it
 to the system installer — no browser, no leaving the kiosk. (You allow "install unknown apps" for
-OpenMasjid Kiosk once, the same as the first install.)
+OpenMasjid Kiosk once, the same as the first install.) A fully locked tablet (device owner, below)
+installs it by itself.
+
+**From the panel:** **Devices → Update tablet** starts the same update without going to the tablet. It waits
+until nobody is using the kiosk. A fully locked tablet then installs by itself and is back in a minute or
+two. On any other tablet Android opens its **Update** prompt, and someone has to tap it: at the tablet, or
+from the panel with **Open Remote screen** (below). If nobody does within five minutes, the giving screen
+comes back and you can try again.
+
+**Google Play Protect** can block updates that don't come from the Play Store, and warns about the Remote
+screen permission. If it is on, the **Permissions** list says so: tap **Open Play Protect**, then the gear (⚙)
+at the top, and turn off **Scan apps with Play Protect**. If the Play Store opens instead, tap the profile
+picture → **Play Protect**. This has to be done at the tablet: the remote screen doesn't show Google's apps.
+It turns the check off for every app on the tablet, so do it only on a tablet that is just a kiosk.
 
 ### Even stronger (optional — needs a computer once)
 For an *absolutely* un-leavable kiosk (the notification shade can't even be swiped in),
@@ -114,7 +127,8 @@ What to know:
   back. The PIN pad, setup, Android's lock screen and other apps are hidden too. Only the giving screen,
   Kiosk Settings, Android's own settings and the tablet's home screen can be seen.
 - **An admin's tap never starts a donation.** Amounts on the giving screen don't react to it.
-- The tablet shows **Admin viewing screen** the whole time.
+- The tablet shows **Admin viewing screen** in a corner while you watch, except while one of Android's own
+  prompts is open: those ignore a tap if anything covers them.
 - **Exit, Re-pair and Remove full lock** can't be used from the panel; they need someone at the tablet.
 - It disconnects after 5 minutes without a press. The tablet then goes back to the giving screen and locks.
 - **Careful with Wi-Fi.** Move the tablet to a network that doesn't work and you lose it until someone

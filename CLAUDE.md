@@ -419,7 +419,13 @@ GiveALittle-grade simplicity — a passer-by donates in under 10 seconds without
   - **The PIN is the only door at the tablet; the panel's sign-in is the other one**, and it opens less: `openSettingsRemotely` never sets `maintUnlockedViaPin`, and any remote touch clears it, so Exit, Re-pair and Remove full lock stay hidden and refused. When a session ends, the giving screen comes back and locks.
   - **Never rename `ShadeGuardService`** (Android stores the permission by class name) and keep `canRetrieveWindowContent` false: it needs pictures and taps, not what other apps say.
   - Pictures are held in server memory only, newest only. Never log or store one.
-- **Boot & recovery:** BOOT_COMPLETED brings the app up even if not device owner; the app self-heals into the attract screen after crashes (foreground watchdog) and reconnects the reader automatically.
+- **Updating from the panel** (`tablet-updates.ts`, `KioskViewModel.updateFromPanel`, `SilentInstall.kt`): the
+  server only passes the wish on; the tablet waits for the same screens the remote screen may show
+  (`unused()`), before the download AND before the install. Never loosen that. Only a device owner
+  installs silently, and `installing` must keep blocking payments. An update from the panel never opens
+  a browser, and an unanswered Android prompt must not stay in front of donors.
+- **Play Protect** can be read (`playProtect()`), never changed. It is not one of the counted rows.
+- **Boot & recovery:** BOOT_COMPLETED brings the app up even if not device owner, MY_PACKAGE_REPLACED after an update; the app self-heals into the attract screen after crashes (foreground watchdog) and reconnects the reader automatically.
 - **Permissions:** request-and-explain only what Terminal needs — Bluetooth scan/connect (API 31+) or location (older), USB host access — from the setup step or the PIN-protected maintenance screen, one Android screen per tap with a reason for each. **Nothing is asked for at launch**, on any tier: prompts stacked up in `onCreate` hid each other and were covered by our own watchdog. Request precise location together with approximate (`withCoarseLocation`), or Android 12+ may ignore it; what must be *held* is still precise. On a device-owner tablet `grantReaderPermissions` grants them silently.
 
 ---
@@ -433,7 +439,7 @@ beside one that already exists inside Settings):
 | Tab | `id` | What it is |
 |---|---|---|
 | **Dashboard** | `dashboard` | Totals at a glance, plus what needs attention. |
-| **Devices** | `devices` | The fleet (§7): status cards, pairing, rename/revoke/identify/rotate, per-kiosk logs, **View screen** (§10) and its on/off switch. |
+| **Devices** | `devices` | The fleet (§7): status cards, pairing, rename/revoke/identify/rotate, **Update tablet**, per-kiosk logs, **View screen** (§10) and its on/off switch. |
 | **Campaigns** | `giving` | The designer, opening full-page per appeal: amounts, design, type & fees, Stripe account, target kiosks, messages, live preview. |
 | **Donations** | `analytics` | The log, netted totals, per-kiosk breakdown, CSV, and the **refund** action. |
 | **Recurring** | `recurring` | Monthly plans, read live from Stripe: pause/resume, cancel, schedule an end, invoice history. |

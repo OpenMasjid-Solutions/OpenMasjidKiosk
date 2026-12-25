@@ -20,6 +20,18 @@ detail of every change — it is distilled into a major-changes-only entry when 
   - It disconnects after 5 minutes without a press, then the giving screen comes back and locks. Exit,
     Re-pair and Remove full lock still need someone at the tablet.
   - It is on from the start. To switch it off for every kiosk: Devices → **Remote screen**.
+- **New: update a tablet from the panel.** When a tablet has an older app, its card on Devices has **Update
+  tablet**. The tablet waits until nobody is using it, and the card says how far it has got. It works for
+  a tablet that already runs this version; update to this one at the tablet, once.
+  - A fully locked tablet (device owner) installs by itself and comes back in a minute or two. Its own
+    **Update app** button does the same now, with no Android prompt.
+  - On any other tablet Android asks "Update?", and someone has to tap it: there, or from the panel with
+    **Open Remote screen**. If nobody does within five minutes, the giving screen comes back.
+- **New: a warning when Google Play Protect is on.** It can block app updates and warn about the remote
+  screen's permission. The Permissions tab on the tablet says so and has a button that opens it; the card on
+  Devices says so too. Tablets without the Play Store show nothing. Some tablets won't say whether it is on.
+- **Changed (kiosk): the "Admin viewing screen" notice is smaller and in a corner**, and steps aside for
+  Android's own prompts, which ignore a tap while anything covers them.
 - **Changed (security): donors' screens and the PIN pad are left out of every screenshot** on the tablet.
 - **Fixed (kiosk): the amount pad stayed open** when someone walked away from it. It closes after 45 seconds.
 - **New: Kiosk Settings, a simpler screen on the tablet.** Server, reader and power are always in view at the

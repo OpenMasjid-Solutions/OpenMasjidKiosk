@@ -74,6 +74,20 @@ The pictures and taps come from the accessibility service, which stays the class
 remembers the permission by that name. It does not read what is on the screen (`canRetrieveWindowContent`
 is false).
 
+### Updating a tablet from the panel (0.15.0)
+
+`POST /api/admin/devices/:id/update` only leaves a note (`tablet-updates.ts`, in memory). It goes out as
+`update: {version}` in the answer to the kiosk's own check-ins, never the background one, until the tablet
+says it has it; after 10 minutes without news it is dropped. The tablet reports `updateStep` with each
+check-in, and the note is cleared once it runs the new version.
+
+The tablet decides when (`KioskViewModel.updateFromPanel`): only on the screens the remote screen may show,
+with the kiosk in front and still for 1.5 seconds, checked before the download and again before the install. A device
+owner installs with a `PackageInstaller` session (`SilentInstall.kt`) behind an "updating" screen on which no
+gift can start; Android closes the app and `BootReceiver` starts the new one on `MY_PACKAGE_REPLACED`. Any
+other tablet gets Android's own prompt, and the kiosk comes back in front if it is left for 5 minutes. A
+phone never checks in, so it can't be updated this way.
+
 ### Decisions locked by the maintainer (2026-07-02)
 
 - **Hashing = scrypt** (see row 3 above).

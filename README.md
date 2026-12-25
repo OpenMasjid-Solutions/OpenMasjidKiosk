@@ -344,6 +344,8 @@ cached status on the screen you use to cancel someone's standing order would be 
   can find it across a building), and **remove** a kiosk — which kills its token immediately.
 - **Per-kiosk activity log** in a draggable window — payments, reader events and the real
   Stripe error codes, so a stubborn reader is diagnosable.
+- **Update tablet** — update a kiosk's app from the panel. It waits until nobody is giving; a fully locked
+  tablet installs by itself, any other asks for one tap on Android's Update prompt.
 - **View screen** — see and control a tablet from the panel, with nobody standing at it (Android 11 or
   newer, one permission turned on once). Hidden while a donor is giving, an admin's tap can never start a
   donation, and the tablet says when someone is watching.
