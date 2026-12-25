@@ -3,12 +3,14 @@
   SPDX-License-Identifier: AGPL-3.0-only
   Copyright (C) 2026 OpenMasjid-Solutions
 -->
-<!-- Minimal scope: window-state events only, no window content retrieval. Used solely to close the
-     notification shade on a locked soft kiosk (see ShadeGuardService). -->
+<!-- Window-state events only, and NO window content: the kiosk never reads text or fields from any app.
+     Pictures and touches are for the remote screen, and RemoteScreen decides when (ShadeGuardService). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:notificationTimeout="0"
     android:canRetrieveWindowContent="false"
+    android:canTakeScreenshot="true"
+    android:canPerformGestures="true"
     android:description="@string/accessibility_service_description"
     android:summary="@string/accessibility_service_summary" />

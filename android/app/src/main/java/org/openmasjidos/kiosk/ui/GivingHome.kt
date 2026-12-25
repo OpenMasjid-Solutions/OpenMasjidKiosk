@@ -159,6 +159,7 @@ fun GivingHome(vm: KioskViewModel, ui: UiState, modifier: Modifier = Modifier) {
                             onSetMonthly = vm::setMonthly,
                             onSetCoverFees = vm::setCoverFees,
                             onChooseAmount = vm::chooseAmount,
+                            onAmountPad = vm::setEnteringAmount,
                             onDonorName = vm::setDonorName,
                             onDonorEmail = vm::setDonorEmail,
                             onSubmitDetails = vm::submitDetails,

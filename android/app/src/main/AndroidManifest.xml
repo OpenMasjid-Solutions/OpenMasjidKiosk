@@ -58,6 +58,13 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <!-- Which app this tablet's settings are: the only one outside the kiosk a remote admin may see. -->
+        <intent>
+            <action android:name="android.settings.SETTINGS" />
+        </intent>
+        <intent>
+            <action android:name="android.settings.ACCESSIBILITY_SETTINGS" />
+        </intent>
     </queries>
 
     <application
@@ -108,10 +115,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- OPT-IN accessibility service that closes the notification shade on a locked soft kiosk
-             (the one thing a plain app can't do from its own window). Does nothing until the
-             volunteer enables it in Settings → Accessibility AND the kiosk is actively locked
-             (ShadeGuard.active). See ShadeGuardService + docs/TABLET_SETUP.md. -->
+        <!-- OPT-IN accessibility service with two jobs a plain app can't do from its own window: it
+             closes the notification shade on a locked soft kiosk (ShadeGuard.active), and it shows and
+             controls the screen for an admin (RemoteScreen). Does nothing until it is enabled in
+             Settings → Accessibility. NEVER RENAME THE CLASS: Android remembers the permission by it,
+             so every tablet in use would lose it. See docs/TABLET_SETUP.md. -->
         <service
             android:name=".kiosk.ShadeGuardService"
             android:exported="false"

@@ -117,6 +117,8 @@ fun GivingScreen(
     onSetMonthly: (Boolean) -> Unit,
     onSetCoverFees: (Boolean) -> Unit,
     onChooseAmount: (Long) -> Unit,
+    /** Open or close the "Choose your own amount" pad. */
+    onAmountPad: (Boolean) -> Unit,
     onDonorName: (String) -> Unit,
     onDonorEmail: (String) -> Unit,
     onSubmitDetails: () -> Unit,
@@ -162,7 +164,7 @@ fun GivingScreen(
         isTuition && giving.step == GivingStep.TuitionFeeConfirm ->
             TuitionFeeStep(giving.feeQuote, style, onTuitionConfirmFee, onCancel, modifier)
         giving.step == GivingStep.Amount || giving.step == GivingStep.Idle ->
-            AmountStep(giving, campaign, currency, style, readerConnected, config?.footerText ?: "OpenMasjid Solutions", onSetMonthly, onChooseAmount, loadImage, modifier)
+            AmountStep(giving, campaign, currency, style, readerConnected, config?.footerText ?: "OpenMasjid Solutions", onSetMonthly, onChooseAmount, onAmountPad, loadImage, modifier)
         // Details has its own full-screen scrollable layout (it hosts the in-app keyboard), so it is
         // NOT wrapped in CenteredScene.
         giving.step == GivingStep.Details ->
@@ -239,12 +241,12 @@ private fun AmountStep(
     footerText: String,
     onSetMonthly: (Boolean) -> Unit,
     onChoose: (Long) -> Unit,
+    onPad: (Boolean) -> Unit,
     loadImage: suspend (String) -> ImageBitmap?,
     modifier: Modifier = Modifier,
 ) {
-    var showPad by remember { mutableStateOf(false) }
-    if (showPad) {
-        CenteredScene(modifier) { Numpad(campaign, currency, style, onConfirm = onChoose, onBack = { showPad = false }) }
+    if (giving.enteringAmount) {
+        CenteredScene(modifier) { Numpad(campaign, currency, style, onConfirm = onChoose, onBack = { onPad(false) }) }
         return
     }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
@@ -341,7 +343,7 @@ private fun AmountStep(
         if (campaign.allowCustom) {
             Spacer(Modifier.height(18.dp))
             Surface(
-                onClick = { showPad = true },
+                onClick = { onPad(true) },
                 shape = RoundedCornerShape(50),
                 color = style.accent.copy(alpha = 0.14f),
                 border = BorderStroke(2.dp, style.accent),

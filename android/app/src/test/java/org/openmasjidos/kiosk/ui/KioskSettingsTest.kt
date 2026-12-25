@@ -153,13 +153,13 @@ class KioskSettingsTest {
 
     @Test fun `the optional extras and the long notes stay folded until asked for`() {
         show()
-        compose.onNodeWithText("Shade lock (Accessibility)").assertDoesNotExist()
+        compose.onNodeWithText("Remote screen and shade lock").assertDoesNotExist()
         compose.onNodeWithText("BOTTOM NAVIGATION BAR", substring = true).assertDoesNotExist()
         compose.onNodeWithText("optional ▾", substring = true).performScrollTo().performClick()
-        compose.onNodeWithText("Shade lock (Accessibility)").assertExists()
+        compose.onNodeWithText("Remote screen and shade lock").assertExists()
         compose.onNodeWithText("BOTTOM NAVIGATION BAR", substring = true).assertExists()
         tap("Hide ▴")
-        compose.onNodeWithText("Shade lock (Accessibility)").assertDoesNotExist()
+        compose.onNodeWithText("Remote screen and shade lock").assertDoesNotExist()
     }
 
     private fun assertBarIsThere() {

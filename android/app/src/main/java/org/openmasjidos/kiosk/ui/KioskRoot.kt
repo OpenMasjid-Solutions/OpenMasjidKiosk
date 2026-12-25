@@ -169,8 +169,8 @@ fun KioskRoot(
                         onOpenIntent = onOpenIntent,
                         onReturn = vm::closeOverlay,
                         onRePair = vm::rePair,
-                        onExit = onExitKiosk,
-                        onRemoveFullLock = onRemoveFullLock,
+                        onExit = { if (ui.exitAllowed) onExitKiosk() },
+                        onRemoveFullLock = { if (ui.exitAllowed) onRemoveFullLock() },
                     )
                 },
                 setup = {

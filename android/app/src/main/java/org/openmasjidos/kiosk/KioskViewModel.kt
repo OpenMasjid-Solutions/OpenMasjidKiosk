@@ -3,7 +3,9 @@
 
 package org.openmasjidos.kiosk
 
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
@@ -12,6 +14,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,6 +34,9 @@ import org.openmasjidos.kiosk.local.KioskConfig
 import org.openmasjidos.kiosk.local.PairingRecord
 import org.openmasjidos.kiosk.local.isDonorEmail
 import org.openmasjidos.kiosk.kiosk.DeviceStatus
+import org.openmasjidos.kiosk.kiosk.RemoteKiosk
+import org.openmasjidos.kiosk.kiosk.RemoteScreen
+import org.openmasjidos.kiosk.kiosk.RemoteState
 import org.openmasjidos.kiosk.net.ApiException
 import org.openmasjidos.kiosk.net.Finish
 import org.openmasjidos.kiosk.net.HeartbeatOutcome
@@ -42,6 +48,7 @@ import org.openmasjidos.kiosk.readers.ReaderManager
 import org.openmasjidos.kiosk.readers.ReaderTransport
 import org.openmasjidos.kiosk.readers.ReaderUiState
 import java.util.UUID
+import org.openmasjidos.kiosk.ui.orientationDegrees
 import org.openmasjidos.kiosk.work.HeartbeatWorker
 
 /** Top-level screen the kiosk is showing. */
@@ -187,6 +194,13 @@ data class TuitionState(
     /** Floor for a typed amount — the school's, never below the kiosk's own $1 minimum. */
     val minAmountMinor: Long = 100L,
 ) {
+    /** Only what the school put there: no typed ID, no child, no balance, no message. */
+    val untouched: Boolean
+        get() = this == TuitionState(
+            schoolName = schoolName, tagline = tagline, available = available,
+            allowAdvance = allowAdvance, minAmountMinor = minAmountMinor,
+        )
+
     /** Every open bill across the family, for the totals and the pay-selection maths. */
     val invoices: List<TuitionInvoiceUi> get() = students.flatMap { it.invoices }
 
@@ -248,7 +262,22 @@ data class GivingState(
     /** Non-null → show the itemized tuition/fee/total and wait for the parent, before the reader is
      *  armed. Only ever set when the school passes the processing fee on (§11.4). */
     val feeQuote: TuitionFeeQuote? = null,
-)
+    /** The "Choose your own amount" pad is open. */
+    val enteringAmount: Boolean = false,
+) {
+    /** The giving home as the next passer-by finds it. Compared with a fresh one rather than field by
+     *  field, so that a field added later counts as someone using the kiosk until it is excused here. */
+    val untouched: Boolean
+        get() = copy(monthly = false, coverFees = false, tuition = null) == GivingState() && tuition?.untouched != false
+}
+
+/** What an admin watching from the panel may see of a kiosk in this state. Everything not named is hidden:
+ *  only the untouched giving home and Kiosk Settings are shown. */
+internal fun remoteStateOf(paired: Boolean, rePair: RePairReason?, overlay: Overlay, giving: GivingState): RemoteState = when {
+    !giving.untouched || PaymentController.confirming -> RemoteState.Payment
+    paired && rePair == null && (overlay == Overlay.None || overlay == Overlay.Maintenance) -> RemoteState.Live
+    else -> RemoteState.Private
+}
 
 /**
  * Why the kiosk is demanding a re-pair (a fail-closed lockout that blocks everything).
@@ -323,6 +352,9 @@ data class UiState(
 
     /** No exit PIN has reached this tablet: none is set, or the config has not arrived. */
     val noPinSet: Boolean get() = config?.pinHash.isNullOrBlank()
+
+    /** Kept out of every screenshot (FLAG_SECURE), as well as out of the remote screen. */
+    val secret: Boolean get() = remoteStateOf(phase == Phase.Paired, rePair, overlay, giving) != RemoteState.Live
 }
 
 /**
@@ -401,9 +433,17 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     private var heartbeatLoop: Job? = null
 
+    /** Whether the kiosk is paired, for code that can't wait for the store to say. */
+    private var paired = false
+
     /** Called once from the activity: schedule the backstop and run the loop while paired. */
     fun start() {
         HeartbeatWorker.schedule(appContext)
+        RemoteScreen.kiosk = remote
+        viewModelScope.launch {
+            // Every change of screen, so that no picture taken across one is ever sent.
+            local.map { Triple(it.rePair, it.overlay, it.giving) }.distinctUntilChanged().collect { RemoteScreen.screenChanged() }
+        }
         viewModelScope.launch {
             val (attempts, until) = runCatching { repo.store.getPinLockout() }.getOrDefault(0 to 0L)
             local.update { it.copy(pin = it.pin.copy(attempts = attempts, lockedUntilMs = until)) }
@@ -416,6 +456,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             // Only real changes: every write to the store re-emits, and pair() opens Setup while the
             // kiosk is still unpaired, which a repeated "unpaired" must not close again.
             repo.pairing.distinctUntilChanged().collect { pairing ->
+                paired = pairing != null
+                RemoteScreen.screenChanged()
                 if (pairing != null) {
                     // Not before pairing: from the moment it exists, Stripe's SDK asks for a token every
                     // few seconds, and an unpaired kiosk has no server to get one from.
@@ -465,7 +507,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // then walks away doesn't leave their name/email on screen — see rescheduleIdleReset).
         viewModelScope.launch {
             // The card form opening, and Pay being pressed on it, change how long is allowed too.
-            local.map { Triple(it.giving.step, it.giving.manual?.piId, it.giving.manual?.confirming) }.distinctUntilChanged().collect {
+            // So does the amount pad opening, or a tuition lookup being started.
+            local.map { listOf(it.giving.step, it.giving.manual?.piId, it.giving.manual?.confirming, it.giving.untouched) }.distinctUntilChanged().collect {
                 rescheduleIdleReset()
                 // …and re-evaluate the return-to-main timer, which self-cancels off the amount screen.
                 // Without this it was only ever re-evaluated BY onUserActivity while already on that
@@ -563,15 +606,19 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ignore payment taps for a moment after the screen under a finger changes, so the second half of a
      *  double tap on Cancel can't land on the amount tile that has just appeared there. */
-    private fun holdTaps() {
-        tapsHeldUntilMs = SystemClock.elapsedRealtime() + TAP_HOLD_MS
+    private fun holdTaps(ms: Long = TAP_HOLD_MS) {
+        tapsHeldUntilMs = maxOf(tapsHeldUntilMs, SystemClock.elapsedRealtime() + ms)
     }
+
+    /** An admin's touch from the remote screen is on its way through Android. It looks exactly like a
+     *  donor's, so while it is, nothing on the giving home starts anything. */
+    private var remoteTouching = false
 
     /** Whether starting a payment is refused right now. Every donor action that starts or advances one
      *  checks this first. Reads [local], never [ui], which lags it by a frame. */
     private fun paymentsBlocked(): Boolean {
         val l = local.value
-        return l.overlay != Overlay.None || l.rePair != null || SystemClock.elapsedRealtime() < tapsHeldUntilMs
+        return l.overlay != Overlay.None || l.rePair != null || remoteTouching || SystemClock.elapsedRealtime() < tapsHeldUntilMs
     }
 
     /** Drop a donation that has not reached a card yet, because PIN / maintenance / a lockout is taking
@@ -652,8 +699,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // the return-to-main timer never fires, so once anything is typed we arm the idle timer here
         // and clear the field on timeout.
         val tuitionDirty = step == GivingStep.Amount && activeCampaign()?.type == "tuition" &&
-            g.tuition?.studentCode?.isNotBlank() == true
-        if (!armStep && !tuitionDirty) {
+            g.tuition?.untouched == false
+        // An amount pad someone walked away from goes back to the amounts.
+        val padOpen = step == GivingStep.Amount && g.enteringAmount
+        if (!armStep && !tuitionDirty && !padOpen) {
             if (local.value.idleReturnStartedMs != null) local.update { it.copy(idleReturnStartedMs = null) }
             return
         }
@@ -671,11 +720,11 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             val cur = local.value.giving
             val s = cur.step
             if (s == GivingStep.LargeAmount || s == GivingStep.Details || s == GivingStep.Card || s == GivingStep.Error ||
-                s == GivingStep.TuitionConfirm || s == GivingStep.TuitionInvoices
+                s == GivingStep.TuitionConfirm || s == GivingStep.TuitionInvoices || (s == GivingStep.Amount && cur.enteringAmount)
             ) {
                 cancelGiving()
             } else if (s == GivingStep.Amount && activeCampaign()?.type == "tuition" &&
-                cur.tuition?.studentCode?.isNotBlank() == true) {
+                cur.tuition?.untouched == false) {
                 // Wipe the abandoned Student ID (and any looked-up family) back to a fresh lookup shell,
                 // keeping the tile itself on screen — no restart, no lingering balance for a passer-by.
                 updateTuition { TuitionState(schoolName = it.schoolName, tagline = it.tagline, available = it.available) }
@@ -745,6 +794,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Choose one-time vs monthly on the amount screen (only when the campaign enabled monthly). */
     fun setMonthly(monthly: Boolean) {
+        if (paymentsBlocked()) return
         onUserActivity()
         updateGiving { it.copy(monthly = monthly, error = null) }
     }
@@ -752,9 +802,16 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     /** Toggle covering the estimated card fee (only offered when the campaign allows it). A Zakat
      *  campaign forces fee-covering on, so the toggle is ignored there. */
     fun setCoverFees(v: Boolean) {
+        if (paymentsBlocked()) return
         onUserActivity()
         if (activeCampaign()?.forceCoverFees == true) return // Zakat: the fee is always covered
         updateGiving { it.copy(coverFees = v) }
+    }
+
+    /** Open or close the "Choose your own amount" pad. */
+    fun setEnteringAmount(open: Boolean) {
+        if (open && paymentsBlocked()) return
+        updateGiving { it.copy(enteringAmount = open) }
     }
 
     /** Pick an amount (minor units). For a large gift (≥ the admin's threshold) we first suggest a
@@ -1127,6 +1184,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     // abandoned Student ID is always cleared — see rescheduleIdleReset's tuition branch. The ID is
     // normalized the way the school does it (uppercase, no spaces/hyphens) so "yus-1234" just works.
     fun setTuitionStudentCode(v: String) {
+        if (remoteTouching) return
         updateTuition { it.copy(studentCode = v.uppercase().filter { ch -> ch != ' ' && ch != '-' }.take(32), notFound = false, error = null) }
         onUserActivity()
     }
@@ -1136,6 +1194,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
      *  mistyped ID is caught here rather than paying a stranger's bill. A mistyped/unknown/locked ID is
      *  a uniform "not found"; a broker outage is "temporarily unavailable" (never "wrong ID"). */
     fun tuitionIdentify() {
+        if (paymentsBlocked()) return
         onUserActivity()
         val c = activeCampaign() ?: return
         val t = local.value.giving.tuition ?: return
@@ -1483,6 +1542,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Records a rapid tap on the attract screen; 10 within 3s reveals the unlock/settings path. */
     fun onSecretTap() {
+        if (remoteTouching) return
         val now = System.currentTimeMillis()
         cornerTaps.addLast(now)
         while (cornerTaps.isNotEmpty() && now - cornerTaps.first() > SECRET_WINDOW_MS) cornerTaps.removeFirst()
@@ -1548,6 +1608,60 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- The remote screen (an admin sees and controls this tablet; see RemoteScreen) ----
+
+    private var remoteJob: Job? = null
+    private var remoteSession = ""
+
+    private fun joinRemote(session: String) {
+        if (session.isBlank() || (session == remoteSession && remoteJob?.isActive == true)) return
+        val before = remoteJob
+        remoteSession = session
+        remoteJob = viewModelScope.launch {
+            before?.cancelAndJoin()
+            RemoteScreen.run(session)
+        }
+    }
+
+    private val remote = object : RemoteKiosk {
+        override fun remoteState() = local.value.let { remoteStateOf(paired, it.rePair, it.overlay, it.giving) }
+        override val rotation get() = orientationDegrees(ui.value.config?.orientation)
+
+        override fun remoteTouch(touching: Boolean) {
+            remoteTouching = touching
+            // Android may still be handing us the end of it.
+            if (!touching) holdTaps(REMOTE_TAP_HOLD_MS)
+            // Exit, Re-pair and Remove full lock are for someone who is here: a touch from elsewhere
+            // takes them away, whoever typed the PIN.
+            if (touching && local.value.maintUnlockedViaPin) local.update { it.copy(maintUnlockedViaPin = false) }
+        }
+
+        // Without the PIN, which an admin can change anyway; so without what the PIN alone unlocks.
+        override fun openSettingsRemotely() {
+            if (local.value.overlay != Overlay.None) return
+            repo.log("info", "kiosk_settings_opened_remotely")
+            local.update { it.copy(overlay = Overlay.Maintenance, maintUnlockedViaPin = false) }
+        }
+
+        override fun closeSettings() {
+            if (local.value.overlay == Overlay.Maintenance) closeOverlay()
+        }
+
+        override fun comeToFront() {
+            val tasks = runCatching { appContext.getSystemService(ActivityManager::class.java).appTasks }.getOrNull().orEmpty()
+            // The task we have, not a second copy of the kiosk, which would close the first.
+            if (tasks.any { runCatching { it.moveToFront() }.isSuccess }) return
+            runCatching { appContext.startActivity(Intent(appContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+
+        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?) =
+            repo.remoteReport(session, state.wire, picture, rotation, waitMs, jpeg)
+    }
+
+    override fun onCleared() {
+        if (RemoteScreen.kiosk === remote) RemoteScreen.kiosk = null
+    }
+
     // ---- Heartbeat loop ----------------------------------------------------------------
 
     private fun startHeartbeatLoop() {
@@ -1563,12 +1677,14 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                     readerStatus = reader.status,
                     readerSerial = reader.serial,
                     readerBattery = reader.battery,
+                    remoteScreen = RemoteScreen.readiness(),
                 )) {
                     is HeartbeatOutcome.Ok -> {
                         local.update {
                             it.copy(lastHeartbeatMs = System.currentTimeMillis(), online = true, latestAppVersion = outcome.latestAppVersion)
                         }
                         if (outcome.identify) flashIdentify()
+                        joinRemote(outcome.remote)
                         // On its own: a slow answer about a payment must not hold up the next check-in.
                         viewModelScope.launch { repo.retryUnfinished() }
                     }
@@ -1663,6 +1779,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         const val SECRET_WINDOW_MS = 3_000L
         // How long payment taps are ignored after an overlay closes or the flow resets (holdTaps).
         const val TAP_HOLD_MS = 500L
+        // Longer than a slow tablet takes to deal with the end of a touch from the remote screen.
+        const val REMOTE_TAP_HOLD_MS = 1_000L
         // How long the PIN pad stays up with no key pressed.
         const val PIN_IDLE_MS = 60_000L
         const val FREE_ATTEMPTS = 3

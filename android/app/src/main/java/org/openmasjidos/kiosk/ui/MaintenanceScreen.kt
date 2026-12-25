@@ -93,8 +93,9 @@ private enum class SettingsTab(@StringRes val title: Int, @DrawableRes val icon:
 private val TWO_PANE_WIDTH = 680.dp
 
 /**
- * Kiosk settings, behind the exit PIN (the only way in, see KioskViewModel.onSecretTap), so it's safe to
- * ask for Bluetooth and USB permissions from here. The bar with the state of things and the two ways out
+ * Kiosk settings, behind the exit PIN (the only way in at the tablet, see KioskViewModel.onSecretTap), so
+ * it's safe to ask for Bluetooth and USB permissions from here. An admin on the remote screen gets in
+ * without it, and then [exitAllowed] is false: no Exit, no Re-pair, no removing the full lock. The bar with the state of things and the two ways out
  * never scrolls away.
  */
 @Composable
@@ -171,7 +172,7 @@ fun MaintenanceScreen(
                         PermissionSummary(permissions) { tab = SettingsTab.Permissions }
                     }
                     SettingsTab.Permissions -> PermissionChecklist(permissions, isDeviceOwner)
-                    SettingsTab.Tablet -> TabletTab(diagnostics, updateAvailable, updating, onUpdateApp, onOpenSettings, onRePair)
+                    SettingsTab.Tablet -> TabletTab(diagnostics, updateAvailable, updating, exitAllowed, onUpdateApp, onOpenSettings, onRePair)
                     SettingsTab.Advanced -> {
                         DiagnosticsCard(diagnostics)
                         if (canRemoveFullLock) {
@@ -245,8 +246,7 @@ private fun Header(
         StatusPills(diagnostics, reader)
     }
     val buttons: @Composable () -> Unit = {
-        // Always true here (the PIN is the only way in, KioskViewModel.onSecretTap); checked again so
-        // that a new way to open this screen can't also be a way out of the kiosk.
+        // Only for whoever typed the PIN: opened from the remote screen, this is no way out of the kiosk.
         if (exitAllowed) {
             OutlinedButton(
                 onClick = onExit,
@@ -350,6 +350,7 @@ private fun TabletTab(
     diagnostics: Diagnostics,
     updateAvailable: Boolean,
     updating: Boolean,
+    exitAllowed: Boolean,
     onUpdateApp: () -> Unit,
     onOpenSettings: () -> Unit,
     onRePair: () -> Unit,
@@ -387,6 +388,7 @@ private fun TabletTab(
             PlainButton(stringResource(R.string.maintenance_android_settings), onOpenSettings)
         }
     }
+    if (!exitAllowed) return // re-pairing needs the PIN, like Exit
     Spacer(Modifier.height(12.dp))
     SectionCard(title = stringResource(R.string.maintenance_server_title)) {
         ConfirmedAction(

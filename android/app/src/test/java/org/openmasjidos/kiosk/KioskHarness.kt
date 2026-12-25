@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import java.io.File
 import java.net.ServerSocket
 import java.security.KeyStore
+import java.security.cert.X509Certificate
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.openmasjidos.kiosk.local.Campaign
 import org.openmasjidos.kiosk.local.DeviceStore
 import org.openmasjidos.kiosk.local.KioskConfig
+import org.openmasjidos.kiosk.net.PinnedHttp
 import org.openmasjidos.kiosk.readers.ReaderConn
 import org.openmasjidos.kiosk.readers.ReaderManager
 import org.openmasjidos.kiosk.readers.ReaderUiState
@@ -178,6 +180,10 @@ internal class FakeServer : AutoCloseable {
     companion object {
         const val APK_BYTES = 13
 
+        /** What a tablet paired with this server has pinned. Set once there is a server. */
+        lateinit var fingerprint: String
+            private set
+
         private val keys by lazy {
             val file = File.createTempFile("kiosk", ".p12").apply { delete() }
             val made = ProcessBuilder(
@@ -188,6 +194,7 @@ internal class FakeServer : AutoCloseable {
             check(made.waitFor() == 0) { output }
             val store = KeyStore.getInstance("PKCS12").apply { file.inputStream().use { load(it, "password".toCharArray()) } }
             file.delete()
+            fingerprint = PinnedHttp.fingerprint(store.getCertificate(store.aliases().nextElement()) as X509Certificate)
             KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
                 .apply { init(store, "password".toCharArray()) }.keyManagers
         }

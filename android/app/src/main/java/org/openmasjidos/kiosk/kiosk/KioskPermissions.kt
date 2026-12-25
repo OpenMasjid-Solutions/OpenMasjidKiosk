@@ -69,10 +69,10 @@ data class PermRow(
 
 /**
  * Build the live checklist for this tablet. Rows that can't apply are omitted rather than shown as
- * permanently unsatisfiable: the Bluetooth rows are dropped on a tablet with no Bluetooth radio, the
- * runtime-Bluetooth row is dropped below API 31 (there those permissions are granted at install),
- * and the shade helper is dropped on a device-owner tablet, where Lock Task Mode
- * already does both jobs properly.
+ * permanently unsatisfiable: the Bluetooth rows are dropped on a tablet with no Bluetooth radio,
+ * and the runtime-Bluetooth row is dropped below API 31 (there those permissions are granted at
+ * install). The accessibility row stays on a device-owner tablet: it needs no help with the shade, but
+ * the remote screen needs the service.
  */
 fun kioskPermissionRows(context: Context): List<PermRow> {
     val owner = KioskController.isDeviceOwner(context)
@@ -167,18 +167,17 @@ fun kioskPermissionRows(context: Context): List<PermRow> {
     // No "Screen pinning" row any more — the app no longer pins itself (see KioskController). Asking a
     // volunteer to switch on a setting nothing uses would be a checklist item they can never satisfy
     // usefully, and pinning is what made every other row's button appear dead.
-    if (!owner) {
-        rows += PermRow(
-            id = "shade",
-            title = R.string.perm_shade_title,
-            detail = R.string.perm_shade_detail,
-            action = R.string.perm_action_open_settings,
-            state = boolState(shadeGuardEnabled(context)),
-            required = false, // a helpful extra, not a prerequisite
-            fix = PermFix.OpenSettings,
-            settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-        )
-    }
+    rows += PermRow(
+        id = "shade",
+        title = R.string.perm_shade_title,
+        // Android 13+ holds accessibility back from an app that didn't come from a store.
+        detail = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) R.string.perm_shade_detail_restricted else R.string.perm_shade_detail,
+        action = R.string.perm_action_open_settings,
+        state = boolState(shadeGuardEnabled(context)),
+        required = false, // a helpful extra, not a prerequisite
+        fix = PermFix.OpenSettings,
+        settings = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+    )
 
     // Informational last line: no button, because device owner can only be granted over ADB from a
     // computer against a factory-reset tablet. Never counted as missing — the kiosk works without it.
@@ -246,7 +245,7 @@ internal fun isDefaultHome(context: Context): Boolean? = runCatching {
         ?.activityInfo?.packageName == context.packageName
 }.getOrNull()
 
-/** Whether the volunteer has switched our (opt-in) shade-closing accessibility service on. */
+/** Whether someone has switched our (opt-in) accessibility service on. */
 private fun shadeGuardEnabled(context: Context): Boolean? = runCatching {
     val me = ComponentName(context, ShadeGuardService::class.java)
     val enabled = Settings.Secure

@@ -144,12 +144,14 @@
     <string name="reader_status_not_connected">Not connected</string>
 
     <string name="kiosk_set_home_app">Set as Home</string>
-    <string name="accessibility_service_label">OpenMasjid Kiosk — shade lock</string>
-    <string name="accessibility_service_summary">Keeps the notification shade closed while the kiosk is locked.</string>
-    <string name="accessibility_service_description">Optional. While the kiosk is locked, this closes the notification shade / quick-settings the moment it is pulled down, so a donor can\'t reach settings from it. It reads no screen content and does nothing when the kiosk is unlocked (maintenance) or unpaired. Turn it on for the strongest lock without a computer.</string>
+    <string name="accessibility_service_label">OpenMasjid Kiosk — remote screen and shade lock</string>
+    <string name="accessibility_service_summary">Lets your masjid admin see and control this kiosk from the admin panel, and keeps the notification shade closed.</string>
+    <string name="accessibility_service_description">Two jobs.\n\nRemote screen: an admin signed in to your masjid\'s Kiosk panel can see this tablet\'s screen and tap on it, to fix it without coming here. A notice shows on the tablet the whole time. It stops by itself while anyone is giving, paying, looking up fees or typing the PIN, so none of that is ever seen. It can be switched off in Admin → Devices.\n\nShade lock: while the kiosk is locked, it closes the notification shade the moment it is pulled down.\n\nIt never reads the text or fields on your screen.</string>
+    <string name="remote_pill">Admin viewing screen</string>
+    <string name="remote_pill_paused">Admin view paused: they can\'t see this</string>
 
     <!-- Kiosk mode banner -->
-    <string name="kiosk_pinning_hint">Once the list above is green this tablet is set up without needing a computer: the kiosk is the Home app, so Home returns to the giving screen, and it reopens itself if anything sends it to the background. Hide the navigation bar in the tablet\'s own Settings (see below) to take away the Back, Home and Recents buttons, and turn on the shade lock above to keep the notification shade shut. An even stronger, fully un-leavable lock is available with the one-time device-owner setup in docs/TABLET_SETUP.md, but it is optional.</string>
+    <string name="kiosk_pinning_hint">Once the list above is green this tablet is set up without needing a computer: the kiosk is the Home app, so Home returns to the giving screen, and it reopens itself if anything sends it to the background. Hide the navigation bar in the tablet\'s own Settings (see below) to take away the Back, Home and Recents buttons, and turn on “Remote screen and shade lock” above to keep the notification shade shut. An even stronger, fully un-leavable lock is available with the one-time device-owner setup in docs/TABLET_SETUP.md, but it is optional.</string>
 
     <!-- Permissions &amp; lockdown checklist (setup and kiosk settings) -->
     <string name="perm_summary">%1$d of %2$d set</string>
@@ -158,7 +160,7 @@
     <string name="perm_intro_missing">Tap a button to open the exact Android prompt or setting. The kiosk returns here automatically.</string>
     <string name="perm_fix_next">Fix next missing</string>
     <string name="perm_optional_title">Optional extras &amp; tighter lockdown</string>
-    <string name="perm_optional_intro">Bluetooth switch, notification shade lock, hiding the navigation bar, and the full kiosk lock.</string>
+    <string name="perm_optional_intro">Remote screen, Bluetooth switch, notification shade lock, hiding the navigation bar, and the full kiosk lock.</string>
     <string name="perm_optional_show">Show %1$d optional ▾</string>
     <string name="perm_optional_hide">Hide ▴</string>
     <string name="perm_all_set">✓ All %1$d required permissions are set</string>
@@ -195,8 +197,9 @@
     <string name="perm_home_detail">Returns to the giving screen after a reboot or pressing Home.</string>
 
 
-    <string name="perm_shade_title">Shade lock (Accessibility)</string>
-    <string name="perm_shade_detail">Closes the notification shade: turn on “OpenMasjid Kiosk — shade lock”.</string>
+    <string name="perm_shade_title">Remote screen and shade lock</string>
+    <string name="perm_shade_detail">Lets an admin help from the panel, and closes the notification shade. Under Accessibility, turn on “OpenMasjid Kiosk — remote screen and shade lock”.</string>
+    <string name="perm_shade_detail_restricted">Lets an admin help from the panel, and closes the notification shade. Under Accessibility, turn on “OpenMasjid Kiosk — remote screen and shade lock”. If Android says “Restricted setting”: open Settings → Apps → OpenMasjid Kiosk, tap ⋮, choose “Allow restricted settings”, then try again.</string>
 
     <string name="perm_owner_title">Full kiosk lock (device owner)</string>
     <string name="perm_owner_detail_on">Fully locked. Only the exit PIN gets out.</string>

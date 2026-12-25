@@ -105,6 +105,7 @@ class PairedSurfaceTest {
                                     onSetMonthly = {},
                                     onSetCoverFees = {},
                                     onChooseAmount = { chosen += it },
+                                    onAmountPad = {},
                                     onDonorName = {},
                                     onDonorEmail = {},
                                     onSubmitDetails = {},

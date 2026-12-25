@@ -178,7 +178,26 @@ data class HeartbeatResponse(
     val identify: Boolean,
     val latestAppVersion: String,
     val revoked: Boolean,
+    /** The remote-screen session an admin has opened for this kiosk, or blank. */
+    val remote: String = "",
 )
+
+/** One thing the admin did on the remote screen. Positions are 0..1 across the tablet's real screen. */
+data class RemoteCommand(
+    /** "tap", "drag", "action" or "stay". */
+    val kind: String,
+    /** The picture the admin was looking at. */
+    val picture: Int = 0,
+    val x: Double = 0.0,
+    val y: Double = 0.0,
+    val x2: Double = 0.0,
+    val y2: Double = 0.0,
+    val ms: Long = 0L,
+    val action: String = "",
+)
+
+/** The server's answer to a remote-screen report. */
+data class RemoteReply(val ended: Boolean, val commands: List<RemoteCommand> = emptyList())
 
 /**
  * Thin, blocking JSON client over an already-configured (pinned or TOFU) [OkHttpClient].
@@ -242,6 +261,7 @@ class KioskApi(private val client: OkHttpClient) {
         readerSerial: String?,
         readerBattery: Int?,
         foreground: Boolean,
+        remoteScreen: String? = null,
     ): HeartbeatResponse {
         val body = JSONObject()
             .put("appVersion", appVersion)
@@ -252,12 +272,55 @@ class KioskApi(private val client: OkHttpClient) {
         if (readerStatus != null) body.put("readerStatus", readerStatus)
         if (readerSerial != null) body.put("readerSerial", readerSerial)
         if (readerBattery != null) body.put("readerBattery", readerBattery)
+        if (remoteScreen != null) body.put("remoteScreen", remoteScreen)
         val json = post(baseUrl, "/api/kiosk/heartbeat", body, token)
         return HeartbeatResponse(
             configVersion = json.optInt("configVersion", configVersion),
             identify = json.optBoolean("identify", false),
             latestAppVersion = json.optString("latestAppVersion", ""),
             revoked = json.optBoolean("revoked", false),
+            remote = json.text("remote"),
+        )
+    }
+
+    /** Gives up sooner than the rest: a kiosk whose admin has gone must return to its giving screen. */
+    private val remoteClient: OkHttpClient by lazy { client.newBuilder().callTimeout(5, TimeUnit.SECONDS).build() }
+
+    /** `POST /api/kiosk/remote/{session}` (device token): this kiosk's screen for the admin watching it,
+     *  or only what state it is in, and back comes what the admin did. The server may hold the answer for
+     *  [waitMs] until there is something. */
+    fun remoteReport(
+        baseUrl: String,
+        token: String,
+        session: String,
+        state: String,
+        picture: Int,
+        rotation: Int,
+        waitMs: Long,
+        jpeg: ByteArray?,
+    ): RemoteReply {
+        val req = Request.Builder()
+            .url(url(baseUrl, "/api/kiosk/remote/$session?state=$state&picture=$picture&rotation=$rotation&wait=$waitMs"))
+            .post(jpeg?.toRequestBody("image/jpeg".toMediaType()) ?: ByteArray(0).toRequestBody())
+            .header("X-Device-Token", token)
+            .header("Accept", "application/json")
+            .build()
+        val json = execute(req, remoteClient)
+        val list = json.optJSONArray("commands") ?: JSONArray()
+        return RemoteReply(
+            ended = json.optBoolean("ended", true),
+            commands = (0 until list.length()).mapNotNull { list.optJSONObject(it) }.map {
+                RemoteCommand(
+                    kind = it.text("kind"),
+                    picture = it.optInt("picture"),
+                    x = it.optDouble("x", 0.0),
+                    y = it.optDouble("y", 0.0),
+                    x2 = it.optDouble("x2", 0.0),
+                    y2 = it.optDouble("y2", 0.0),
+                    ms = it.optLong("ms"),
+                    action = it.text("action"),
+                )
+            },
         )
     }
 
@@ -540,7 +603,7 @@ class KioskApi(private val client: OkHttpClient) {
             .apply { if (token != null) header("X-Device-Token", token) }
             .header("Accept", "application/json")
             .build()
-        return execute(req, patient)
+        return execute(req, if (patient) payClient else client)
     }
 
     private fun get(baseUrl: String, path: String, token: String): JSONObject {
@@ -553,8 +616,8 @@ class KioskApi(private val client: OkHttpClient) {
         return execute(req)
     }
 
-    private fun execute(req: Request, patient: Boolean = false): JSONObject {
-        (if (patient) payClient else client).newCall(req).execute().use { resp ->
+    private fun execute(req: Request, with: OkHttpClient = client): JSONObject {
+        with.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 throw ApiException(resp.code, extractError(raw) ?: "HTTP ${resp.code}")

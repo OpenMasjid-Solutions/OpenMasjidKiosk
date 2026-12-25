@@ -4,11 +4,46 @@
 package org.openmasjidos.kiosk.kiosk
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.annotation.SuppressLint
+import android.app.KeyguardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
 import android.os.Build
+import android.provider.Settings
+import android.util.DisplayMetrics
+import android.view.Display
+import android.view.Gravity
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.widget.TextView
+import androidx.annotation.RequiresApi
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import org.openmasjidos.kiosk.R
 
 /**
- * A tiny OPT-IN accessibility service that closes the notification shade the instant it opens, so a
+ * The kiosk's one accessibility service, with two jobs a plain app cannot do: it closes the notification
+ * shade on a locked kiosk, and it is the eyes and hands of the remote screen ([RemoteScreen], which
+ * decides WHETHER anything may be seen or touched; this class only does as it is told).
+ *
+ * THE CLASS NAME MUST NOT CHANGE. Android remembers the permission by it, so another name would switch
+ * the service off on every tablet that has it on.
+ *
+ * It NEVER reads what is on the screen: `canRetrieveWindowContent` is false, so Android gives it no text,
+ * no fields and no window contents, only which app has just come to the front.
+ *
+ * The shade: a tiny OPT-IN accessibility service that closes the notification shade the instant it opens, so a
  * soft kiosk (no device owner) can't have its shade / quick-settings pulled down. This is the one
  * thing a plain app CANNOT do from its own window — only an accessibility service may dismiss the
  * shade — which is why it's a separate, user-enabled component (Settings → Accessibility).
@@ -24,14 +59,36 @@ import android.view.accessibility.AccessibilityEvent
  * prompts and the self-updater). Android gives an ordinary app no way to remove the status bar, so
  * on the soft tier the choice is this service or a shade that opens. Device owner (Lock Task) still
  * removes the bar outright and does not need it.
- *
- * We request NO window content and keep the service scope minimal (window-state events only) so it
- * has no more capability than it needs.
  */
-class ShadeGuardService : AccessibilityService() {
+class ShadeGuardService : AccessibilityService(), TabletScreen {
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        RemoteScreen.tablet = this
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        gone()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        gone()
+        worker.shutdown()
+        super.onDestroy()
+    }
+
+    private fun gone() {
+        pill(null, 0)
+        if (RemoteScreen.tablet === this) RemoteScreen.tablet = null
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event == null || !ShadeGuard.active) return
+        if (event == null) return
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            event.packageName?.toString()?.let(::noteApp)
+        }
+        if (!ShadeGuard.active) return
         // Only react to the system UI (the shade lives there). Different OEMs may name it slightly
         // differently, so match on the "systemui" substring rather than an exact package.
         val pkg = event.packageName?.toString() ?: return
@@ -41,10 +98,10 @@ class ShadeGuardService : AccessibilityService() {
         ) {
             return
         }
-        dismissShade()
+        closeShade()
     }
 
-    private fun dismissShade() {
+    override fun closeShade() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // API 31+: the dedicated, supported action.
             runCatching { performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE) }
@@ -61,6 +118,147 @@ class ShadeGuardService : AccessibilityService() {
     }
 
     override fun onInterrupt() { /* nothing to do */ }
+
+    // ---- The remote screen ----
+
+    /** The bars, the shade, a keyboard and our own notice stand on top of an app without being one. */
+    private fun noteApp(app: String) {
+        val keyboard = Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty().substringBefore('/')
+        if (app != packageName && app != "com.android.systemui" && app != keyboard) RemoteScreen.appInFront(app)
+    }
+
+    /** Whatever this tablet's Android calls its settings, plus its launcher (Home and Recents). */
+    private val settingsApps: Set<String> by lazy {
+        val screens = listOf(
+            Settings.ACTION_SETTINGS, Settings.ACTION_WIFI_SETTINGS, Settings.ACTION_BLUETOOTH_SETTINGS,
+            Settings.ACTION_LOCATION_SOURCE_SETTINGS, Settings.ACTION_ACCESSIBILITY_SETTINGS, Settings.ACTION_HOME_SETTINGS,
+        ).map { Intent(it) } + Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        screens.flatMap { packageManager.queryIntentActivities(it, PackageManager.MATCH_DEFAULT_ONLY) }
+            .mapTo(mutableSetOf("com.android.settings")) { it.activityInfo.packageName }
+    }
+
+    override fun mayShow(app: String) = app in settingsApps || isPrompt(app)
+
+    /** Permission prompts, the installer, and Android's own "open with". */
+    override fun isPrompt(app: String) =
+        app == "android" || app.endsWith(".permissioncontroller") || app.endsWith(".packageinstaller")
+
+    override fun kioskIsHome() = isDefaultHome(this) == true
+
+    override fun asleep() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    /** The real screen: pictures and touches both use it. The kiosk only draws ITSELF turned (RotatedRoot). */
+    override fun size(): TabletScreen.Size {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION") // its replacement needs a window
+        getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
+        return TabletScreen.Size(metrics.widthPixels, metrics.heightPixels)
+    }
+
+    private val worker = Executors.newSingleThreadExecutor()
+
+    override suspend fun picture(): TabletScreen.Shot? =
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) null else withTimeoutOrNull(3_000) { capture() }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun capture(): TabletScreen.Shot? = suspendCancellableCoroutine { wait ->
+        val callback = object : TakeScreenshotCallback {
+            override fun onSuccess(screenshot: ScreenshotResult) = wait.resume(runCatching { toJpeg(screenshot) }.getOrNull())
+            override fun onFailure(errorCode: Int) = wait.resume(null)
+        }
+        runCatching { takeScreenshot(Display.DEFAULT_DISPLAY, worker, callback) }.onFailure { if (wait.isActive) wait.resume(null) }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun toJpeg(shot: ScreenshotResult): TabletScreen.Shot? = shot.hardwareBuffer.use { buffer ->
+        val full = Bitmap.wrapHardwareBuffer(buffer, shot.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        val scale = minOf(1f, LONGEST_SIDE / maxOf(full.width, full.height))
+        val small = Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true)
+        val out = ByteArrayOutputStream()
+        small.compress(Bitmap.CompressFormat.JPEG, 60, out)
+        TabletScreen.Shot(out.toByteArray(), TabletScreen.Size(full.width, full.height))
+    }
+
+    override suspend fun stroke(x: Float, y: Float, x2: Float, y2: Float, ms: Long) {
+        val path = Path().apply { moveTo(x, y); lineTo(x2, y2) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
+        withTimeoutOrNull(ms + 1_000) {
+            suspendCancellableCoroutine { wait ->
+                val done = object : GestureResultCallback() {
+                    override fun onCompleted(gesture: GestureDescription?) { if (wait.isActive) wait.resume(Unit) }
+                    override fun onCancelled(gesture: GestureDescription?) { if (wait.isActive) wait.resume(Unit) }
+                }
+                if (!dispatchGesture(gesture, done, null)) wait.resume(Unit)
+            }
+        }
+    }
+
+    override fun press(key: TabletScreen.Key) {
+        performGlobalAction(
+            when (key) {
+                TabletScreen.Key.Back -> GLOBAL_ACTION_BACK
+                TabletScreen.Key.Home -> GLOBAL_ACTION_HOME
+                TabletScreen.Key.Recents -> GLOBAL_ACTION_RECENTS
+            },
+        )
+    }
+
+    private var pill: Pill? = null
+
+    override fun pill(watched: Boolean?, rotation: Int) {
+        if (watched == pill?.watched && rotation == (pill?.turn ?: 0)) return
+        val windows = getSystemService(WindowManager::class.java)
+        pill?.let { runCatching { windows.removeView(it) } }
+        pill = null
+        if (watched == null) return
+        val gravity = when (rotation) { // the top of what the kiosk draws
+            90 -> Gravity.RIGHT or Gravity.CENTER_VERTICAL
+            180 -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            270 -> Gravity.LEFT or Gravity.CENTER_VERTICAL
+            else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT,
+        ).apply { this.gravity = gravity }
+        val view = Pill(watched, rotation)
+        if (runCatching { windows.addView(view, params) }.isSuccess) pill = view
+    }
+
+    /** The notice, turned the way the kiosk is, so it reads upright to whoever stands there. */
+    @SuppressLint("AppCompatCustomView", "ViewConstructor")
+    private inner class Pill(val watched: Boolean, val turn: Int) : TextView(this) {
+        init {
+            setText(if (watched) R.string.remote_pill else R.string.remote_pill_paused)
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad * 2, pad / 2, pad * 2, pad / 2)
+            background = GradientDrawable().apply { cornerRadius = pad * 2f; setColor(if (watched) 0xFFB91C1C.toInt() else 0xFF374151.toInt()) }
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+            if (turn % 180 != 0) setMeasuredDimension(measuredHeight, measuredWidth)
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val text = layout ?: return
+            canvas.save()
+            canvas.rotate(turn.toFloat(), width / 2f, height / 2f)
+            canvas.translate((width - text.width) / 2f, (height - text.height) / 2f)
+            paint.color = currentTextColor
+            text.draw(canvas)
+            canvas.restore()
+        }
+    }
+
+    private companion object {
+        const val LONGEST_SIDE = 1280f
+    }
 }
 
 /** Cross-component flag telling [ShadeGuardService] when to guard the shade. Set by KioskController:

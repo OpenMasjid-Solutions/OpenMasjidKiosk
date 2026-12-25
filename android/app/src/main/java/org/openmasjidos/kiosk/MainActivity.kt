@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -19,13 +20,16 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import org.openmasjidos.kiosk.kiosk.KioskController
+import org.openmasjidos.kiosk.kiosk.RemoteScreen
 import org.openmasjidos.kiosk.kiosk.isDefaultHome
 import java.io.File
 import org.openmasjidos.kiosk.ui.KioskRoot
@@ -105,6 +109,16 @@ class MainActivity : ComponentActivity() {
                 // Settings; this covers a change that happens with no resume. (The phase is a key too so
                 // that an unpaired tablet is handled the moment we know it is one.)
                 val locked = uiState.locked
+                // A second layer under the remote screen's own gate: what a donor or the PIN pad shows is
+                // kept out of every screenshot. On at once; off only when the last of it has faded.
+                val secret = uiState.secret
+                SideEffect { if (secret) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+                LaunchedEffect(secret) {
+                    if (!secret) {
+                        delay(RemoteScreen.CALM_MS)
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                }
                 LaunchedEffect(uiState.phase, locked) {
                     // Not `relockUnlessAway`: a REVOKE arriving while the maintainer is in Settings must
                     // still be able to RELEASE the lock (locked=false), or a revoked tablet is stranded.
@@ -170,6 +184,17 @@ class MainActivity : ComponentActivity() {
 
         // Schedule the heartbeat backstop and run the live loop while paired.
         vm.start()
+        RemoteScreen.leaveKiosk = ::beginExcursion
+    }
+
+    override fun onPause() {
+        super.onPause()
+        RemoteScreen.kioskInFront(false)
+    }
+
+    override fun onDestroy() {
+        if (RemoteScreen.leaveKiosk == ::beginExcursion) RemoteScreen.leaveKiosk = null
+        super.onDestroy()
     }
 
     /** Lock or release the tablet, as [UiState.locked] says. Until the pairing has been read we don't
@@ -194,6 +219,7 @@ class MainActivity : ComponentActivity() {
     /** Really leave: behind the PIN on a paired kiosk, or the plain Exit button before pairing. */
     private fun exitKiosk() {
         exiting = true
+        RemoteScreen.exited()
         val handedHomeOver = KioskController.exitKioskFully(this) // device owner only
         if (!handedHomeOver && isDefaultHome(this) == true) {
             // Android won't let an ordinary app hand Home to another one, so the maintainer has to.
@@ -290,6 +316,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        RemoteScreen.kioskInFront(true)
         // Back from granting the install permission → hand the already-downloaded APK straight to the
         // installer. Before the re-lock, because installApk starts its own excursion.
         if (resumePendingInstall()) return

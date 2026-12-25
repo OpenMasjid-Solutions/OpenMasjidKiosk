@@ -1,0 +1,390 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 OpenMasjid-Solutions
+
+package org.openmasjidos.kiosk.kiosk
+
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.openmasjidos.kiosk.GivingState
+import org.openmasjidos.kiosk.GivingStep
+import org.openmasjidos.kiosk.ManualEntry
+import org.openmasjidos.kiosk.MonthlyOutcome
+import org.openmasjidos.kiosk.Overlay
+import org.openmasjidos.kiosk.R
+import org.openmasjidos.kiosk.RePairReason
+import org.openmasjidos.kiosk.TuitionFeeQuote
+import org.openmasjidos.kiosk.TuitionState
+import org.openmasjidos.kiosk.TuitionStudentUi
+import org.openmasjidos.kiosk.field
+import org.openmasjidos.kiosk.net.RemoteCommand
+import org.openmasjidos.kiosk.net.RemoteReply
+import org.openmasjidos.kiosk.passTime
+import org.openmasjidos.kiosk.readers.PaymentController
+import org.openmasjidos.kiosk.remoteStateOf
+import org.openmasjidos.kiosk.settle
+import org.openmasjidos.kiosk.testApp
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** The remote screen's own rules: what may be seen and touched, and what is put back afterwards. The
+ *  tablet and the server are stand-ins; the kiosk's side is in RemoteKioskTest. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RemoteScreenTest {
+    private val scope = CoroutineScope(Dispatchers.Main.immediate)
+    private val tablet = FakeTablet()
+    private val kiosk = FakeKiosk()
+    private var left = 0
+
+    private class FakeTablet : TabletScreen {
+        val did = mutableListOf<String>()
+        var pill: Boolean? = null
+        var screen = TabletScreen.Size(1000, 500)
+        var content = 0
+        var locked = false
+        var home = true
+        /** Runs while Android is taking the picture. */
+        var during: () -> Unit = {}
+
+        override fun size() = screen
+        override suspend fun picture(): TabletScreen.Shot {
+            val taken = content
+            during()
+            return TabletScreen.Shot(byteArrayOf(taken.toByte()), screen)
+        }
+        override suspend fun stroke(x: Float, y: Float, x2: Float, y2: Float, ms: Long) { did += "stroke $x,$y $x2,$y2 $ms" }
+        override fun press(key: TabletScreen.Key) { did += "$key" }
+        override fun closeShade() { did += "shade" }
+        override fun pill(watched: Boolean?, rotation: Int) { pill = watched }
+        override fun asleep() = locked
+        override fun mayShow(app: String) = app == "settings" || isPrompt(app)
+        override fun isPrompt(app: String) = app == "prompt"
+        override fun kioskIsHome() = home
+    }
+
+    private inner class FakeKiosk : RemoteKiosk {
+        var state = RemoteState.Live
+        var offline = false
+        var answerAfterMs = 0L
+        val replies = ArrayDeque<RemoteReply>()
+        val sent = mutableListOf<String>()
+        val did = mutableListOf<String>()
+        var touching = false
+
+        override fun remoteState() = state
+        override val rotation = 90
+        override fun remoteTouch(touching: Boolean) { this.touching = touching }
+        override fun openSettingsRemotely() { did += "settings" }
+        override fun closeSettings() { did += "close" }
+        override fun comeToFront() { did += "front"; RemoteScreen.kioskInFront(true) }
+        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?): RemoteReply {
+            if (offline) throw IOException("gone")
+            sent += "${state.wire}/$picture@$rotation" + if (jpeg != null) "+jpeg${jpeg[0]}" else ""
+            kotlinx.coroutines.delay(answerAfterMs)
+            return replies.removeFirstOrNull() ?: RemoteReply(ended = false)
+        }
+
+        fun does(state: RemoteState) { this.state = state; RemoteScreen.screenChanged() }
+        fun gets(vararg commands: RemoteCommand) { replies += RemoteReply(false, commands.toList()) }
+        val pictures get() = sent.filter { "+jpeg" in it }
+    }
+
+    @Before fun setUp() {
+        RemoteScreen.look() // blocked: the clock starts again with each test
+        RemoteScreen.tablet = tablet
+        RemoteScreen.kiosk = kiosk
+        RemoteScreen.leaveKiosk = { left++; RemoteScreen.kioskInFront(false) }
+        RemoteScreen.kioskInFront(true)
+        passTime(10_000)
+    }
+
+    @After fun tearDown() {
+        scope.cancel()
+        settle()
+        RemoteScreen.tablet = null
+        RemoteScreen.kiosk = null
+        RemoteScreen.leaveKiosk = null
+    }
+
+    private fun connect(): Job = scope.launch { RemoteScreen.run("s") }.also { settle() }
+    private fun tap(picture: Int = 1, x: Double = 0.5, y: Double = 0.5) = RemoteCommand("tap", picture, x, y)
+    private fun action(what: String, picture: Int = 1) = RemoteCommand("action", picture, action = what)
+
+    // ---- What may be seen: everything but the untouched giving home and Kiosk Settings is hidden ----
+
+    @Test fun `only the untouched giving home and Kiosk Settings are shown`() {
+        fun state(paired: Boolean = true, rePair: RePairReason? = null, overlay: Overlay = Overlay.None, giving: GivingState = GivingState()) =
+            remoteStateOf(paired, rePair, overlay, giving)
+        assertEquals(RemoteState.Live, state())
+        assertEquals(RemoteState.Live, state(overlay = Overlay.Maintenance))
+        assertEquals(RemoteState.Live, state(giving = GivingState(monthly = true, coverFees = true)))
+        assertEquals("a fees tile nobody has touched", RemoteState.Live, state(giving = GivingState(tuition = TuitionState("Al-Noor", "Pay here", false, allowAdvance = true, minAmountMinor = 5))))
+
+        assertEquals(RemoteState.Private, state(paired = false))
+        assertEquals(RemoteState.Private, state(rePair = RePairReason.CertChanged))
+        for (o in Overlay.entries - Overlay.None - Overlay.Maintenance) assertEquals("$o", RemoteState.Private, state(overlay = o))
+
+        for (step in GivingStep.entries - GivingStep.Amount) {
+            assertEquals("$step", RemoteState.Payment, state(giving = GivingState(step = step)))
+            assertEquals("$step under settings", RemoteState.Payment, state(overlay = Overlay.Maintenance, giving = GivingState(step = step)))
+        }
+        val busy = listOf(
+            GivingState(enteringAmount = true), GivingState(amountMinor = 5_000), GivingState(serverChargeMinor = 5_000),
+            GivingState(donorName = "A"), GivingState(donorEmail = "a@"), GivingState(busy = true), GivingState(error = "x"),
+            GivingState(unconfirmed = true), GivingState(monthlyOutcome = MonthlyOutcome.Created),
+            GivingState(manual = ManualEntry("pi", "s", "pk")), GivingState(preparingManual = true), GivingState(feeQuote = TuitionFeeQuote(1, 1, 2, "USD")),
+        ) + listOf(
+            TuitionState(studentCode = "Y"), TuitionState(identifiedName = "Yusuf"), TuitionState(looking = true), TuitionState(notFound = true),
+            TuitionState(error = "x"), TuitionState(session = "s"), TuitionState(familyLabel = "K"), TuitionState(balanceMinor = 1), TuitionState(creditMinor = 1),
+            TuitionState(currency = "USD"), TuitionState(students = listOf(TuitionStudentUi("k", "Y", 1, 0))), TuitionState(payFull = false), TuitionState(selected = setOf("a")),
+        ).map { GivingState(tuition = it) }
+        for (g in busy) assertEquals("$g", RemoteState.Payment, state(giving = g))
+
+        field(PaymentController, "confirming").set(PaymentController, true)
+        try {
+            assertEquals(RemoteState.Payment, state())
+        } finally {
+            field(PaymentController, "confirming").set(PaymentController, false)
+        }
+    }
+
+    @Test fun `outside the kiosk only Android's settings are shown, and nothing when we can't tell`() {
+        assertEquals(RemoteState.Live, RemoteScreen.look())
+        fun front(app: String): RemoteState { RemoteScreen.appInFront(app); passTime(2_000); return RemoteScreen.look() }
+        RemoteScreen.kioskInFront(false)
+        passTime(2_000)
+        assertEquals("left, and nothing has said what came", RemoteState.Private, RemoteScreen.look())
+        assertEquals(RemoteState.Live, front("settings"))
+        assertEquals(RemoteState.Live, front("prompt"))
+        assertEquals(RemoteState.Private, front("browser"))
+        assertEquals("a prompt on top of the browser", RemoteState.Private, front("prompt"))
+        assertEquals(RemoteState.Live, front("settings"))
+        tablet.locked = true
+        assertEquals("Android's lock screen", RemoteState.Private, RemoteScreen.look())
+        tablet.locked = false
+        passTime(2_000)
+        kiosk.does(RemoteState.Payment)
+        assertEquals("a payment behind Android settings", RemoteState.Payment, RemoteScreen.look())
+        kiosk.does(RemoteState.Live)
+        passTime(2_000)
+        RemoteScreen.kiosk = null
+        assertEquals("no kiosk running", RemoteState.Private, RemoteScreen.look())
+    }
+
+    // ---- Pictures ----
+
+    @Test fun `a picture goes out once, and again only when the screen changes`() {
+        connect()
+        passTime(3_000)
+        assertEquals(listOf("live/1@90+jpeg0"), kiosk.pictures)
+        assertEquals(true, tablet.pill)
+        tablet.content = 7
+        passTime(1_000)
+        assertEquals("live/2@90+jpeg7", kiosk.pictures.last())
+        assertEquals(2, kiosk.pictures.size)
+        RemoteScreen.kioskInFront(false)
+        RemoteScreen.appInFront("settings")
+        passTime(3_000)
+        assertEquals("Android's settings are not turned", "live/3@0+jpeg7", kiosk.pictures.last())
+    }
+
+    @Test fun `a donor who starts while the picture is being taken is not in it`() {
+        tablet.during = { kiosk.does(RemoteState.Payment) }
+        connect()
+        passTime(3_000)
+        assertEquals(emptyList<String>(), kiosk.pictures)
+        assertEquals("paused_for_payment/0@90", kiosk.sent.first())
+        assertEquals(false, tablet.pill)
+    }
+
+    @Test fun `nor one who had started and finished before it was done`() {
+        tablet.during = { kiosk.does(RemoteState.Payment); kiosk.does(RemoteState.Live) }
+        connect()
+        passTime(6_000)
+        assertEquals(emptyList<String>(), kiosk.pictures)
+    }
+
+    @Test fun `the picture comes back only after a calm second and a half`() {
+        connect()
+        kiosk.does(RemoteState.Payment)
+        passTime(5_000)
+        val before = kiosk.pictures.size
+        kiosk.does(RemoteState.Live)
+        passTime(1_400)
+        assertEquals("still fading out", before, kiosk.pictures.size)
+        assertEquals("paused_for_payment", kiosk.sent.last().substringBefore('/'))
+        kiosk.does(RemoteState.Payment)
+        kiosk.does(RemoteState.Live)
+        passTime(1_400)
+        assertEquals("the wait starts again", before, kiosk.pictures.size)
+        passTime(1_000)
+        assertEquals(before + 1, kiosk.pictures.size)
+    }
+
+    // ---- Touches ----
+
+    @Test fun `a tap and a drag land where the admin pointed`() {
+        kiosk.gets(tap(x = 0.0, y = 1.0), RemoteCommand("drag", 1, 0.5, 0.5, 2.0, -1.0, ms = 9_000))
+        connect()
+        passTime(100)
+        assertEquals(listOf("stroke 0.0,499.0 0.0,499.0 60", "stroke 499.5,249.5 999.0,0.0 1000"), tablet.did)
+        assertFalse("the giving home is listening again", kiosk.touching)
+        for (size in listOf(TabletScreen.Size(1920, 1200), TabletScreen.Size(800, 1280))) {
+            assertEquals(0f to 0f, RemoteScreen.pixel(0.0, 0.0, size))
+            assertEquals(size.width - 1f to size.height - 1f, RemoteScreen.pixel(1.0, 1.0, size))
+        }
+    }
+
+    @Test fun `nothing lands while a donor is on the kiosk, not even the way back`() {
+        connect()
+        passTime(1_000)
+        kiosk.does(RemoteState.Payment)
+        for (what in listOf("back", "home", "recents", "shade", "settings", "return")) kiosk.gets(action(what))
+        kiosk.gets(tap())
+        passTime(8_000)
+        assertEquals(emptyList<String>(), tablet.did)
+        assertEquals(emptyList<String>(), kiosk.did)
+        assertEquals(0, left)
+    }
+
+    @Test fun `a tap aimed at a screen that is gone is dropped`() {
+        connect()
+        passTime(1_000)
+        RemoteScreen.screenChanged()
+        kiosk.gets(tap(picture = 1))
+        passTime(400)
+        kiosk.gets(tap(picture = 99))
+        passTime(1_000)
+        assertEquals(emptyList<String>(), tablet.did)
+        tablet.screen = TabletScreen.Size(500, 1000)
+        tablet.during = { }
+        kiosk.gets(tap(picture = 2))
+        passTime(1_000)
+        assertEquals("the tablet was turned", emptyList<String>(), tablet.did)
+    }
+
+    @Test fun `an answer that was stuck on the way brings nothing`() {
+        kiosk.answerAfterMs = 4_500
+        kiosk.gets(tap())
+        connect()
+        passTime(5_000)
+        assertEquals(emptyList<String>(), tablet.did)
+    }
+
+    @Test fun `another app in front - only the way back works`() {
+        connect()
+        passTime(1_000)
+        RemoteScreen.kioskInFront(false)
+        RemoteScreen.appInFront("browser")
+        kiosk.gets(action("back"), tap(), action("return"))
+        passTime(2_000)
+        assertEquals(emptyList<String>(), tablet.did)
+        assertEquals(listOf("close", "front"), kiosk.did)
+        assertEquals("paused_private", kiosk.sent.first { it.startsWith("paused") }.substringBefore('/'))
+    }
+
+    @Test fun `Recents and Home drop the lock first, unless Home is the kiosk`() {
+        kiosk.gets(action("recents"))
+        val session = connect()
+        passTime(1_000)
+        assertEquals(1, left)
+        assertEquals(listOf("Recents"), tablet.did)
+        session.cancel()
+        settle()
+        passTime(5_000)
+        kiosk.gets(action("home"))
+        connect()
+        passTime(1_000)
+        assertEquals(1, left)
+        assertEquals("Home", tablet.did.last())
+    }
+
+    // ---- Ending ----
+
+    @Test fun `when it ends the tablet goes back to the giving screen, if the admin touched anything`() {
+        kiosk.gets(action("settings"))
+        val session = connect()
+        assertEquals(listOf("settings"), kiosk.did)
+        RemoteScreen.kioskInFront(false)
+        RemoteScreen.appInFront("settings")
+        kiosk.replies += RemoteReply(ended = true)
+        passTime(2_000)
+        assertTrue(session.isCompleted)
+        assertEquals(listOf("settings", "close", "front"), kiosk.did)
+        assertNull(tablet.pill)
+    }
+
+    @Test fun `only watching leaves things as they are, and Exit is not undone`() {
+        val watched = connect()
+        kiosk.replies += RemoteReply(ended = true)
+        passTime(2_000)
+        assertTrue(watched.isCompleted)
+        assertEquals(emptyList<String>(), kiosk.did)
+        kiosk.gets(tap(picture = 1))
+        val session = connect()
+        passTime(1_000)
+        assertEquals(1, tablet.did.size)
+        RemoteScreen.exited()
+        RemoteScreen.kioskInFront(false)
+        session.cancel()
+        settle()
+        assertEquals(emptyList<String>(), kiosk.did)
+        assertNull(tablet.pill)
+    }
+
+    @Test fun `it ends by itself when the server is gone, when nobody does anything, and when the service stops`() {
+        kiosk.gets(tap())
+        val lost = connect()
+        passTime(1_000)
+        kiosk.offline = true
+        passTime(RemoteScreen.LOST_MS - 2_000)
+        assertFalse(lost.isCompleted)
+        passTime(4_000)
+        assertTrue(lost.isCompleted)
+        assertEquals(listOf("close"), kiosk.did)
+
+        kiosk.offline = false
+        val idle = connect()
+        passTime(RemoteScreen.IDLE_MS - 5_000)
+        assertFalse(idle.isCompleted)
+        kiosk.gets(RemoteCommand("stay"))
+        passTime(10_000)
+        assertFalse("Stay connected", idle.isCompleted)
+        passTime(RemoteScreen.IDLE_MS)
+        assertTrue(idle.isCompleted)
+
+        val off = connect()
+        RemoteScreen.tablet = null
+        passTime(1_000)
+        assertTrue(off.isCompleted)
+        assertEquals("off", RemoteScreen.readiness())
+    }
+
+    // ---- What Android is told about the service ----
+
+    @Test fun `the service never reads the screen, and keeps the name Android remembers it by`() {
+        val xml = testApp().resources.getXml(R.xml.accessibility_service_config)
+        while (xml.next() != org.xmlpull.v1.XmlPullParser.START_TAG) Unit
+        fun flag(name: String) = xml.getAttributeBooleanValue("http://schemas.android.com/apk/res/android", name, false)
+        assertFalse(flag("canRetrieveWindowContent"))
+        assertTrue(flag("canTakeScreenshot"))
+        assertTrue(flag("canPerformGestures"))
+        assertEquals("org.openmasjidos.kiosk.kiosk.ShadeGuardService", ShadeGuardService::class.java.name)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun `Android 10 says it can't`() = assertEquals("unsupported", RemoteScreen.readiness())
+}

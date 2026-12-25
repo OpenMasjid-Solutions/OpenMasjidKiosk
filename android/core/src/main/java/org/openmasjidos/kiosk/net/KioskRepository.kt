@@ -40,7 +40,7 @@ sealed interface PairResult {
 
 /** Outcome of a heartbeat, driving the foreground loop and WorkManager backstop. */
 sealed interface HeartbeatOutcome {
-    data class Ok(val identify: Boolean, val latestAppVersion: String) : HeartbeatOutcome
+    data class Ok(val identify: Boolean, val latestAppVersion: String, val remote: String = "") : HeartbeatOutcome
     data object Revoked : HeartbeatOutcome       // server removed this device → wipe + re-pair
     data object CertMismatch : HeartbeatOutcome  // pinned cert changed → fail closed, re-pair
     data object NotPaired : HeartbeatOutcome
@@ -191,6 +191,8 @@ class KioskRepository(context: Context) {
         // The live on-screen loop is foreground; the WorkManager backstop passes false so it never
         // consumes the server's one-shot Identify flash (only the foreground loop can show it).
         foreground: Boolean = true,
+        /** Whether an admin could open this screen: "ready", "off" or "unsupported". */
+        remoteScreen: String? = null,
     ): HeartbeatOutcome = withContext(Dispatchers.IO) {
         val p = store.pairing.first() ?: return@withContext HeartbeatOutcome.NotPaired
         val localVersion = store.config.first()?.version ?: 0
@@ -207,6 +209,7 @@ class KioskRepository(context: Context) {
                 readerSerial = readerSerial,
                 readerBattery = readerBattery,
                 foreground = foreground,
+                remoteScreen = remoteScreen,
             )
             if (resp.revoked) {
                 log("warn", "revoked")
@@ -220,7 +223,7 @@ class KioskRepository(context: Context) {
             if (resp.configVersion != localVersion) {
                 runCatching { fetchConfig() }
             }
-            HeartbeatOutcome.Ok(resp.identify, resp.latestAppVersion)
+            HeartbeatOutcome.Ok(resp.identify, resp.latestAppVersion, resp.remote)
         } catch (e: IOException) {
             if (PinnedHttp.isCertMismatch(e)) HeartbeatOutcome.CertMismatch
             else HeartbeatOutcome.NetworkError
@@ -228,6 +231,17 @@ class KioskRepository(context: Context) {
             HeartbeatOutcome.NetworkError
         }
     }
+
+    /** Send this screen, or only its state, to the admin watching it. Throws when the server can't be reached. */
+    suspend fun remoteReport(session: String, state: String, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?): RemoteReply =
+        withContext(Dispatchers.IO) {
+            val p = store.pairing.first() ?: return@withContext RemoteReply(ended = true)
+            try {
+                KioskApi(pinnedClientFor(p.certSha256)).remoteReport(p.serverUrl, p.deviceToken, session, state, picture, rotation, waitMs, jpeg)
+            } catch (e: ApiException) {
+                if (e.status == 401) RemoteReply(ended = true) else throw e // unpaired by the server
+            }
+        }
 
     suspend fun fetchConfig() = withContext(Dispatchers.IO) {
         val p = store.pairing.first() ?: return@withContext
