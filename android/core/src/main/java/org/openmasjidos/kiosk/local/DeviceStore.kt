@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -80,6 +81,7 @@ class DeviceStore(private val context: Context) {
         val LAST_READER_SERIAL = stringPreferencesKey("last_reader_serial")
         val PIN_ATTEMPTS = intPreferencesKey("pin_attempts")
         val PIN_LOCKED_UNTIL = longPreferencesKey("pin_locked_until") // wall-clock epoch ms
+        val UNFINISHED = stringSetPreferencesKey("unfinished_payments") // "pi_…" or "tuition:pi_…"
     }
 
     /** Emits the current pairing, or null when the kiosk is not (yet) paired. */
@@ -199,6 +201,18 @@ class DeviceStore(private val context: Context) {
         val p = store.data.first()
         return (p[Keys.PIN_ATTEMPTS] ?: 0) to (p[Keys.PIN_LOCKED_UNTIL] ?: 0L)
     }
+
+    /** Payments a card was read for and the server has not answered about yet (KioskRepository.finish).
+     *  Persisted, so a crash or a power cut in between can't lose one. */
+    suspend fun keepUnfinished(payment: String) {
+        store.edit { it[Keys.UNFINISHED] = it[Keys.UNFINISHED].orEmpty() + payment }
+    }
+
+    suspend fun dropUnfinished(payment: String) {
+        store.edit { it[Keys.UNFINISHED] = it[Keys.UNFINISHED].orEmpty() - payment }
+    }
+
+    suspend fun getUnfinished(): Set<String> = store.data.first()[Keys.UNFINISHED].orEmpty()
 
     /** The last-connected reader as (transport, serial?) — or null if none remembered. */
     suspend fun getLastReader(): Pair<String, String?>? {

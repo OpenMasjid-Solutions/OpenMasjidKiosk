@@ -6,6 +6,10 @@ package org.openmasjidos.mobile
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -13,10 +17,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.openmasjidos.kiosk.local.DeviceStore
 import org.openmasjidos.kiosk.local.PairingRecord
 import org.openmasjidos.kiosk.local.isDonorEmail
 import org.openmasjidos.kiosk.net.ApiException
+import org.openmasjidos.kiosk.net.Finish
 import org.openmasjidos.kiosk.net.KioskRepository
 import org.openmasjidos.kiosk.net.PairResult
 import org.openmasjidos.kiosk.net.PinnedHttp
@@ -27,6 +33,9 @@ import org.openmasjidos.kiosk.readers.ReaderManager
 import org.openmasjidos.kiosk.readers.ReaderTransport
 import org.openmasjidos.kiosk.readers.ReaderUiState
 import java.util.UUID
+
+/** How often to look for a payment the server never answered about. The repository spaces out the asking. */
+private const val UNFINISHED_CHECK_MS = 15_000L
 
 /**
  * The mobile app's state.
@@ -141,6 +150,16 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    init {
+        // Payments the server never answered about, from this run or an earlier one.
+        viewModelScope.launch {
+            while (true) {
+                runCatching { repo.retryUnfinished(); repo.flushLogs() }
+                delay(UNFINISHED_CHECK_MS)
+            }
+        }
+    }
+
     // ---- Reader ----------------------------------------------------------------------------
 
     /**
@@ -227,12 +246,16 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         else charge(details.amountMinor, name.trim(), email.trim())
     }
 
+    /** The payment being taken, so [cancelCollect] can stop it. */
+    private var chargeJob: Job? = null
+
     private fun charge(amountMinor: Long, donorName: String?, donorEmail: String?) {
         // The fund on screen, by name. Left blank, the server falls back to the main campaign — which may
         // be one this phone doesn't show (tuition, or another Stripe account).
         val campaignId = shownCampaign(campaigns.value, _chosenCampaign.value)?.id
         _collect.value = Collect.Preparing
-        viewModelScope.launch {
+        chargeJob?.cancel()
+        chargeJob = viewModelScope.launch {
             // A fresh key per ATTEMPT. If the network drops after the server created the intent,
             // retrying with the same key would return the same intent rather than double-charging.
             val key = UUID.randomUUID().toString()
@@ -248,6 +271,9 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                     idempotencyKey = key,
                 )
             }.getOrElse {
+                // runCatching catches the cancellation too, and a request already sent can still fail
+                // after it. Either way this gift is over and the screen may belong to the next one.
+                ensureActive()
                 _collect.value = Collect.Failed(startFailure(it))
                 // Config is otherwise only fetched at launch, so a refusal usually means ours is old.
                 if (it is ApiException) runCatching { repo.fetchConfig() }
@@ -259,28 +285,27 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             val confirmed = runCatching {
                 PaymentController.collectAndConfirm(created.clientSecret, savingCard = false)
             }.getOrElse {
-                // Includes the donor or volunteer cancelling, which is ordinary and not an error
-                // worth alarming language over.
+                ensureActive()
                 _collect.value = Collect.Failed("That card didn’t go through. No money was taken — try again.")
                 return@launch
             }
 
-            _collect.value = Collect.Verifying
-            val outcome = runCatching { repo.completePaymentIntent(confirmed) }.getOrElse {
-                // The dangerous case, and it is stated honestly rather than guessed at: the card may
-                // well have been charged, and this phone simply cannot know. It must not say
-                // "failed" and it must not say "thank you".
-                _collect.value = Collect.Failed(
-                    "The card was read, but we couldn’t confirm it with the masjid’s server. " +
-                        "Do NOT take it again — check the Donations page before retrying.",
-                )
-                return@launch
-            }
-
-            _collect.value = if (outcome.succeeded) {
-                Collect.Done(outcome.amountMinor, outcome.currency)
-            } else {
-                Collect.Failed("That card was declined — no money was taken. The donor can try again or use another card.")
+            // The card has been read: from here it runs to the end, whatever is pressed.
+            withContext(NonCancellable) {
+                _collect.value = Collect.Verifying
+                val end = repo.finishDonation(confirmed)
+                val outcome = (end as? Finish.Answered)?.result
+                _collect.value = when {
+                    outcome?.succeeded == true -> Collect.Done(outcome.amountMinor, outcome.currency)
+                    // The dangerous case, and it is stated honestly rather than guessed at: the card may
+                    // well have been charged, and this phone simply cannot know. It must not say
+                    // "failed" and it must not say "thank you".
+                    end == Finish.Unknown -> Collect.Failed(
+                        "The card was read, but the masjid’s server hasn’t confirmed it yet. Do NOT take it again. " +
+                            "This phone keeps checking while the app is open, and the gift appears on the Donations page once it goes through.",
+                    )
+                    else -> Collect.Failed("That card was declined — no money was taken. The donor can try again or use another card.")
+                }
             }
         }
     }
@@ -290,8 +315,10 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         _collect.value = Collect.Idle
     }
 
-    /** Volunteer cancelled while the reader was waiting for a card. */
+    /** The volunteer canceled. Too late once the card has been read: that payment finishes. */
     fun cancelCollect() {
+        if (PaymentController.confirming || _collect.value is Collect.Verifying) return
+        chargeJob?.cancel()
         PaymentController.cancelCollect()
         _collect.value = Collect.Idle
     }

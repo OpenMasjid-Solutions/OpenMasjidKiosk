@@ -6,10 +6,14 @@ package org.openmasjidos.kiosk.net
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.LruCache
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -22,6 +26,7 @@ import org.openmasjidos.kiosk.kiosk.DeviceStatus
 import org.openmasjidos.kiosk.security.ScryptPin
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -289,9 +294,91 @@ class KioskRepository(context: Context) {
             .createPaymentIntent(p.serverUrl, p.deviceToken, amountMinor, campaignId, donorName, donorEmail, monthly, manual, coverFees, idempotencyKey)
     }
 
+    /** Finish a donation whose card was read. */
+    suspend fun finishDonation(id: String): Finish<CompletedDonation> = finish(id) { askDonation(id) }
+
+    /** Finish a tuition payment whose card was read. */
+    suspend fun finishTuition(id: String): Finish<CompletedTuition> = finish(TUITION + id) { askTuition(id) }
+
+    private suspend fun askDonation(id: String) = ask({ it.status }) { completePaymentIntent(id) }
+    private suspend fun askTuition(id: String) = ask({ it.status }) { completeTuitionPaymentIntent(id) }
+
+    /** Payments [finish] is asking about right now, which [retryUnfinished] leaves to it. */
+    private val finishing = ConcurrentHashMap.newKeySet<String>()
+
+    /**
+     * `/complete`, asked until the server answers. From here the card is authorized and the server may be
+     * charging it, so [payment] is written down first and forgotten only on a definite answer. If none
+     * comes, [retryUnfinished] keeps asking: the payment then ends up charged AND recorded, or neither.
+     * Asking again is safe: the server records, notifies and emails once per payment, after checking
+     * with Stripe.
+     */
+    private suspend fun <T> finish(payment: String, ask: suspend () -> Finish<T>): Finish<T> {
+        finishing += payment
+        try {
+            runCatching { store.keepUnfinished(payment) }
+            repeat(FINISH_ATTEMPTS) { attempt ->
+                val end = ask()
+                if (end != Finish.Unknown) {
+                    runCatching { store.dropUnfinished(payment) }
+                    return end
+                }
+                if (attempt < FINISH_ATTEMPTS - 1) delay(FINISH_RETRY_MS * (attempt + 1))
+            }
+            return Finish.Unknown
+        } finally {
+            finishing -= payment
+        }
+    }
+
+    /** One `/complete`. A lost reply, a server in trouble and "Stripe is still deciding" are not answers,
+     *  and neither is a 401: the server didn't look at the payment. */
+    private suspend fun <T> ask(status: (T) -> String, call: suspend () -> T): Finish<T> = try {
+        val result = call()
+        if (status(result) == "processing") Finish.Unknown else Finish.Answered(result)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: ApiException) {
+        if (e.status >= 500 || e.status == 401 || e.status == 408 || e.status == 429) Finish.Unknown else Finish.Refused
+    } catch (_: Exception) {
+        Finish.Unknown
+    }
+
+    private val retrying = Mutex()
+    private var nextRetryMs = 0L
+    private var retryGapMs = RETRY_GAP_MS
+
+    /** Ask again about payments nobody has answered for. Call it as often as you like: it asks once a
+     *  minute at most, and less often the longer the server stays silent. */
+    suspend fun retryUnfinished() {
+        if (SystemClock.elapsedRealtime() < nextRetryMs || !retrying.tryLock()) return
+        try {
+            var waiting = false
+            for (payment in store.getUnfinished() - finishing) {
+                val id = payment.removePrefix(TUITION)
+                val end = if (payment == id) askDonation(id) else askTuition(id)
+                if (end == Finish.Unknown) {
+                    waiting = true
+                    continue
+                }
+                store.dropUnfinished(payment)
+                val taken = end is Finish.Answered && when (val r = end.result) {
+                    is CompletedDonation -> r.succeeded
+                    is CompletedTuition -> r.succeeded
+                    else -> false
+                }
+                if (taken) log("info", "payment_confirmed_late", id) else log("warn", "payment_failed_late", id)
+            }
+            retryGapMs = if (waiting) (retryGapMs * 2).coerceAtMost(MAX_RETRY_GAP_MS) else RETRY_GAP_MS
+            nextRetryMs = SystemClock.elapsedRealtime() + retryGapMs
+        } finally {
+            retrying.unlock()
+        }
+    }
+
     /** After the reader confirms, ask the server to verify + capture with Stripe and record the
      *  donation. The returned outcome is Stripe's truth, not the tablet's. */
-    suspend fun completePaymentIntent(id: String): CompletedDonation = withContext(Dispatchers.IO) {
+    private suspend fun completePaymentIntent(id: String): CompletedDonation = withContext(Dispatchers.IO) {
         val p = store.pairing.first() ?: throw IOException("Not paired")
         KioskApi(pinnedClientFor(p.certSha256)).completePaymentIntent(p.serverUrl, p.deviceToken, id)
     }
@@ -331,7 +418,7 @@ class KioskRepository(context: Context) {
     }
 
     /** After the reader confirms, verify the tuition charge + record it into the Students ledger. */
-    suspend fun completeTuitionPaymentIntent(id: String): CompletedTuition = withContext(Dispatchers.IO) {
+    private suspend fun completeTuitionPaymentIntent(id: String): CompletedTuition = withContext(Dispatchers.IO) {
         val p = store.pairing.first() ?: throw IOException("Not paired")
         KioskApi(pinnedClientFor(p.certSha256)).completeTuitionPaymentIntent(p.serverUrl, p.deviceToken, id)
     }
@@ -454,6 +541,12 @@ class KioskRepository(context: Context) {
 
     private companion object {
         const val MAX_BUFFERED_LOGS = 200
+        const val TUITION = "tuition:"
+        // Three tries over about six seconds while the donor watches.
+        const val FINISH_ATTEMPTS = 3
+        const val FINISH_RETRY_MS = 2_000L
+        const val RETRY_GAP_MS = 60_000L
+        const val MAX_RETRY_GAP_MS = 15 * 60_000L
         const val MAX_LOG_BATCH = 50
         const val MAX_IMAGE_BYTES = 8L * 1024 * 1024
     }

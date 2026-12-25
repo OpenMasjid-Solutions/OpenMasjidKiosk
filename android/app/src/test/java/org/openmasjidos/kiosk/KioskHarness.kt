@@ -10,6 +10,7 @@ import java.io.File
 import java.net.ServerSocket
 import java.security.KeyStore
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
@@ -119,6 +120,8 @@ internal class FakeServer : AutoCloseable {
     @Volatile var holdPairing = false
     /** A path that is received but not answered while set. */
     @Volatile var held: String? = null
+    /** What to answer for a path instead of the below: status and body. */
+    val answers = ConcurrentHashMap<String, Pair<Int, String>>()
     val requests = CopyOnWriteArrayList<String>()
 
     private val tls = SSLContext.getInstance("TLS").apply { init(keys, null, null) }.socketFactory
@@ -150,7 +153,7 @@ internal class FakeServer : AutoCloseable {
         requests += path
         while (path == held) Thread.sleep(5)
         if (path == "/download/openmasjidkiosk.apk") return trickle(client.getOutputStream())
-        val (status, body) = when (path) {
+        val (status, body) = answers[path] ?: when (path) {
             "/api/kiosk/pair" -> {
                 while (holdPairing) Thread.sleep(5)
                 pairStatus to """{"deviceToken":"t","deviceId":"d","configVersion":1}"""
@@ -159,7 +162,7 @@ internal class FakeServer : AutoCloseable {
             else -> 404 to "{}"
         }
         client.getOutputStream().apply {
-            write("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\nConnection: close\r\n\r\n$body".toByteArray())
+            write("HTTP/1.1 $status X\r\nContent-Type: application/json\r\nContent-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body".toByteArray())
             flush()
         }
     }

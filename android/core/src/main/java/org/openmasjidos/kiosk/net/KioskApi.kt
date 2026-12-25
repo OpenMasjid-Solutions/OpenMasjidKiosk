@@ -46,6 +46,18 @@ data class CreatedPaymentIntent(
     val feeMinor: Long = 0L,
 )
 
+/** How finishing a payment ended. */
+sealed interface Finish<out T> {
+    /** The server checked with Stripe and said what happened. */
+    data class Answered<out T>(val result: T) : Finish<T>
+
+    /** The server won't take this payment, so nothing was charged. */
+    data object Refused : Finish<Nothing>
+
+    /** Nobody can say yet. The payment is kept and asked about again. */
+    data object Unknown : Finish<Nothing>
+}
+
 /** Parsed result of `POST /api/kiosk/payment-intents/{id}/complete` (server-verified).
  *  [monthlyRequested]/[monthlyCreated] tell the tablet whether an ongoing monthly subscription was
  *  set up, so it can thank the donor accordingly (or say monthly couldn't be arranged with the card). */
@@ -500,7 +512,7 @@ class KioskApi(private val client: OkHttpClient) {
 
     /** `POST /api/kiosk/tuition/payment-intents/{id}/complete` — verify with Stripe + record to Students. */
     fun completeTuitionPaymentIntent(baseUrl: String, token: String, id: String): CompletedTuition {
-        val json = post(baseUrl, "/api/kiosk/tuition/payment-intents/$id/complete", JSONObject(), token)
+        val json = post(baseUrl, "/api/kiosk/tuition/payment-intents/$id/complete", JSONObject(), token, patient = true)
         return CompletedTuition(json.optString("status"), json.optBoolean("succeeded", false), json.optLong("amountMinor", 0L), json.optString("currency"))
     }
 

@@ -181,7 +181,7 @@ fun GivingScreen(
                 GivingStep.Card -> CardStep(chargeMinor, currency, style, readerPrompt, manualOnCard && !isTuition && !giving.monthly, giving.preparingManual, onEnterManually, onCancel)
                 GivingStep.Processing -> ProcessingStep(chargeMinor, currency, style)
                 GivingStep.Thanks -> ThanksStep(giving, campaign, currency, chargeMinor, style, onCancel)
-                GivingStep.Error -> ErrorStep(giving.error, style, onRetry, onCancel)
+                GivingStep.Error -> ErrorStep(giving.error, giving.unconfirmed, style, onRetry, onCancel)
                 else -> Unit
             }
         }
@@ -1599,7 +1599,8 @@ private fun ColumnScope.ThanksStep(
         Text(
             text = when {
                 isTuition -> "You paid ${formatMoney(chargeMinor, currency)}"
-                giving.monthly -> "${formatMoney(chargeMinor, currency)} / month"
+                // Only when the plan exists: a gift taken once must not be thanked as a monthly one.
+                giving.monthlyOutcome == MonthlyOutcome.Created -> "${formatMoney(chargeMinor, currency)} / month"
                 else -> "You gave ${formatMoney(chargeMinor, currency)}"
             },
             style = MaterialTheme.typography.headlineMedium,
@@ -1627,8 +1628,8 @@ private fun ColumnScope.ThanksStep(
 
 // ── Step: error ──────────────────────────────────────────────────────────────
 @Composable
-private fun ColumnScope.ErrorStep(error: String?, style: SceneStyle, onRetry: () -> Unit, onCancel: () -> Unit) {
-    Text("Sorry", style = MaterialTheme.typography.displaySmall, color = style.onScene)
+private fun ColumnScope.ErrorStep(error: String?, unconfirmed: Boolean, style: SceneStyle, onRetry: () -> Unit, onCancel: () -> Unit) {
+    Text(if (unconfirmed) "Still checking" else "Sorry", style = MaterialTheme.typography.displaySmall, color = style.onScene)
     Spacer(Modifier.height(12.dp))
     Text(
         error ?: "That didn’t go through — no charge was made.",
@@ -1637,6 +1638,10 @@ private fun ColumnScope.ErrorStep(error: String?, style: SceneStyle, onRetry: ()
         textAlign = TextAlign.Center,
     )
     Spacer(Modifier.height(28.dp))
+    if (unconfirmed) { // no "Try again": the card may already have been charged
+        OutlinedButton(onClick = onCancel, shape = RoundedCornerShape(14.dp), border = sceneOutline(style)) { Text("Done", color = style.onScene) }
+        return
+    }
     Button(
         onClick = onRetry,
         shape = RoundedCornerShape(16.dp),

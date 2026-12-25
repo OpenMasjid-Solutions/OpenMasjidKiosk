@@ -53,11 +53,10 @@ class UiStateLockTest {
         assertFalse(UiState(phase = Phase.Unpaired).returnsWhenLeft(exiting = false, onExcursion = false))
     }
 
-    @Test fun `the full lock can be removed with the PIN, or when no PIN is set, but not before we know`() {
+    @Test fun `a config that has not arrived counts as no PIN, like an empty one`() {
         fun config(hash: String) = KioskConfig(version = 1, pinHash = hash, currency = "USD", locationId = "", masjidName = null)
-        assertFalse(UiState(config = null).mayRemoveFullLock)
-        assertFalse(UiState(config = config("scrypt\$x")).mayRemoveFullLock)
-        assertTrue(UiState(config = config("scrypt\$x"), exitAllowed = true).mayRemoveFullLock)
-        assertTrue(UiState(config = config("")).mayRemoveFullLock)
+        assertTrue(UiState(config = null).noPinSet)
+        assertTrue(UiState(config = config("")).noPinSet)
+        assertFalse(UiState(config = config("scrypt\$x")).noPinSet)
     }
 }

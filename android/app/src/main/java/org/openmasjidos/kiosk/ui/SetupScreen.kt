@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import org.openmasjidos.kiosk.R
 import org.openmasjidos.kiosk.ui.theme.InkDark
 import org.openmasjidos.kiosk.ui.theme.InkMutedDark
+import org.openmasjidos.kiosk.ui.theme.WarningDark
 
 /**
  * "Finish setting up", shown once straight after pairing: the same checklist as maintenance, in front of
@@ -34,6 +35,7 @@ import org.openmasjidos.kiosk.ui.theme.InkMutedDark
 @Composable
 fun SetupScreen(
     isDeviceOwner: Boolean,
+    noPinSet: Boolean,
     onLeaveLockdown: () -> Unit,
     onOpenIntent: (Intent) -> Unit,
     onStart: () -> Unit,
@@ -64,6 +66,10 @@ fun SetupScreen(
                     onLeaveLockdown = onLeaveLockdown,
                     onOpenIntent = onOpenIntent,
                 )
+            }
+            if (noPinSet) {
+                Spacer(Modifier.height(16.dp))
+                Banner(text = stringResource(R.string.setup_no_pin), tone = WarningDark)
             }
             Spacer(Modifier.height(28.dp))
             Button(

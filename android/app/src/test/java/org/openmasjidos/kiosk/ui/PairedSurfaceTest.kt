@@ -91,9 +91,9 @@ class PairedSurfaceTest {
                         PairedSurface(
                             overlay = overlay,
                             cardEntry = if (cardEntry) ({ Box(Modifier.fillMaxSize().testTag(CARD_FORM)) }) else null,
-                            pin = { PinPad(PinState(), { pinSubmitted = it }, { pinCancels++ }, { pinActivity++ }) },
+                            pin = { PinPad(PinState(), false, { pinSubmitted = it }, { pinCancels++ }, { pinActivity++ }) },
                             maintenance = { Maintenance() },
-                            setup = { SetupScreen(isDeviceOwner = false, onLeaveLockdown = {}, onOpenIntent = {}, onStart = { starts++ }) },
+                            setup = { SetupScreen(isDeviceOwner = false, noPinSet = false, onLeaveLockdown = {}, onOpenIntent = {}, onStart = { starts++ }) },
                             giving = {
                                 GivingScreen(
                                     giving = GivingState(),
@@ -124,7 +124,7 @@ class PairedSurfaceTest {
 
     @Composable
     private fun Maintenance() = MaintenanceScreen(
-        diagnostics = Diagnostics(), reader = ReaderUiState(), locationId = "", noPinSet = false,
+        diagnostics = Diagnostics(), reader = ReaderUiState(), locationId = "",
         exitAllowed = true, isDeviceOwner = true, canRemoveFullLock = canRemoveFullLock, updating = false, onScanReaders = {},
         onStopReaderScan = {}, onConnectReader = {}, onDisconnectReader = {}, onInstallReaderUpdate = {},
         onDismissReaderError = {}, onReaderPermissionDenied = {}, onUpdateApp = {},

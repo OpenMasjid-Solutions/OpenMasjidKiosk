@@ -46,7 +46,7 @@ private fun isAllowedMainFrame(url: Uri): Boolean {
  * reads on it, both "#rrggbb", both worked out by the caller with the giving screen's own rules. The
  * page applies neither unless it gets both (spec §3: set the ink in the same breath as the fill).
  */
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun ManualCardWebView(
     clientSecret: String,
@@ -56,6 +56,10 @@ fun ManualCardWebView(
     payLabel: String,
     amountLabel: String,
     onResult: (ManualResult, String?) -> Unit,
+    /** The donor touched the form, or something on it changed. */
+    onActivity: () -> Unit,
+    /** Pay was pressed (true), or Stripe turned the card down and the donor may try again (false). */
+    onConfirming: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -74,6 +78,8 @@ fun ManualCardWebView(
                 setBackgroundColor(CardEntryBackdrop.toArgb())
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
+                // Watched, never consumed: false hands every touch on to the page.
+                setOnTouchListener { _, _ -> onActivity(); false }
                 webViewClient = object : WebViewClientCompat() {
                     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
                         loader.shouldInterceptRequest(request.url)
@@ -109,6 +115,12 @@ fun ManualCardWebView(
                                 }
                             }
                         }
+
+                        @JavascriptInterface
+                        fun onActivity() { post { onActivity() } }
+
+                        @JavascriptInterface
+                        fun onConfirming(confirming: Boolean) { post { onConfirming(confirming) } }
                     },
                     "KioskPay",
                 )

@@ -167,6 +167,9 @@ const EVENT_WORDS: Record<string, string> = {
   donation_not_succeeded: 'Donation didn’t go through',
   payment_create_failed: 'Stripe wouldn’t start a payment',
   complete_failed: 'Couldn’t confirm a payment with Stripe',
+  payment_unconfirmed: 'Card was read, but the payment isn’t confirmed yet',
+  payment_confirmed_late: 'An unconfirmed payment went through after all',
+  payment_failed_late: 'An unconfirmed payment didn’t go through',
   // Monthly plans (written by the server)
   monthly_customer_failed: 'Couldn’t save the donor’s details for a monthly plan',
   monthly_intent_rejected: 'Stripe wouldn’t set up a monthly plan',

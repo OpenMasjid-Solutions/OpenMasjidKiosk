@@ -137,10 +137,11 @@ fun KioskRoot(
                 overlay = ui.overlay,
                 // Keyed card entry (Stripe.js Card Element in a WebView), full-screen while a keyed
                 // PaymentIntent is pending. Stays in-app, so Lock Task never blocks it.
-                cardEntry = manual?.let { m -> { CardEntry(m, ui, vm::onManualResult) } },
+                cardEntry = manual?.let { m -> { CardEntry(m, ui, vm::onManualResult, vm::onUserActivity, vm::onManualConfirming) } },
                 pin = {
                     PinPad(
                         state = ui.pin,
+                        noPinSet = ui.noPinSet,
                         onSubmit = vm::submitPin,
                         onCancel = vm::closeOverlay,
                         onActivity = vm::onUserActivity,
@@ -151,10 +152,9 @@ fun KioskRoot(
                         diagnostics = ui.diagnostics,
                         reader = ui.reader,
                         locationId = ui.config?.locationId.orEmpty(),
-                        noPinSet = ui.config?.pinHash?.isNotBlank() != true,
                         exitAllowed = ui.exitAllowed,
                         isDeviceOwner = isDeviceOwner,
-                        canRemoveFullLock = isDeviceOwner && ui.mayRemoveFullLock,
+                        canRemoveFullLock = isDeviceOwner && ui.exitAllowed,
                         updating = ui.updating,
                         onScanReaders = vm::scanForReaders,
                         onStopReaderScan = vm::stopReaderScan,
@@ -176,6 +176,7 @@ fun KioskRoot(
                 setup = {
                     SetupScreen(
                         isDeviceOwner = isDeviceOwner,
+                        noPinSet = ui.noPinSet,
                         onLeaveLockdown = onLeaveLockdown,
                         onOpenIntent = onOpenIntent,
                         onStart = vm::closeOverlay,
@@ -189,7 +190,13 @@ fun KioskRoot(
 
 /** The keyed-entry card form, painted in the active campaign's colours. */
 @Composable
-private fun CardEntry(m: ManualEntry, ui: UiState, onResult: (ManualResult, String?) -> Unit) {
+private fun CardEntry(
+    m: ManualEntry,
+    ui: UiState,
+    onResult: (ManualResult, String?) -> Unit,
+    onActivity: () -> Unit,
+    onConfirming: (Boolean) -> Unit,
+) {
     // The page paints its Pay button in the campaign's accent, so it is handed the INK for that
     // fill too, worked out here by the same rule as every accent button on the giving screen
     // (bestTextOn). Set the ink with the fill, or not at all (spec §3): the page used to keep a
@@ -207,6 +214,8 @@ private fun CardEntry(m: ManualEntry, ui: UiState, onResult: (ManualResult, Stri
         payLabel = if (m.chargeMinor > 0) "Pay ${formatMoney(m.chargeMinor, currency)}" else "Pay",
         amountLabel = ui.config?.masjidName?.takeIf { it.isNotBlank() } ?: "",
         onResult = onResult,
+        onActivity = onActivity,
+        onConfirming = onConfirming,
     )
 }
 

@@ -68,7 +68,6 @@ fun MaintenanceScreen(
     diagnostics: Diagnostics,
     reader: ReaderUiState,
     locationId: String,
-    noPinSet: Boolean,
     exitAllowed: Boolean,
     isDeviceOwner: Boolean,
     canRemoveFullLock: Boolean,
@@ -106,11 +105,6 @@ fun MaintenanceScreen(
                 style = MaterialTheme.typography.displayMedium,
                 color = InkDark,
             )
-
-            if (noPinSet) {
-                Spacer(Modifier.height(12.dp))
-                Banner(text = stringResource(R.string.maintenance_no_pin), tone = WarningDark)
-            }
             Spacer(Modifier.height(24.dp))
 
             // --- Permissions & lockdown ------------------------------------------------
@@ -252,9 +246,8 @@ fun MaintenanceScreen(
                 Text(stringResource(R.string.maintenance_return), style = MaterialTheme.typography.titleLarge)
             }
             Spacer(Modifier.height(12.dp))
-            // Leaving kiosk mode requires a verified exit PIN this session (see KioskViewModel):
-            // when maintenance was opened without one (no PIN set, or config not yet synced), show a
-            // note instead of the exit button so the lock can't be bypassed in the pre-sync window.
+            // Always true here (the PIN is the only way in, KioskViewModel.onSecretTap); checked again so
+            // that a new way to open this screen can't also be a way out of the kiosk.
             if (exitAllowed) {
                 OutlinedButton(
                     onClick = onExit,
@@ -265,8 +258,6 @@ fun MaintenanceScreen(
                 ) {
                     Text(stringResource(R.string.maintenance_exit), color = DangerDark)
                 }
-            } else {
-                Banner(text = stringResource(R.string.maintenance_exit_needs_pin), tone = InkMutedDark)
             }
 
             if (canRemoveFullLock) {

@@ -56,10 +56,12 @@ private const val MAX_PIN_LENGTH = 12
  * The entered digits live in local state and are handed to the ViewModel for OFFLINE scrypt
  * verification. Backoff/lockout is enforced by [state.lockedUntilMs] (computed in the VM).
  * [onActivity] fires on every key, so the VM can close a pad nobody is using.
+ * With [noPinSet] there is nothing to type: it says how to get a PIN, and becomes the pad once one arrives.
  */
 @Composable
 fun PinPad(
     state: PinState,
+    noPinSet: Boolean,
     onSubmit: (String) -> Unit,
     onCancel: () -> Unit,
     onActivity: () -> Unit,
@@ -93,18 +95,26 @@ fun PinPad(
                 .padding(24.dp),
         ) {
             Text(
-                text = stringResource(R.string.pin_title),
+                text = stringResource(if (noPinSet) R.string.pin_none_title else R.string.pin_title),
                 style = MaterialTheme.typography.headlineLarge,
                 color = InkDark,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = stringResource(R.string.pin_subtitle),
+                text = stringResource(if (noPinSet) R.string.pin_none_body else R.string.pin_subtitle),
                 style = MaterialTheme.typography.bodyMedium,
                 color = InkMutedDark,
                 textAlign = TextAlign.Center,
             )
+
+            if (noPinSet) {
+                Spacer(Modifier.height(20.dp))
+                TextButton(onClick = onCancel) {
+                    Text(stringResource(R.string.pin_none_close), color = InkMutedDark)
+                }
+                return@Column
+            }
 
             Spacer(Modifier.height(20.dp))
             PinDots(count = entry.length)

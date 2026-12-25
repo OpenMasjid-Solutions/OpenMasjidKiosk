@@ -263,15 +263,6 @@ class KioskViewModelOverlayTest {
         }
     }
 
-    @Test fun `opening maintenance directly cancels a donation still waiting for a card`() {
-        start(CONFIG.copy(version = 2, pinHash = "")) // no PIN synced yet: the gesture skips the PIN pad
-        for (step in cancellable) {
-            assertStopped("maintenance", step) { openOverlay() }
-            assertEquals(Overlay.Maintenance, overlay)
-            vm.closeOverlay()
-        }
-    }
-
     @Test fun `opening the PIN screen declines a tuition fee waiting to be agreed`() {
         val gate = CompletableDeferred<Boolean>()
         field(vm, "feeGate").set(vm, gate)
@@ -339,6 +330,46 @@ class KioskViewModelOverlayTest {
             assertEquals(GivingState(), giving)
             assertTrue(job.isCancelled)
         }
+    }
+
+    // ---- The PIN guard: one door into maintenance, and it needs the PIN ----
+
+    /** With no PIN on the tablet, ten taps and any PIN at all get a passer-by nowhere. */
+    @Test fun `without an exit PIN maintenance does not open`() {
+        start(CONFIG.copy(version = 2, pinHash = ""))
+        openOverlay()
+        assertEquals(Overlay.Pin, overlay)
+        assertFalse(vm.ui.value.exitAllowed)
+        for (guess in listOf("", "0000", PIN)) vm.submitPin(guess)
+        settleAWhile()
+        assertEquals(Overlay.Pin, overlay)
+        assertFalse(vm.ui.value.exitAllowed)
+        assertEquals("nothing to be wrong about, so no lockout builds up", 0, vm.ui.value.pin.attempts)
+    }
+
+    @Test fun `an exit PIN set while the pad is open works on it`() {
+        start(CONFIG.copy(version = 2, pinHash = ""))
+        openOverlay()
+        onStore { saveConfig(CONFIG.copy(version = 3)) }
+        waitUntil("the PIN to arrive") { vm.ui.value.config?.version == 3 }
+        val check = submitPin(PIN)
+        waitUntil("the PIN check") { check.isCompleted }
+        assertEquals(Overlay.Maintenance, overlay)
+        assertTrue(vm.ui.value.exitAllowed)
+    }
+
+    @Test fun `re-pairing needs the PIN, or the lockout that asks for it`() {
+        onStore { savePairing(CLOSED_PORT, "token", "device", "00") }
+        waitUntil("the pairing") { vm.ui.value.phase == Phase.Paired }
+        for (open in listOf(Overlay.None, Overlay.Pin, Overlay.Maintenance)) {
+            poke("overlay", open)
+            vm.rePair()
+            settleAWhile()
+            assertEquals("unpaired from $open without a PIN", Phase.Paired, vm.ui.value.phase)
+        }
+        poke("rePair", RePairReason.CertChanged)
+        vm.rePair()
+        waitUntil("the kiosk to be unpaired") { vm.ui.value.phase == Phase.Unpaired }
     }
 
     // ---- The PIN check ----

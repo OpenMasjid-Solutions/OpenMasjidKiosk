@@ -38,6 +38,7 @@
     <!-- Finish setting up (straight after pairing) -->
     <string name="setup_title">Finish setting up</string>
     <string name="setup_subtitle">This kiosk is paired. Work down the list, or start now and finish later: tap the giving screen\'s background 10 times to find the same list.</string>
+    <string name="setup_no_pin">Set an exit PIN in Admin → Devices. Until this tablet has one, nobody can open its settings again, you included.</string>
     <string name="setup_start">Start the kiosk</string>
 
     <!-- Re-pair (fail-closed lockout) -->
@@ -48,6 +49,9 @@
     <!-- PIN pad -->
     <string name="pin_title">Enter kiosk PIN</string>
     <string name="pin_subtitle">Ask a masjid admin if you don\'t have it.</string>
+    <string name="pin_none_title">No exit PIN yet</string>
+    <string name="pin_none_body">Kiosk settings stay locked until this tablet has an exit PIN. Set one in Admin → Devices. It arrives here within a few seconds, and this screen becomes the PIN pad.</string>
+    <string name="pin_none_close">Back to the kiosk</string>
     <string name="pin_unlock">Unlock</string>
     <string name="pin_delete">Delete</string>
     <string name="pin_cancel">Cancel</string>
@@ -56,7 +60,6 @@
 
     <!-- Maintenance screen -->
     <string name="maintenance_title">Kiosk maintenance</string>
-    <string name="maintenance_no_pin">No exit PIN is set yet. Set one in Admin → Devices to protect this kiosk.</string>
     <string name="maintenance_reader_title">Card reader</string>
 
     <!-- Card reader (Stripe Reader M2) -->
@@ -98,7 +101,6 @@
     <string name="maintenance_update_downloading">Downloading update…</string>
     <string name="maintenance_exit">Exit kiosk</string>
     <string name="exit_choose_home">Choose another Home app, or Home will reopen the kiosk.</string>
-    <string name="maintenance_exit_needs_pin">To leave kiosk mode, set an exit PIN in Admin → Devices, then unlock with it. This keeps the kiosk locked until the PIN reaches this tablet.</string>
     <string name="maintenance_return">Return to kiosk</string>
 
     <!-- Diagnostics labels -->

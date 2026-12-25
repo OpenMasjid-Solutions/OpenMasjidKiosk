@@ -9,7 +9,6 @@ import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -33,6 +32,7 @@ import org.openmasjidos.kiosk.local.PairingRecord
 import org.openmasjidos.kiosk.local.isDonorEmail
 import org.openmasjidos.kiosk.kiosk.DeviceStatus
 import org.openmasjidos.kiosk.net.ApiException
+import org.openmasjidos.kiosk.net.Finish
 import org.openmasjidos.kiosk.net.HeartbeatOutcome
 import org.openmasjidos.kiosk.net.PairResult
 import org.openmasjidos.kiosk.net.TuitionPay
@@ -86,6 +86,8 @@ data class ManualEntry(
     val publishableKey: String,
     val chargeMinor: Long = 0L,
     val currency: String = "",
+    /** The donor has pressed Pay and Stripe is checking the card. */
+    val confirming: Boolean = false,
 )
 
 /** Outcome the UI reports back after presenting the manual card form. */
@@ -232,6 +234,8 @@ data class GivingState(
     val donorEmail: String = "",
     val busy: Boolean = false,
     val error: String? = null,
+    /** With [GivingStep.Error]: the card was read and nobody can say yet whether it was charged. */
+    val unconfirmed: Boolean = false,
     val monthlyOutcome: MonthlyOutcome = MonthlyOutcome.None,
     /** Non-null → the UI should present Stripe's card form for keyed/manual entry, then report back. */
     val manual: ManualEntry? = null,
@@ -282,9 +286,8 @@ data class UiState(
     val identify: Boolean = false,
     val diagnostics: Diagnostics = Diagnostics(),
     val reader: ReaderUiState = ReaderUiState(),
-    // Leaving kiosk mode requires a VERIFIED exit PIN this session — not merely a blank local
-    // pinHash (which can just mean config hasn't synced yet). Maintenance stays reachable for
-    // reader setup/diagnostics without a PIN, but "Exit kiosk" is gated on this.
+    // The exit PIN was entered to open maintenance. THE PIN GUARD: it is the only way in there (see
+    // KioskViewModel.onSecretTap), and exit, re-pair and removing the full lock check it again.
     val exitAllowed: Boolean = false,
     val giving: GivingState = GivingState(),
     /** The live campaigns the kiosk shows as tabs (main first). Derived from [config]. */
@@ -318,8 +321,8 @@ data class UiState(
     fun returnsWhenLeft(exiting: Boolean, onExcursion: Boolean): Boolean =
         locked && !exiting && !onExcursion && !(overlay == Overlay.Maintenance && exitAllowed)
 
-    /** Whether "Remove full lock" may be offered. A config that hasn't arrived yet is not "no PIN set". */
-    val mayRemoveFullLock: Boolean get() = exitAllowed || config?.pinHash?.isBlank() == true
+    /** No exit PIN has reached this tablet: none is set, or the config has not arrived. */
+    val noPinSet: Boolean get() = config?.pinHash.isNullOrBlank()
 }
 
 /**
@@ -461,7 +464,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         // Arm/cancel the idle-abandon timer at every step transition (so a donor who fills in details
         // then walks away doesn't leave their name/email on screen — see rescheduleIdleReset).
         viewModelScope.launch {
-            local.map { it.giving.step }.distinctUntilChanged().collect {
+            // The card form opening, and Pay being pressed on it, change how long is allowed too.
+            local.map { Triple(it.giving.step, it.giving.manual?.piId, it.giving.manual?.confirming) }.distinctUntilChanged().collect {
                 rescheduleIdleReset()
                 // …and re-evaluate the return-to-main timer, which self-cancels off the amount screen.
                 // Without this it was only ever re-evaluated BY onUserActivity while already on that
@@ -653,10 +657,14 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             if (local.value.idleReturnStartedMs != null) local.update { it.copy(idleReturnStartedMs = null) }
             return
         }
-        // Show the same return-to-menu countdown ring the tabs use. While the keyed-card WebView is up
-        // (manual != null) the donor's taps go to the WebView, not us, so give a much longer window so
-        // a slow typer isn't cut off mid-card (an abandoned form still resets eventually).
-        val timeout = if (g.manual != null) MANUAL_IDLE_MS else IDLE_ABANDON_MS
+        // Show the same return-to-menu countdown ring the tabs use. Typing a card takes a while, so the
+        // card form gets longer. Once Pay is pressed the bank may be asking the donor to approve it on
+        // their phone, and closing the form then throws away a payment that is about to go through.
+        val timeout = when {
+            g.manual?.confirming == true -> MANUAL_CONFIRM_MS
+            g.manual != null -> MANUAL_IDLE_MS
+            else -> IDLE_ABANDON_MS
+        }
         local.update { it.copy(idleReturnStartedMs = System.currentTimeMillis()) }
         idleResetJob = viewModelScope.launch {
             delay(timeout)
@@ -884,7 +892,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             if (conn != null && !ReaderManager.registerFor(campaign.id, conn.accountId, conn.locationId)) {
                 ensureActive()
                 // Could not put the reader on that account — fall back to typed entry rather than
-                // failing the donation. The donor still gives; they just type the card.
+                // failing the donation. The donor still gives; they just type the card. (Not a monthly
+                // one: startManualCollect says so instead of taking it once.)
                 repo.log("warn", "reader_account_switch_failed", campaign.title)
                 startManualCollect()
                 return@launch
@@ -897,18 +906,20 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             // four separate reports of "Sorry, we couldn't start the payment" had nothing to diagnose
             // from: a server error, a timeout and a Stripe refusal all looked identical from the tablet.
             var createWhy = ""
+            var said: String? = null // the server's own words when it refuses a monthly gift
             val pi = try {
                 repo.createPaymentIntent(g.amountMinor, campaign.id, name, email, monthly, manual = false, coverFees = g.coverFees, idem)
             } catch (c: CancellationException) {
                 throw c
             } catch (e: Exception) {
                 createWhy = (e.javaClass.simpleName + ": " + e.message.orEmpty()).take(240)
+                if (monthly && e is ApiException && e.status == 409) said = e.message
                 null
             }
             if (pi == null) {
                 ensureActive()
                 repo.log("warn", "donation_create_failed", "$kind · $createWhy")
-                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "Couldn’t start the payment. Please try again.") }
+                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = said ?: "Couldn’t start the payment. Please try again.") }
                 repo.flushLogs()
                 return@launch
             }
@@ -940,7 +951,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             // captures + records it, and the donor sees the thank-you they earned.
             withContext(NonCancellable) {
                 updateGiving { it.copy(step = GivingStep.Processing, busy = true) }
-                val result = completeWithRetry { repo.completePaymentIntent(piId) }
+                val end = repo.finishDonation(piId)
+                val result = (end as? Finish.Answered)?.result
                 if (result?.succeeded == true) {
                     val outcome = when {
                         !result.monthlyRequested -> MonthlyOutcome.None
@@ -954,11 +966,37 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                         if (local.value.giving.step == GivingStep.Thanks) resetGiving()
                     }
                 } else {
-                    repo.log("warn", "donation_not_succeeded", "$kind · status=${result?.status ?: "unknown"}")
-                    updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "That didn’t complete. If your card was charged it will be refunded.") }
+                    notTaken(end, "donation_not_succeeded", "$piId · $kind · status=${result?.status ?: "unknown"}")
                 }
                 repo.flushLogs()
             }
+        }
+    }
+
+    /** Monthly was asked for and can't be done. Say so: never take the gift once instead without asking. */
+    private fun monthlyFailed() = updateGiving {
+        it.copy(
+            step = GivingStep.Error,
+            busy = false,
+            error = "Monthly giving couldn’t be set up, so nothing was charged. Please try again, or give a one-time gift instead.",
+        )
+    }
+
+    /** A card was read, but there is no thank-you to show. "No charge was made" only when we know it. */
+    private fun notTaken(end: Finish<*>, event: String, detail: String) {
+        val unknown = end == Finish.Unknown
+        repo.log("warn", if (unknown) "payment_unconfirmed" else event, detail)
+        updateGiving {
+            it.copy(
+                step = GivingStep.Error,
+                busy = false,
+                unconfirmed = unknown,
+                error = if (unknown) {
+                    "We couldn’t confirm your payment yet. Please don’t pay again: if it went through, it will be recorded automatically."
+                } else {
+                    "That didn’t go through — no charge was made. Try again?"
+                },
+            )
         }
     }
 
@@ -966,6 +1004,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
      *  PaymentIntent, then hands its client secret to the UI (KioskRoot) to present PaymentSheet. */
     private fun startManualCollect() {
         val g = local.value.giving
+        if (g.monthly) return monthlyFailed() // a typed card can only be charged once
         val campaign = activeCampaign()
         // preparingManual → the card screen shows a calm "opening card entry" state (not the reader's
         // tap prompt) so switching from the reader to keyed entry is seamless.
@@ -1012,6 +1051,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         startManualCollect()
     }
 
+    /** Pay was pressed on the card form, or Stripe turned the card down and the donor may try again. */
+    fun onManualConfirming(confirming: Boolean) =
+        updateGiving { it.copy(manual = it.manual?.copy(confirming = confirming)) }
+
     /** The UI finished presenting the manual card form — verify with Stripe + record, or handle a
      *  cancel/failure. Never trusts the sheet's word: a donation is recorded only after /complete. */
     fun onManualResult(result: ManualResult, detail: String? = null) {
@@ -1028,14 +1071,14 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             ManualResult.Completed -> {
                 updateGiving { it.copy(step = GivingStep.Processing, busy = true) }
                 viewModelScope.launch {
-                    val res = completeWithRetry { repo.completePaymentIntent(m.piId) }
+                    val end = repo.finishDonation(m.piId)
+                    val res = (end as? Finish.Answered)?.result
                     if (res?.succeeded == true) {
                         repo.log("info", "donation_succeeded", "${res.amountMinor} ${res.currency} · manual")
                         updateGiving { it.copy(step = GivingStep.Thanks, busy = false, monthlyOutcome = MonthlyOutcome.None) }
                         viewModelScope.launch { delay(THANKS_MS); if (local.value.giving.step == GivingStep.Thanks) resetGiving() }
                     } else {
-                        repo.log("warn", "donation_not_succeeded", "manual · status=${res?.status ?: "unknown"}")
-                        updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "That didn’t complete. If your card was charged it will be refunded.") }
+                        notTaken(end, "donation_not_succeeded", "${m.piId} · manual · status=${res?.status ?: "unknown"}")
                     }
                     repo.flushLogs()
                 }
@@ -1390,7 +1433,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             }
             withContext(NonCancellable) {
                 updateGiving { it.copy(step = GivingStep.Processing, busy = true) }
-                val result = completeWithRetry { repo.completeTuitionPaymentIntent(piId) }
+                val end = repo.finishTuition(piId)
+                val result = (end as? Finish.Answered)?.result
                 if (result?.succeeded == true) {
                     repo.log("info", "tuition_succeeded", "${result.amountMinor} ${result.currency}")
                     updateGiving { it.copy(step = GivingStep.Thanks, busy = false, monthlyOutcome = MonthlyOutcome.None) }
@@ -1399,8 +1443,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                         if (local.value.giving.step == GivingStep.Thanks) resetGiving()
                     }
                 } else {
-                    repo.log("warn", "tuition_not_succeeded", "status=${result?.status ?: "unknown"}")
-                    updateGiving { it.copy(step = GivingStep.Error, busy = false, error = "That didn’t complete. If your card was charged it will be refunded.") }
+                    notTaken(end, "tuition_not_succeeded", "$piId · status=${result?.status ?: "unknown"}")
                 }
                 repo.flushLogs()
             }
@@ -1445,13 +1488,12 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         while (cornerTaps.isNotEmpty() && now - cornerTaps.first() > SECRET_WINDOW_MS) cornerTaps.removeFirst()
         if (cornerTaps.size >= SECRET_TAPS) {
             cornerTaps.clear()
-            // If no exit PIN is set locally, still open maintenance (so a fresh kiosk isn't bricked
-            // for reader setup/diagnostics) — but WITHOUT exit rights: leaving kiosk mode requires a
-            // verified PIN, so a not-yet-synced PIN can't be bypassed by catching this window.
-            val hasPin = ui.value.config?.pinHash?.isNotBlank() == true
-            local.update {
-                it.copy(overlay = if (hasPin) Overlay.Pin else Overlay.Maintenance, maintUnlockedViaPin = false)
-            }
+            // ALWAYS the PIN screen, and [submitPin] is the only thing that opens maintenance from it.
+            // With no PIN on this tablet it says so and opens nothing: anyone can tap ten times, and
+            // maintenance leads to Android settings, re-pairing and removing the full lock. A PIN set in
+            // Admin → Devices reaches a paired tablet at its next check-in, so nobody is shut out; and
+            // the setup step after pairing asks for no PIN.
+            local.update { it.copy(overlay = Overlay.Pin, maintUnlockedViaPin = false) }
             stopPayment()
             reschedulePinTimeout()
         }
@@ -1462,9 +1504,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         val now = System.currentTimeMillis()
         if (state.pin.verifying || now < state.pin.lockedUntilMs) return
         val hash = ui.value.config?.pinHash.orEmpty()
+        if (hash.isBlank()) return // nothing to check against, so nothing opens and nothing counts as wrong
         viewModelScope.launch {
             local.update { it.copy(pin = it.pin.copy(verifying = true, wrong = false)) }
-            val ok = hash.isNotBlank() && repo.verifyPin(pin, hash)
+            val ok = repo.verifyPin(pin, hash)
             // Cancelled (or timed out) while checking: closeOverlay cleared `verifying`, so this answer
             // belongs to a pad that is gone and must not open maintenance. A WRONG one still counts
             // below, or Cancel would be a way round the backoff.
@@ -1492,8 +1535,10 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Wipe the local pairing and return to the pairing screen (re-pair / after revoke). */
+    /** Wipe the local pairing and return to the pairing screen: from PIN-opened maintenance, or from the
+     *  lockout that asks for it. */
     fun rePair() {
+        if (!local.value.maintUnlockedViaPin && local.value.rePair == null) return
         viewModelScope.launch {
             repo.clearPairing()
             holdTaps()
@@ -1524,6 +1569,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                             it.copy(lastHeartbeatMs = System.currentTimeMillis(), online = true, latestAppVersion = outcome.latestAppVersion)
                         }
                         if (outcome.identify) flashIdentify()
+                        // On its own: a slow answer about a payment must not hold up the next check-in.
+                        viewModelScope.launch { repo.retryUnfinished() }
                     }
                     HeartbeatOutcome.Revoked ->
                         // repo already wiped the pairing → the pairing flow flips us to Unpaired,
@@ -1575,31 +1622,6 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         uptimeMs = System.currentTimeMillis() - startedAtMs,
     )
 
-    /**
-     * `/complete`, asked again when the answer is lost — a Wi-Fi blip, the server restarting — rather
-     * than once. It was once, and the card had been authorised by then: the donor was told "if your
-     * card was charged it will be refunded" about a payment the server simply never heard about.
-     * Repeating is safe because the server records, notifies and emails once per payment, and only
-     * after re-checking with Stripe. A 4xx is an answer, not a lost one, so it is not repeated.
-     */
-    private suspend fun <T> completeWithRetry(call: suspend () -> T): T? {
-        repeat(COMPLETE_ATTEMPTS) { attempt ->
-            try {
-                return call()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                if (e.status < 500) return null
-            } catch (e: IOException) {
-                // lost on the way; try again below
-            } catch (e: Exception) {
-                return null
-            }
-            if (attempt < COMPLETE_ATTEMPTS - 1) delay(COMPLETE_RETRY_MS * (attempt + 1))
-        }
-        return null
-    }
-
     /** Exponential backoff after a wrong PIN, capped.
      *
      *  `steps` is clamped BEFORE the shift, which matters: `attempts` grows without bound, and
@@ -1625,13 +1647,12 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         const val IDENTIFY_MS = 12_000L
         // How long the thank-you screen stays up before returning to the giving screen.
         const val THANKS_MS = 8_000L
-        // Three tries over about six seconds on the Processing screen before saying it didn't complete.
-        const val COMPLETE_ATTEMPTS = 3
-        const val COMPLETE_RETRY_MS = 2_000L
         // How long an abandoned donation (Details/Card/Error, no touches) waits before resetting.
         const val IDLE_ABANDON_MS = 45_000L
-        // While the keyed-card WebView is open the donor's taps don't reach us, so give a long window.
+        // The typed-card form, from the last touch or change on it.
         const val MANUAL_IDLE_MS = 120_000L
+        // …and once Pay is pressed.
+        const val MANUAL_CONFIRM_MS = 300_000L
         // The longest a named family's balance may stay on the wall, touches or not. Generous enough
         // to read three bills and use the amount pad; short enough that a screen full of a family's
         // arrears can't be left up by someone who wandered off with a finger on the glass.
