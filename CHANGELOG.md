@@ -18,6 +18,9 @@ detail of every change — it is distilled into a major-changes-only entry when 
 - **New (kiosk): press and hold, and scroll with the mouse wheel**, in View screen.
 - **Fixed (kiosk): a click right after scrolling did nothing** in View screen. The list was still rolling, and
   took the click as "stop". A scroll or swipe now stops where you leave it, and a click waits until it has.
+- **Fixed (kiosk): full tablet control went private on Android's Security & privacy page.** Opening Android
+  Settings returns to the page last used there, and that one never says it is open. It is now shown, as "Another
+  app". Donors, the PIN pad, setup and the lock screen stay hidden.
 - **Fixed (kiosk): Notifications and Quick Settings did nothing on some wall tablets**, without a word. Those
   tablets have a setting that hides the status bar, and then the shade can't open at all. The panel now says so
   and points to Android Settings.

@@ -193,6 +193,10 @@ object RemoteScreen {
             away = false
             appInFront = null
             overHidden = false
+        } else {
+            // Calm first, in which the app that opens says its name (most do).
+            blockedAtMs = now()
+            lastBlock = RemoteState.Private
         }
         kioskInFront = inFront
         screenChanged()
@@ -251,7 +255,9 @@ object RemoteScreen {
         val block = when {
             state != RemoteState.Live -> state
             tablet == null || tablet.asleep() -> RemoteState.Private
-            !kioskInFront && appInFront?.let { full || (tablet.mayShow(it) && !overHidden) } != true -> RemoteState.Private
+            // Some of Android's own pages (Security & privacy) never say that they came in front, so the app may be
+            // unknown. With full control that doesn't matter: every app may be seen.
+            !kioskInFront && !full && (overHidden || appInFront?.let(tablet::mayShow) != true) -> RemoteState.Private
             else -> null
         }
         if (block != null) {
@@ -310,7 +316,7 @@ object RemoteScreen {
 
                 val askedMs = now()
                 val waitMs = if (state == RemoteState.Live) (paceMs - (askedMs - beganMs)).coerceIn(0, 1_000) else 1_000L
-                val app = if (full && state == RemoteState.Live && !kioskInFront) appInFront?.let(tablet::nameOf).orEmpty() else ""
+                val app = if (full && state == RemoteState.Live && !kioskInFront) appInFront?.let(tablet::nameOf) ?: UNKNOWN_APP else ""
                 val reply = try {
                     kiosk.report(session, state, picture, rotation(kiosk), waitMs, jpeg, app, noShade)
                 } catch (e: Exception) {
@@ -471,5 +477,8 @@ object RemoteScreen {
 
     /** How long a slow tablet may take to show Android's settings. */
     private const val OPENS_MS = 3_000L
+
+    /** Never blank: that would mean the kiosk itself, where nothing may be typed. */
+    private const val UNKNOWN_APP = "Another app"
     private val FULL_ONLY = setOf("android", "notifications", "quick")
 }

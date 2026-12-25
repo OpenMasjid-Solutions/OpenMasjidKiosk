@@ -534,6 +534,51 @@ class RemoteScreenTest {
         assertEquals("switched off meanwhile", RemoteState.Private, RemoteScreen.look())
     }
 
+    @Test fun `an app that is slow to say its name is never called another app`() {
+        kiosk.full = true
+        connect()
+        passTime(1_000)
+        RemoteScreen.kioskInFront(false)
+        passTime(1_000)
+        RemoteScreen.appInFront("browser")
+        passTime(3_000)
+        assertEquals(setOf("", "BROWSER"), kiosk.apps.toSet())
+    }
+
+    /** Android's Security & privacy page, seen on a wall tablet: no window event when it opens or comes back. */
+    @Test fun `an app that never says it is in front is shown and typed into, with full control only`() {
+        kiosk.full = true
+        connect()
+        passTime(1_000)
+        kiosk.gets(action("android"))
+        opensSettings = { RemoteScreen.kioskInFront(false); true }
+        passTime(3_000)
+        assertEquals(RemoteState.Live, RemoteScreen.look())
+        assertEquals("not blank, or the server takes it for the kiosk", "Another app", kiosk.apps.last())
+        assertEquals(true, tablet.pill)
+        kiosk.gets(*typing.map { it.copy(picture = kiosk.pictures.size) }.toTypedArray())
+        kiosk.gets(action("back", kiosk.pictures.size))
+        passTime(2_000)
+        assertEquals(listOf("type salaam", "enter", "backspace", "Back"), tablet.did)
+
+        for (hidden in listOf(RemoteState.Payment, RemoteState.Private)) {
+            kiosk.does(hidden)
+            assertEquals(hidden, RemoteScreen.look())
+            kiosk.does(RemoteState.Live)
+            passTime(3_000)
+        }
+        tablet.locked = true
+        assertEquals("the lock screen", RemoteState.Private, RemoteScreen.look())
+        tablet.locked = false
+        passTime(3_000)
+        assertEquals(RemoteState.Live, RemoteScreen.look())
+
+        kiosk.full = false
+        passTime(3_000)
+        assertEquals("switched off", RemoteState.Private, RemoteScreen.look())
+        assertEquals("", kiosk.apps.last())
+    }
+
     @Test fun `it needs a kiosk that Android always lets back in front`() {
         kiosk.full = true
         tablet.sure = false

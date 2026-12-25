@@ -88,6 +88,8 @@ use Android's settings directly, the notification shade and every other app.
 - **Coming back** is retried every 5 seconds until the kiosk is in front (`keepReturning`). A note on disk
   makes that survive a crash. Exit with the PIN ends it.
 - Holding the mouse and turning the wheel are sent as the ordinary `drag`.
+- Which app is in front comes from Android's window events, and a few pages (Security & privacy) send none. With
+  full control such an app is shown and called "Another app"; without it, unknown stays private.
 - A drag rests 0.1 s before it lifts, and a tap waits until 0.5 s after the last drag (`SETTLE_MS`). A list that
   is still rolling takes a tap as "stop" while Android reports it done; measured on a wall tablet.
 - Android also reports "done" for a shade that didn't open. The tablet waits for System UI's own window event
