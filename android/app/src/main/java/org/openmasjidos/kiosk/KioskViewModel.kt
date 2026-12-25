@@ -426,6 +426,12 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        // A reader scan belongs to maintenance, however it is left (Return to kiosk, Exit, a re-pair).
+        viewModelScope.launch {
+            local.map { it.overlay == Overlay.Maintenance }.distinctUntilChanged().collect { open ->
+                if (!open) ReaderManager.endManualScan()
+            }
+        }
         // Keep the kiosk's reader connected with no setup, as soon as a card-reader Location is
         // configured: a USB reader is plug-and-play; a Bluetooth reader the admin connected once is
         // remembered and auto-reconnected (on boot + on drop) by its serial.

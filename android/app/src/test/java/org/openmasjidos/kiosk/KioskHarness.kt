@@ -99,7 +99,7 @@ internal fun clearWorkManager() {
 }
 
 /** Whether [ReaderManager] has been told to start Stripe's SDK. (Not `Terminal.isInitialized()`: that is
- *  always false here, see [ShadowTerminal].) */
+ *  false here unless a test says otherwise, see [ShadowTerminal].) */
 internal var readerStarted: Boolean
     get() = field(ReaderManager, "repo").get(ReaderManager) != null
     set(value) { check(!value); field(ReaderManager, "repo").set(ReaderManager, null) }
@@ -149,6 +149,7 @@ internal class FakeServer : AutoCloseable {
         repeat(length) { input.read() }
         requests += path
         while (path == held) Thread.sleep(5)
+        if (path == "/download/openmasjidkiosk.apk") return trickle(client.getOutputStream())
         val (status, body) = when (path) {
             "/api/kiosk/pair" -> {
                 while (holdPairing) Thread.sleep(5)
@@ -163,10 +164,18 @@ internal class FakeServer : AutoCloseable {
         }
     }
 
+    /** A byte a second: slow, but never stalled. */
+    private fun trickle(out: java.io.OutputStream) {
+        out.write("HTTP/1.1 200 X\r\nContent-Length: $APK_BYTES\r\nConnection: close\r\n\r\n".toByteArray())
+        repeat(APK_BYTES) { Thread.sleep(1_000); out.write(0); out.flush() }
+    }
+
     override fun close() { holdPairing = false; held = null; socket.close() }
 
-    private companion object {
-        val keys by lazy {
+    companion object {
+        const val APK_BYTES = 13
+
+        private val keys by lazy {
             val file = File.createTempFile("kiosk", ".p12").apply { delete() }
             val made = ProcessBuilder(
                 File(System.getProperty("java.home"), "bin/keytool").path, "-genkeypair", "-keyalg", "RSA",

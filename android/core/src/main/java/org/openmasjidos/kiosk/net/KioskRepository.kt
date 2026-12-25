@@ -23,6 +23,7 @@ import org.openmasjidos.kiosk.security.ScryptPin
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 /** Friendly outcome of a pair attempt (messages are resolved to strings in the UI layer). */
@@ -249,7 +250,13 @@ class KioskRepository(context: Context) {
         val url = p.serverUrl.trimEnd('/') + "/download/openmasjidkiosk.apk"
         val req = Request.Builder().url(url).get().build()
         try {
-            pinnedClientFor(p.certSha256).newCall(req).execute().use { resp ->
+            // No limit on the whole call: the ordinary one is seconds, and ~27 MB over a masjid's Wi-Fi
+            // takes minutes. A stalled download still ends, at the read timeout.
+            val client = pinnedClientFor(p.certSha256).newBuilder()
+                .readTimeout(30, TimeUnit.SECONDS)
+                .callTimeout(0, TimeUnit.SECONDS)
+                .build()
+            client.newCall(req).execute().use { resp ->
                 val body = resp.body
                 if (!resp.isSuccessful || body == null) return@withContext null
                 // Overwrite any previous download; a fresh file each time avoids a stale/partial APK.

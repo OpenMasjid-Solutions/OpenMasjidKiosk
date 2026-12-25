@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
+import java.security.cert.CertificateException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,6 +32,7 @@ import org.openmasjidos.kiosk.local.Campaign
 import org.openmasjidos.kiosk.local.DeviceStore
 import org.openmasjidos.kiosk.local.KioskConfig
 import org.openmasjidos.kiosk.net.ApiException
+import org.openmasjidos.kiosk.net.PinnedHttp
 import org.openmasjidos.kiosk.readers.ReaderConn
 import org.openmasjidos.kiosk.readers.ReaderManager
 import org.openmasjidos.kiosk.readers.ReaderUiState
@@ -147,9 +149,14 @@ class DonorDetailsTest {
     @Test fun `the server's own words are shown only when it refused the gift`() {
         val asked = "Please add your name and a valid email for a gift of this size."
         assertEquals(asked, startFailure(ApiException(400, asked)))
-        for (e in listOf(ApiException(502, "HTTP 502"), IOException("timeout"))) {
-            assertTrue(startFailure(e).startsWith("Couldn’t start the payment."))
-        }
+    }
+
+    @Test fun `a payment that can't start says whether it is the phone, the pairing or the server`() {
+        assertTrue(startFailure(IOException("timeout")).startsWith("This phone is offline"))
+        assertEquals(PHONE_REMOVED, startFailure(ApiException(401, "This kiosk isn’t paired.")))
+        val server = startFailure(ApiException(502, "HTTP 502"))
+        assertTrue(server, server.contains("server") && !server.contains("internet") && !server.contains("502"))
+        assertTrue(startFailure(IOException(CertificateException(PinnedHttp.CERT_PIN_MISMATCH))).contains("pair again"))
     }
 
     @Test fun `the form says why and takes the details`() {

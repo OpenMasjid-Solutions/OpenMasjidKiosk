@@ -19,6 +19,7 @@ import org.openmasjidos.kiosk.local.isDonorEmail
 import org.openmasjidos.kiosk.net.ApiException
 import org.openmasjidos.kiosk.net.KioskRepository
 import org.openmasjidos.kiosk.net.PairResult
+import org.openmasjidos.kiosk.net.PinnedHttp
 import org.openmasjidos.kiosk.local.Campaign
 import org.openmasjidos.kiosk.readers.PaymentController
 import org.openmasjidos.kiosk.readers.ReaderConn
@@ -71,11 +72,21 @@ sealed interface Collect {
 internal fun shownCampaign(campaigns: List<Campaign>, chosenId: String): Campaign? =
     campaigns.firstOrNull { it.id == chosenId } ?: campaigns.firstOrNull()
 
+/** Removed in Devices: the server no longer knows this phone, and only a new pairing brings it back. */
+internal const val PHONE_REMOVED = "This phone has been removed from the masjid’s server, so it can’t take donations. " +
+    "Ask for a new pairing code, then tap Disconnect from this masjid below and pair again."
+
 /** What to say when a payment couldn't be started. A 400 is the server refusing this gift in a finished
- *  sentence ("Please add your name…"); anything else is most likely the connection. */
-internal fun startFailure(e: Throwable): String =
-    (e as? ApiException)?.takeIf { it.status == 400 }?.message
-        ?: "Couldn’t start the payment. Check this phone still has internet, then try again."
+ *  sentence ("Please add your name…"). Any other answer means the phone IS online, so only no answer at
+ *  all is put down to its connection. */
+internal fun startFailure(e: Throwable): String = when {
+    e is ApiException && e.status == 400 -> e.message.orEmpty()
+    e is ApiException && e.status == 401 -> PHONE_REMOVED
+    e is ApiException -> "The masjid’s server couldn’t start the payment. Try again, and if it keeps happening ask an admin to check Payments."
+    PinnedHttp.isCertMismatch(e) ->
+        "The masjid’s server has changed, so this phone won’t trust it. Ask for a new pairing code, then disconnect and pair again."
+    else -> "This phone is offline, or can’t reach the masjid’s server. Check its internet, then try again."
+}
 
 /** What the pairing form is doing right now. */
 data class PairUi(
@@ -118,8 +129,13 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
                     ReaderManager.ensureInitialized(getApplication(), repo)
                     // Fail soft: no network at the hall yet is not a reason to show an error on a
                     // screen the volunteer has not asked anything of. The reader screen reports the
-                    // consequence (no location set) if it never lands.
-                    runCatching { repo.fetchConfig() }
+                    // consequence (no location set) if it never lands. Being removed is different: no
+                    // reader will connect either, so nothing else would ever say why.
+                    runCatching { repo.fetchConfig() }.onFailure {
+                        if (it is ApiException && it.status == 401 && _collect.value is Collect.Idle) {
+                            _collect.value = Collect.Failed(PHONE_REMOVED)
+                        }
+                    }
                 }
             }
         }
@@ -310,6 +326,7 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             store.clear()
             ReaderManager.reset()
+            if (_collect.value is Collect.Failed) _collect.value = Collect.Idle // about the masjid just left
         }
     }
 

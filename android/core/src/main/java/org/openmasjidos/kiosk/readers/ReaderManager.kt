@@ -106,6 +106,8 @@ object ReaderManager {
     /** Readers from the current discovery round, kept so [connect] can resolve a serial → Reader. */
     private var lastDiscovered: List<Reader> = emptyList()
     private var discoveryCancelable: Cancelable? = null
+    /** The scan running now was started by a person, and has no time limit of its own. */
+    private var manualScan = false
     private var connectedSerial: String? = null
     /** Which transport the current/last connection used — drives whether a drop auto-reconnects. */
     @Volatile private var connectedTransport: ReaderTransport? = null
@@ -238,6 +240,7 @@ object ReaderManager {
         cancelDiscovery()
         lastDiscovered = emptyList()
         autoConnecting = false
+        manualScan = !auto
         val gen = ++discoveryGen
         repo?.log("info", "reader_scan_start", if (auto) "${transport.name.lowercase()} (auto)" else transport.name.lowercase())
         _state.update {
@@ -307,6 +310,14 @@ object ReaderManager {
         if (wasDiscovering) {
             _state.update { it.copy(conn = ReaderConn.NotConnected) }
         }
+    }
+
+    /** Nobody is looking at the reader screen any more: end a scan they left running, which would
+     *  otherwise go on for good and keep the kiosk's own reader from reconnecting. */
+    fun endManualScan() {
+        if (!manualScan || _state.value.conn != ReaderConn.Discovering) return
+        stopDiscovery()
+        retryAutoConnect()
     }
 
     private fun cancelDiscovery() {
@@ -384,6 +395,7 @@ object ReaderManager {
     private fun connectReaderInternal(reader: Reader, locationId: String, transport: ReaderTransport, manual: Boolean = false) {
         repo?.log("info", "reader_connect_start", reader.serialNumber ?: "")
         _state.update { it.copy(conn = ReaderConn.Connecting, error = null) }
+        manualScan = false // found: a retry from here on is ours, and short
         val targetSerial = reader.serialNumber
         val started = epoch
         cancelDiscoveryThen {
@@ -647,10 +659,10 @@ object ReaderManager {
             }
             return
         }
-        // Not connected. Don't disturb an in-flight attempt (or a manual scan for another transport).
+        // Not connected. Don't disturb an attempt or a scan in progress, whichever kind of reader it is for:
+        // a Bluetooth scan used to be ended here within 45s, as auto-connect is on USB until a reader is known.
         when (_state.value.conn) {
-            ReaderConn.Connecting, ReaderConn.Updating -> return
-            ReaderConn.Discovering -> if (_state.value.transport == autoTransport) return
+            ReaderConn.Connecting, ReaderConn.Updating, ReaderConn.Discovering -> return
             else -> Unit
         }
         // Heal a STALE non-connected UI state first: a silent drop can null the SDK's connectedReader

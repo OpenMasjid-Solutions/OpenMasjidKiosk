@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import org.openmasjidos.kiosk.R
+import org.openmasjidos.kiosk.isNewerVersion
 import org.openmasjidos.kiosk.local.Diagnostics
 import org.openmasjidos.kiosk.net.PinnedHttp
 import org.openmasjidos.kiosk.readers.ReaderConn
@@ -178,7 +179,7 @@ fun MaintenanceScreen(
             //     the newest APK link in the browser to download + install (same as first install) --
             val updateAvailable = diagnostics.latestAppVersion.isNotBlank() &&
                 diagnostics.appVersion.isNotBlank() &&
-                diagnostics.latestAppVersion != diagnostics.appVersion
+                isNewerVersion(diagnostics.latestAppVersion, diagnostics.appVersion)
             if (updateAvailable) {
                 Spacer(Modifier.height(16.dp))
                 SectionCard(title = stringResource(R.string.maintenance_update_title)) {

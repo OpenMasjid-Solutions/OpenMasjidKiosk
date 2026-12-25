@@ -28,4 +28,13 @@ class ShadowTerminal {
         listener: TerminalListener,
         offlineListener: OfflineListener?,
     ) = Unit
+
+    @Implementation
+    @Suppress("unused")
+    fun isInitialized() = saysStarted
+
+    companion object {
+        /** Claim the SDK has started, though there is none behind it: any use of it throws. */
+        @JvmStatic var saysStarted = false
+    }
 }
