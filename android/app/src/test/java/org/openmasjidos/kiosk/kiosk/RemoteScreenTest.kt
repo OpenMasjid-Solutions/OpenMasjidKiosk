@@ -3,6 +3,7 @@
 
 package org.openmasjidos.kiosk.kiosk
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -47,6 +48,8 @@ class RemoteScreenTest {
     private val tablet = FakeTablet()
     private val kiosk = FakeKiosk()
     private var left = 0
+    private var opensSettings: () -> Boolean = { RemoteScreen.kioskInFront(false); RemoteScreen.appInFront("settings"); true }
+    private val remembered = mutableListOf<Boolean>()
 
     private class FakeTablet : TabletScreen {
         val did = mutableListOf<String>()
@@ -72,6 +75,13 @@ class RemoteScreenTest {
         override fun mayShow(app: String) = app == "settings" || isPrompt(app)
         override fun isPrompt(app: String) = app == "prompt"
         override fun kioskIsHome() = home
+        var sure = true
+        override fun alwaysComesBack() = sure
+        override fun nameOf(app: String) = app.uppercase()
+        override fun canType() = true
+        override fun type(text: String) { did += "type $text" }
+        override fun enter() { did += "enter" }
+        override fun backspace() { did += "backspace" }
     }
 
     private inner class FakeKiosk : RemoteKiosk {
@@ -88,12 +98,17 @@ class RemoteScreenTest {
         override fun remoteTouch(touching: Boolean) { this.touching = touching }
         override fun openSettingsRemotely() { did += "settings" }
         override fun closeSettings() { did += "close" }
-        override fun comeToFront() { did += "front"; RemoteScreen.kioskInFront(true) }
-        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?): RemoteReply {
+        /** Android ignores a kiosk that asks to come back this many times. */
+        var refusals = 0
+        var full = false
+        val apps = mutableListOf<String>()
+        override fun comeToFront() { did += "front"; if (refusals-- <= 0) RemoteScreen.kioskInFront(true) }
+        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String): RemoteReply {
             if (offline) throw IOException("gone")
+            apps += app
             sent += "${state.wire}/$picture@$rotation" + if (jpeg != null) "+jpeg${jpeg[0]}" else ""
             kotlinx.coroutines.delay(answerAfterMs)
-            return replies.removeFirstOrNull() ?: RemoteReply(ended = false)
+            return (replies.removeFirstOrNull() ?: RemoteReply(ended = false)).copy(full = full)
         }
 
         fun does(state: RemoteState) { this.state = state; RemoteScreen.screenChanged() }
@@ -106,6 +121,8 @@ class RemoteScreenTest {
         RemoteScreen.tablet = tablet
         RemoteScreen.kiosk = kiosk
         RemoteScreen.leaveKiosk = { left++; RemoteScreen.kioskInFront(false) }
+        RemoteScreen.openAndroidSettings = { left++; opensSettings() }
+        RemoteScreen.rememberAway = { remembered += it }
         RemoteScreen.kioskInFront(true)
         passTime(10_000)
     }
@@ -113,9 +130,14 @@ class RemoteScreenTest {
     @After fun tearDown() {
         scope.cancel()
         settle()
+        RemoteScreen.kioskInFront(true)
+        passTime(6_000) // and nothing is still trying to come back
         RemoteScreen.tablet = null
         RemoteScreen.kiosk = null
         RemoteScreen.leaveKiosk = null
+        RemoteScreen.openAndroidSettings = null
+        RemoteScreen.startKiosk = null
+        RemoteScreen.rememberAway = null
     }
 
     private fun connect(): Job = scope.launch { RemoteScreen.run("s") }.also { settle() }
@@ -389,6 +411,172 @@ class RemoteScreenTest {
         assertEquals("off", RemoteScreen.readiness())
     }
 
+    // ---- Full tablet control ----
+
+    private fun away(app: String) { RemoteScreen.kioskInFront(false); RemoteScreen.appInFront(app) }
+    private val typing = arrayOf(RemoteCommand("text", 1, text = "salaam"), RemoteCommand("key", 1, key = "enter"), RemoteCommand("key", 1, key = "backspace"))
+
+    @Test fun `without it nothing changes, whatever is asked`() {
+        connect()
+        passTime(1_000)
+        for (what in listOf("android", "notifications", "quick")) kiosk.gets(action(what))
+        passTime(2_000)
+        away("settings")
+        passTime(3_000)
+        val picture = kiosk.pictures.size
+        kiosk.gets(*typing.map { it.copy(picture = picture) }.toTypedArray())
+        passTime(1_000)
+        assertEquals(emptyList<String>(), tablet.did)
+        assertEquals(0, left)
+        away("browser")
+        passTime(5_000)
+        assertEquals(RemoteState.Private, RemoteScreen.look())
+        assertEquals("nothing is said about what is open", setOf(""), kiosk.apps.toSet())
+    }
+
+    @Test fun `with it every app is shown, but never a donor, the PIN pad or the lock screen`() {
+        kiosk.full = true
+        connect()
+        passTime(1_000)
+        away("browser")
+        passTime(3_000)
+        assertEquals(RemoteState.Live, RemoteScreen.look())
+        assertEquals("BROWSER", kiosk.apps.last())
+        RemoteScreen.appInFront("prompt")
+        passTime(3_000)
+        assertNull("the notice makes way here too", tablet.pill)
+        val pictures = kiosk.pictures.size
+        for (hidden in listOf(RemoteState.Payment, RemoteState.Private)) {
+            kiosk.does(hidden)
+            tablet.content++
+            passTime(3_000)
+            assertEquals(hidden, RemoteScreen.look())
+            assertEquals("no name either", "", kiosk.apps.last())
+        }
+        kiosk.does(RemoteState.Live)
+        tablet.locked = true
+        passTime(3_000)
+        assertEquals(RemoteState.Private, RemoteScreen.look())
+        assertEquals(pictures, kiosk.pictures.size)
+        tablet.locked = false
+        RemoteScreen.kioskInFront(false)
+        passTime(100)
+        kiosk.full = false
+        passTime(4_000)
+        assertEquals("switched off meanwhile", RemoteState.Private, RemoteScreen.look())
+    }
+
+    @Test fun `it needs a kiosk that Android always lets back in front`() {
+        kiosk.full = true
+        tablet.sure = false
+        assertEquals("needs_home", RemoteScreen.fullControl())
+        connect()
+        passTime(1_000)
+        kiosk.gets(action("android"))
+        passTime(1_000)
+        assertEquals(0, left)
+        away("browser")
+        passTime(3_000)
+        assertEquals(RemoteState.Private, RemoteScreen.look())
+        tablet.sure = true
+        assertEquals("ready", RemoteScreen.fullControl())
+        RemoteScreen.tablet = null
+        assertNull(RemoteScreen.fullControl())
+    }
+
+    @Test fun `no gift can start while Android's settings are opening`() {
+        kiosk.full = true
+        connect()
+        passTime(1_000)
+        opensSettings = { true } // slow: the giving screen is still there
+        kiosk.gets(action("android"))
+        passTime(2_500)
+        assertEquals(1, left)
+        assertTrue("a donor could have started", kiosk.touching)
+        away("settings")
+        passTime(1_000)
+        assertFalse(kiosk.touching)
+        kiosk.gets(action("return"))
+        passTime(3_000)
+        kiosk.does(RemoteState.Payment)
+        for (what in listOf("android", "notifications", "quick")) kiosk.gets(action(what, kiosk.pictures.size))
+        passTime(5_000)
+        assertEquals("not while a donor is giving", 1, left)
+        assertEquals(emptyList<String>(), tablet.did)
+    }
+
+    @Test fun `typing goes to the app in front, never to the kiosk`() {
+        kiosk.full = true
+        connect()
+        passTime(1_000)
+        kiosk.gets(*typing)
+        passTime(1_000)
+        assertEquals(emptyList<String>(), tablet.did)
+        away("settings")
+        passTime(3_000)
+        kiosk.gets(*typing.map { it.copy(picture = kiosk.pictures.size) }.toTypedArray())
+        passTime(1_000)
+        assertEquals(listOf("type salaam", "enter", "backspace"), tablet.did)
+    }
+
+    @Test fun `the shade and quick settings drop the lock first`() {
+        kiosk.full = true
+        RemoteScreen.leaveKiosk = { left++ } // the shade lies over the kiosk, which stays in front
+        connect()
+        passTime(1_000)
+        kiosk.gets(action("notifications"), action("quick"))
+        passTime(2_000)
+        assertEquals(listOf("Notifications", "QuickSettings"), tablet.did)
+        assertEquals(2, left)
+    }
+
+    @Test fun `it goes on trying until the kiosk is back`() {
+        kiosk.full = true
+        val session = connect()
+        passTime(1_000)
+        kiosk.gets(action("android"))
+        passTime(1_000)
+        assertEquals("written down in case this app dies", listOf(true), remembered)
+        kiosk.refusals = 4
+        session.cancel()
+        passTime(4_000)
+        assertFalse(RemoteScreen.kioskInFront)
+        passTime(60_000)
+        assertTrue(RemoteScreen.kioskInFront)
+        assertEquals(5, kiosk.did.count { it == "front" })
+        assertEquals(listOf(true, false), remembered)
+        passTime(30_000)
+        assertEquals("and then it stops", 5, kiosk.did.count { it == "front" })
+    }
+
+    @Test fun `it stops trying once someone with the PIN has left the kiosk`() {
+        kiosk.full = true
+        val session = connect()
+        passTime(1_000)
+        kiosk.gets(action("android"))
+        passTime(1_000)
+        kiosk.refusals = 99
+        session.cancel()
+        passTime(10_000)
+        RemoteScreen.exited()
+        passTime(5_000)
+        val tries = kiosk.did.size
+        passTime(60_000)
+        assertEquals(tries, kiosk.did.size)
+        assertEquals(listOf(true, false), remembered)
+    }
+
+    @Test fun `after a crash the kiosk is started again, until it is there`() {
+        RemoteScreen.kioskInFront(false)
+        RemoteScreen.kiosk = null
+        var starts = 0
+        RemoteScreen.startKiosk = { if (++starts == 3) RemoteScreen.kioskInFront(true) }
+        RemoteScreen.recover()
+        passTime(60_000)
+        assertEquals(3, starts)
+        assertEquals(listOf(true, false), remembered)
+    }
+
     // ---- What Android is told about the service ----
 
     @Test fun `the service never reads the screen, and keeps the name Android remembers it by`() {
@@ -398,6 +586,7 @@ class RemoteScreenTest {
         assertFalse(flag("canRetrieveWindowContent"))
         assertTrue(flag("canTakeScreenshot"))
         assertTrue(flag("canPerformGestures"))
+        assertEquals("typing, and nothing else", AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR, xml.getAttributeIntValue("http://schemas.android.com/apk/res/android", "accessibilityFlags", 0))
         assertEquals("org.openmasjidos.kiosk.kiosk.ShadeGuardService", ShadeGuardService::class.java.name)
     }
 

@@ -55,6 +55,12 @@ class RemoteKioskTest {
         override fun mayShow(app: String) = app == "settings"
         override fun isPrompt(app: String) = false
         override fun kioskIsHome() = false
+        override fun alwaysComesBack() = true
+        override fun nameOf(app: String) = app
+        override fun canType() = true
+        override fun type(text: String) = Unit
+        override fun enter() = Unit
+        override fun backspace() = Unit
     }
 
     @Before fun setUp() {
@@ -192,6 +198,19 @@ class RemoteKioskTest {
         controller.resume()
         settle()
         assertEquals(Overlay.None, vm.ui.value.overlay)
+        assertTrue("did not lock again", leavingIsUndone())
+    }
+
+    @Test fun `Android's settings open from the giving screen, stay in front, and it locks again after`() {
+        launch()
+        while (shadowOf(activity).nextStartedActivity != null) Unit
+        assertTrue(RemoteScreen.openAndroidSettings!!())
+        assertEquals(android.provider.Settings.ACTION_SETTINGS, shadowOf(activity).nextStartedActivity?.action)
+        assertFalse("pulled itself over Android's settings", leavingIsUndone())
+        controller.pause()
+        passTime(60_000)
+        controller.resume()
+        settle()
         assertTrue("did not lock again", leavingIsUndone())
     }
 

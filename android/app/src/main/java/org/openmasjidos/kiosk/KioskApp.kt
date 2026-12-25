@@ -5,6 +5,7 @@ package org.openmasjidos.kiosk
 
 import android.app.Application
 import com.stripe.stripeterminal.TerminalApplicationDelegate
+import org.openmasjidos.kiosk.kiosk.RemoteScreen
 import org.openmasjidos.kiosk.net.KioskRepository
 
 /**
@@ -28,5 +29,10 @@ class KioskApp : Application() {
         super.onCreate()
         // The Terminal SDK (5.x) only needs onCreate forwarded; it manages memory itself.
         TerminalApplicationDelegate.onCreate(this)
+        // Written at once, not in the background: what it is for is a process that dies.
+        val notes = getSharedPreferences("remote_screen", MODE_PRIVATE)
+        RemoteScreen.rememberAway = { notes.edit().putBoolean("away", it).commit() }
+        RemoteScreen.startKiosk = { runCatching { startKiosk(this) } }
+        if (notes.getBoolean("away", false)) RemoteScreen.recover()
     }
 }

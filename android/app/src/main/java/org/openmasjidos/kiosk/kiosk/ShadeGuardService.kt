@@ -21,8 +21,10 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import androidx.annotation.RequiresApi
 import java.io.ByteArrayOutputStream
@@ -41,7 +43,9 @@ import org.openmasjidos.kiosk.R
  * the service off on every tablet that has it on.
  *
  * It NEVER reads what is on the screen: `canRetrieveWindowContent` is false, so Android gives it no text,
- * no fields and no window contents, only which app has just come to the front.
+ * no fields and no window contents, only which app has just come to the front. For full tablet control it
+ * can TYPE (`flagInputMethodEditor`), as a keyboard does. That also offers a way to read the box being typed
+ * in (`getSurroundingText`): never call it.
  *
  * The shade: a tiny OPT-IN accessibility service that closes the notification shade the instant it opens, so a
  * soft kiosk (no device owner) can't have its shade / quick-settings pulled down. This is the one
@@ -145,6 +149,11 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
 
     override fun kioskIsHome() = isDefaultHome(this) == true
 
+    override fun alwaysComesBack() = kioskIsHome() || KioskController.isDeviceOwner(this)
+
+    override fun nameOf(app: String) =
+        runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(app, 0)).toString() }.getOrDefault(app)
+
     override fun asleep() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     /** The real screen: pictures and touches both use it. The kiosk only draws ITSELF turned (RotatedRoot). */
@@ -199,8 +208,37 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
                 TabletScreen.Key.Back -> GLOBAL_ACTION_BACK
                 TabletScreen.Key.Home -> GLOBAL_ACTION_HOME
                 TabletScreen.Key.Recents -> GLOBAL_ACTION_RECENTS
+                TabletScreen.Key.Notifications -> GLOBAL_ACTION_NOTIFICATIONS
+                TabletScreen.Key.QuickSettings -> GLOBAL_ACTION_QUICK_SETTINGS
             },
         )
+    }
+
+    override fun canType() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    override fun type(text: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) inputMethod?.currentInputConnection?.commitText(text, 1, null)
+    }
+
+    /** What the keyboard's own Enter would do here: Search, Go, Next… or a new line. */
+    override fun enter() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val options = inputMethod?.currentInputEditorInfo?.imeOptions ?: 0
+        val action = options and EditorInfo.IME_MASK_ACTION
+        val none = action == EditorInfo.IME_ACTION_UNSPECIFIED || action == EditorInfo.IME_ACTION_NONE
+        if (none || options and EditorInfo.IME_FLAG_NO_ENTER_ACTION != 0) strike(KeyEvent.KEYCODE_ENTER)
+        else inputMethod?.currentInputConnection?.performEditorAction(action)
+    }
+
+    override fun backspace() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) strike(KeyEvent.KEYCODE_DEL)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun strike(code: Int) {
+        val box = inputMethod?.currentInputConnection ?: return
+        box.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        box.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
 
     private var pill: Pill? = null
@@ -221,7 +259,9 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                // The kiosk keeps the screen on only while it is in front itself.
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT,
         ).apply { this.gravity = gravity }
         val view = Pill(watched, rotation)

@@ -4,10 +4,12 @@
   Copyright (C) 2026 OpenMasjid-Solutions
 -->
 <!-- Window-state events only, and NO window content: the kiosk never reads text or fields from any app.
-     Pictures and touches are for the remote screen, and RemoteScreen decides when (ShadeGuardService). -->
+     Pictures, touches and typing (flagInputMethodEditor, Android 13+) are for the remote screen, and
+     RemoteScreen decides when (ShadeGuardService). -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagInputMethodEditor"
     android:notificationTimeout="0"
     android:canRetrieveWindowContent="false"
     android:canTakeScreenshot="true"

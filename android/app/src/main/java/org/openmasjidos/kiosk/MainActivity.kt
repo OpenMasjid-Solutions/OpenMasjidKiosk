@@ -147,10 +147,7 @@ class MainActivity : ComponentActivity() {
                         // we stay the kiosk (`exiting` stays false), so the first resume after that
                         // re-locks. Falls back to this app's own settings page on the rare OEM build
                         // whose top-level Settings action can't be launched by a third-party app.
-                        openSystemScreen(
-                            Intent(Settings.ACTION_SETTINGS),
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
-                        )
+                        openAndroidSettings()
                     },
                     // Drop screen pinning / Lock Task so a SYSTEM DIALOG (a runtime permission prompt)
                     // can actually appear — while pinned, one is silently suppressed and the button
@@ -185,6 +182,7 @@ class MainActivity : ComponentActivity() {
         // Schedule the heartbeat backstop and run the live loop while paired.
         vm.start()
         RemoteScreen.leaveKiosk = ::beginExcursion
+        RemoteScreen.openAndroidSettings = ::openAndroidSettings
     }
 
     override fun onPause() {
@@ -194,6 +192,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (RemoteScreen.leaveKiosk == ::beginExcursion) RemoteScreen.leaveKiosk = null
+        if (RemoteScreen.openAndroidSettings == ::openAndroidSettings) RemoteScreen.openAndroidSettings = null
         super.onDestroy()
     }
 
@@ -296,6 +295,11 @@ class MainActivity : ComponentActivity() {
         }
         return opened
     }
+
+    private fun openAndroidSettings(): Boolean = openSystemScreen(
+        Intent(Settings.ACTION_SETTINGS),
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")),
+    )
 
     /**
      * An APK that finished downloading but couldn't be installed yet, because "install unknown apps"

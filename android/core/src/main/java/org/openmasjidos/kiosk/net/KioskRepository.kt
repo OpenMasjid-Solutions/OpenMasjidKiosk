@@ -200,6 +200,9 @@ class KioskRepository(context: Context) {
         isDeviceOwner: Boolean? = null,
         /** How far an update an admin asked for has got (the server's UPDATE_STEPS). */
         updateStep: String? = null,
+        /** Whether full tablet control could be used here: "ready" or "needs_home". */
+        fullControl: String? = null,
+        remoteTyping: Boolean? = null,
     ): HeartbeatOutcome = withContext(Dispatchers.IO) {
         val p = store.pairing.first() ?: return@withContext HeartbeatOutcome.NotPaired
         val localVersion = store.config.first()?.version ?: 0
@@ -220,6 +223,8 @@ class KioskRepository(context: Context) {
                 playProtect = playProtect,
                 isDeviceOwner = isDeviceOwner,
                 updateStep = updateStep,
+                fullControl = fullControl,
+                remoteTyping = remoteTyping,
             )
             if (resp.revoked) {
                 log("warn", "revoked")
@@ -246,11 +251,11 @@ class KioskRepository(context: Context) {
     }
 
     /** Send this screen, or only its state, to the admin watching it. Throws when the server can't be reached. */
-    suspend fun remoteReport(session: String, state: String, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?): RemoteReply =
+    suspend fun remoteReport(session: String, state: String, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String): RemoteReply =
         withContext(Dispatchers.IO) {
             val p = store.pairing.first() ?: return@withContext RemoteReply(ended = true)
             try {
-                KioskApi(pinnedClientFor(p.certSha256)).remoteReport(p.serverUrl, p.deviceToken, session, state, picture, rotation, waitMs, jpeg)
+                KioskApi(pinnedClientFor(p.certSha256)).remoteReport(p.serverUrl, p.deviceToken, session, state, picture, rotation, waitMs, jpeg, app)
             } catch (e: ApiException) {
                 if (e.status == 401) RemoteReply(ended = true) else throw e // unpaired by the server
             }

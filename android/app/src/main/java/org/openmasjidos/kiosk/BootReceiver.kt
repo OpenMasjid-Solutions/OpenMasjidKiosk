@@ -21,13 +21,18 @@ import org.openmasjidos.kiosk.kiosk.isDefaultHome
  */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val home = isDefaultHome(context) == true
         when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED -> if (home) return
+            Intent.ACTION_BOOT_COMPLETED -> if (isDefaultHome(context) == true) return
             Intent.ACTION_MY_PACKAGE_REPLACED -> Unit
             else -> return
         }
-        val launch = if (home) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME) else Intent(context, MainActivity::class.java)
-        context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        startKiosk(context)
     }
+}
+
+/** When none is running. As the Home button would if that is us, which never makes a second copy. */
+internal fun startKiosk(context: Context) {
+    val home = isDefaultHome(context) == true
+    val launch = if (home) Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME) else Intent(context, MainActivity::class.java)
+    context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 }

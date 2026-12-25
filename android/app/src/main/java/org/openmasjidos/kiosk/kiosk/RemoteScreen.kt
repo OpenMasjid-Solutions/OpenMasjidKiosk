@@ -6,8 +6,13 @@ package org.openmasjidos.kiosk.kiosk
 import android.os.Build
 import android.os.SystemClock
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONException
 import org.openmasjidos.kiosk.net.RemoteCommand
@@ -37,14 +42,16 @@ interface RemoteKiosk {
     fun openSettingsRemotely()
     fun closeSettings()
     fun comeToFront()
-    suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?): RemoteReply
+
+    /** [app] = the name of the app in front instead of the kiosk, or blank. */
+    suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String): RemoteReply
 }
 
 /** What it needs from the tablet (the accessibility service). */
 interface TabletScreen {
     data class Size(val width: Int, val height: Int)
     class Shot(val jpeg: ByteArray, val size: Size)
-    enum class Key { Back, Home, Recents }
+    enum class Key { Back, Home, Recents, Notifications, QuickSettings }
 
     fun size(): Size
 
@@ -55,6 +62,14 @@ interface TabletScreen {
     suspend fun stroke(x: Float, y: Float, x2: Float, y2: Float, ms: Long)
     fun press(key: Key)
     fun closeShade()
+
+    /** Whether [type] and [key] work: Android 13 and newer. */
+    fun canType(): Boolean
+
+    /** Into the box that has the cursor. Never read back, and never logged. */
+    fun type(text: String)
+    fun enter()
+    fun backspace()
 
     /** The notice on the tablet itself: true = being watched, false = watched but hidden, null = none. */
     fun pill(watched: Boolean?, rotation: Int)
@@ -68,14 +83,23 @@ interface TabletScreen {
     /** A prompt that stands on top of another app rather than replacing it. */
     fun isPrompt(app: String): Boolean
     fun kioskIsHome(): Boolean
+
+    /** Android lets the kiosk back in front even with this service switched off: it is the Home app, or the
+     *  tablet is fully locked. Without that, full control could strand the tablet in Android's settings. */
+    fun alwaysComesBack(): Boolean
+
+    /** What people call this app. */
+    fun nameOf(app: String): String
 }
 
 /**
- * An admin sees and controls this tablet from Admin → Devices, with nobody standing at it.
+ * An admin sees and controls this tablet from Admin → Kiosks, with nobody standing at it.
  *
  * THIS SIDE DECIDES WHAT MAY BE SEEN, and it decides by exception: only the untouched giving home, Kiosk
  * Settings, and Android's own settings may. Anything else, anything unknown and anything missing is
  * [RemoteState.Private] or [RemoteState.Payment], and then no picture leaves and no touch lands.
+ * With full tablet control ([full]) any other app may be seen too. Nothing about the kiosk's own screens
+ * changes: a donor, the PIN pad, setup and Android's lock screen are judged first, and stay hidden.
  *
  * No race lets a donor's screen out. A picture counts only if the screen was allowed before it was
  * taken, is allowed after, and was never blocked or changed in between ([epoch]): the kiosk's state
@@ -94,6 +118,31 @@ object RemoteScreen {
     /** Lets another screen come in front without the kiosk pulling itself back (MainActivity). */
     var leaveKiosk: (() -> Unit)? = null
 
+    /** The same, and opens Android's settings. False when nothing opened (MainActivity). */
+    var openAndroidSettings: (() -> Boolean)? = null
+
+    /** Starts the kiosk when none is running (KioskApp). */
+    var startKiosk: (() -> Unit)? = null
+
+    /** Writes [away] down, for a process that dies meanwhile (KioskApp). */
+    var rememberAway: ((Boolean) -> Unit)? = null
+
+    /** An admin took the tablet out of the kiosk, and it hasn't been back since. */
+    private var away = false
+        set(value) {
+            if (field == value) return
+            field = value
+            rememberAway?.invoke(value)
+        }
+
+    /** Not the ViewModel's: it must outlive a kiosk that Android closes behind its settings. */
+    private val always = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var returning: Job? = null
+    private var inSession = false
+
+    /** This session may go anywhere on the tablet: the masjid allows it, and the kiosk is sure to come back. */
+    private var full = false
+
     /** The kiosk was left with Exit: don't bring it back. */
     private var exited = false
 
@@ -102,6 +151,9 @@ object RemoteScreen {
 
     /** The app in front since the kiosk last was, by its window events. Null = not known. */
     private var appInFront: String? = null
+
+    /** The prompt in front lies over an app that only full control may show, and that shows around it. */
+    private var overHidden = false
 
     /** Goes up at every blocked moment and every change of screen. */
     private var epoch = 0
@@ -117,10 +169,19 @@ object RemoteScreen {
         else -> "ready"
     }
 
+    /** What the heartbeat says about full tablet control, or null when no screen can be shown at all. */
+    fun fullControl(): String? = when {
+        readiness() != "ready" -> null
+        tablet?.alwaysComesBack() == true -> "ready"
+        else -> "needs_home"
+    }
+
     fun kioskInFront(inFront: Boolean) {
         if (inFront) {
             exited = false
+            away = false
             appInFront = null
+            overHidden = false
         }
         kioskInFront = inFront
         screenChanged()
@@ -129,8 +190,9 @@ object RemoteScreen {
     fun appInFront(app: String) {
         val tablet = tablet ?: return
         // A prompt on top of an app we don't show doesn't make that app fit to be seen.
-        if (tablet.isPrompt(app) && appInFront?.let(tablet::mayShow) == false) return
+        if (!full && tablet.isPrompt(app) && appInFront?.let(tablet::mayShow) == false) return
         if (app == appInFront) return
+        overHidden = tablet.isPrompt(app) && (overHidden || appInFront?.let(tablet::mayShow) == false)
         appInFront = app
         screenChanged()
     }
@@ -143,6 +205,28 @@ object RemoteScreen {
 
     fun exited() {
         exited = true
+        away = false
+    }
+
+    /** At start-up: the last process died while an admin had the tablet somewhere else. */
+    fun recover() {
+        away = true
+        keepReturning()
+    }
+
+    /** One refusal must not leave a wall tablet open in Android's settings, so this goes on until the kiosk
+     *  is in front again or someone who entered the PIN has left it. */
+    private fun keepReturning() {
+        if (returning?.isActive == true) return
+        returning = always.launch {
+            while (true) {
+                delay(RETRY_MS)
+                if (!away) break
+                if (inSession) continue // its own end puts the kiosk back
+                val kiosk = kiosk
+                if (kiosk != null) bringBack(kiosk) else startKiosk?.invoke()
+            }
+        }
     }
 
     /** THE GATE. */
@@ -152,7 +236,7 @@ object RemoteScreen {
         val block = when {
             state != RemoteState.Live -> state
             tablet == null || tablet.asleep() -> RemoteState.Private
-            !kioskInFront && appInFront?.let(tablet::mayShow) != true -> RemoteState.Private
+            !kioskInFront && appInFront?.let { full || (tablet.mayShow(it) && !overHidden) } != true -> RemoteState.Private
             else -> null
         }
         if (block != null) {
@@ -177,6 +261,8 @@ object RemoteScreen {
         var usedMs = now()
         // Android 11 allows a picture a second, later versions about three.
         var paceMs = if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) 500L else 1_000L
+        full = false
+        inSession = true
         try {
             while (true) {
                 val tablet = tablet ?: break
@@ -207,8 +293,9 @@ object RemoteScreen {
 
                 val askedMs = now()
                 val waitMs = if (state == RemoteState.Live) (paceMs - (askedMs - beganMs)).coerceIn(0, 1_000) else 1_000L
+                val app = if (full && state == RemoteState.Live && !kioskInFront) appInFront?.let(tablet::nameOf).orEmpty() else ""
                 val reply = try {
-                    kiosk.report(session, state, picture, rotation(kiosk), waitMs, jpeg)
+                    kiosk.report(session, state, picture, rotation(kiosk), waitMs, jpeg, app)
                 } catch (e: Exception) {
                     if (e !is IOException && e !is JSONException) throw e
                     if (now() - heardMs >= LOST_MS) break
@@ -218,22 +305,28 @@ object RemoteScreen {
                 }
                 if (reply.ended) break
                 heardMs = now()
+                full = reply.full && tablet.alwaysComesBack()
                 if (reply.commands.isNotEmpty()) usedMs = heardMs
                 // An answer that was stuck on the way brings touches meant for a while ago.
                 if (heardMs - askedMs < waitMs + STALE_MS) {
                     for (c in reply.commands) if (obey(c, kiosk, tablet, shown)) used = true
                 }
+                if (used && !kioskInFront && !exited) away = true
                 if (now() - usedMs >= IDLE_MS) break
                 delay((paceMs - (now() - beganMs)).coerceAtLeast(0))
             }
         } finally {
+            full = false
             tablet?.pill(null, 0)
             if (used && !exited) {
+                if (!kioskInFront) away = true
                 withContext(NonCancellable) {
                     kiosk.closeSettings()
                     bringBack(kiosk)
                 }
+                if (away) keepReturning()
             }
+            inSession = false
         }
     }
 
@@ -253,6 +346,10 @@ object RemoteScreen {
         }
         val seen = shown[c.picture] ?: return false
         if (state != RemoteState.Live || seen.epoch != epoch || seen.size != tablet.size()) return false
+        val typing = c.kind == "text" || c.kind == "key"
+        if (!full && (typing || c.action in FULL_ONLY)) return false
+        // Never into the kiosk itself: its boxes are for donors.
+        if (typing && kioskInFront) return false
         kiosk.remoteTouch(true)
         try {
             act(c, kiosk, tablet, seen.size)
@@ -283,11 +380,25 @@ object RemoteScreen {
                     if (kioskInFront) stepOut()
                     tablet.press(TabletScreen.Key.Recents)
                 }
+                "notifications", "quick" -> {
+                    if (kioskInFront) stepOut()
+                    tablet.press(if (c.action == "quick") TabletScreen.Key.QuickSettings else TabletScreen.Key.Notifications)
+                }
+                "android" -> if (openAndroidSettings?.invoke() == true) {
+                    // Until it covers the giving screen, this touch isn't over and no gift can start there.
+                    val until = now() + OPENS_MS
+                    while (kioskInFront && now() < until) delay(100)
+                }
                 "shade" -> tablet.closeShade()
                 "settings" -> {
                     bringBack(kiosk)
                     if (kioskInFront && look() == RemoteState.Live) kiosk.openSettingsRemotely()
                 }
+            }
+            "text" -> tablet.type(c.text)
+            "key" -> when (c.key) {
+                "enter" -> tablet.enter()
+                "backspace" -> tablet.backspace()
             }
         }
     }
@@ -326,4 +437,9 @@ object RemoteScreen {
     const val LOST_MS = 15_000L
     const val IDLE_MS = 5 * 60_000L + 15_000L
     private const val STALE_MS = 3_000L
+    const val RETRY_MS = 5_000L
+
+    /** How long a slow tablet may take to show Android's settings. */
+    private const val OPENS_MS = 3_000L
+    private val FULL_ONLY = setOf("android", "notifications", "quick")
 }

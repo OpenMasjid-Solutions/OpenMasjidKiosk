@@ -15,6 +15,7 @@ import org.openmasjidos.kiosk.local.KioskConfig
 import org.openmasjidos.kiosk.local.LogEntry
 import org.openmasjidos.kiosk.ui.MoneyFormat
 import java.io.IOException
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 /** Raised on a non-2xx response; [status] lets callers map codes to friendly messages. */
@@ -186,7 +187,7 @@ data class HeartbeatResponse(
 
 /** One thing the admin did on the remote screen. Positions are 0..1 across the tablet's real screen. */
 data class RemoteCommand(
-    /** "tap", "drag", "action" or "stay". */
+    /** "tap", "drag", "action", "text", "key" or "stay". */
     val kind: String,
     /** The picture the admin was looking at. */
     val picture: Int = 0,
@@ -196,10 +197,19 @@ data class RemoteCommand(
     val y2: Double = 0.0,
     val ms: Long = 0L,
     val action: String = "",
+    /** What to type. May be a password: never log it. */
+    val text: String = "",
+    /** "enter" or "backspace". */
+    val key: String = "",
 )
 
 /** The server's answer to a remote-screen report. */
-data class RemoteReply(val ended: Boolean, val commands: List<RemoteCommand> = emptyList())
+data class RemoteReply(
+    val ended: Boolean,
+    val commands: List<RemoteCommand> = emptyList(),
+    /** The masjid allows full tablet control. A server that doesn't say so doesn't. */
+    val full: Boolean = false,
+)
 
 /**
  * Thin, blocking JSON client over an already-configured (pinned or TOFU) [OkHttpClient].
@@ -267,6 +277,8 @@ class KioskApi(private val client: OkHttpClient) {
         playProtect: String? = null,
         isDeviceOwner: Boolean? = null,
         updateStep: String? = null,
+        fullControl: String? = null,
+        remoteTyping: Boolean? = null,
     ): HeartbeatResponse {
         val body = JSONObject()
             .put("appVersion", appVersion)
@@ -281,6 +293,8 @@ class KioskApi(private val client: OkHttpClient) {
         if (playProtect != null) body.put("playProtect", playProtect)
         if (isDeviceOwner != null) body.put("isDeviceOwner", isDeviceOwner)
         if (updateStep != null) body.put("updateStep", updateStep)
+        if (fullControl != null) body.put("fullControl", fullControl)
+        if (remoteTyping != null) body.put("remoteTyping", remoteTyping)
         val json = post(baseUrl, "/api/kiosk/heartbeat", body, token)
         return HeartbeatResponse(
             configVersion = json.optInt("configVersion", configVersion),
@@ -307,9 +321,11 @@ class KioskApi(private val client: OkHttpClient) {
         rotation: Int,
         waitMs: Long,
         jpeg: ByteArray?,
+        app: String,
     ): RemoteReply {
+        val inFront = if (app.isBlank()) "" else "&app=" + URLEncoder.encode(app, "UTF-8")
         val req = Request.Builder()
-            .url(url(baseUrl, "/api/kiosk/remote/$session?state=$state&picture=$picture&rotation=$rotation&wait=$waitMs"))
+            .url(url(baseUrl, "/api/kiosk/remote/$session?state=$state&picture=$picture&rotation=$rotation&wait=$waitMs$inFront"))
             .post(jpeg?.toRequestBody("image/jpeg".toMediaType()) ?: ByteArray(0).toRequestBody())
             .header("X-Device-Token", token)
             .header("Accept", "application/json")
@@ -328,8 +344,11 @@ class KioskApi(private val client: OkHttpClient) {
                     y2 = it.optDouble("y2", 0.0),
                     ms = it.optLong("ms"),
                     action = it.text("action"),
+                    text = it.optString("text"),
+                    key = it.text("key"),
                 )
             },
+            full = json.optBoolean("full", false),
         )
     }
 

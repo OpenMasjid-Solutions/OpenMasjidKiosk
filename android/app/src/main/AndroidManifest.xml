@@ -59,7 +59,13 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
-        <!-- Which app this tablet's settings are: the only one outside the kiosk a remote admin may see. -->
+        <!-- The names of the apps an admin opens under full tablet control, for the kiosk's log. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Which app this tablet's settings are: without full tablet control, the only one outside the
+             kiosk a remote admin may see. -->
         <intent>
             <action android:name="android.settings.SETTINGS" />
         </intent>
