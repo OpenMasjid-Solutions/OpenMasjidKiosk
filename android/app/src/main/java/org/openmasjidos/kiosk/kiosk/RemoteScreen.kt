@@ -43,8 +43,9 @@ interface RemoteKiosk {
     fun closeSettings()
     fun comeToFront()
 
-    /** [app] = the name of the app in front instead of the kiosk, or blank. */
-    suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String): RemoteReply
+    /** [app] = the name of the app in front instead of the kiosk, or blank. [noShade] = the admin asked for the
+     *  shade and it didn't open. */
+    suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String, noShade: Boolean): RemoteReply
 }
 
 /** What it needs from the tablet (the accessibility service). */
@@ -58,7 +59,8 @@ interface TabletScreen {
     /** The whole screen, or null when Android wouldn't take it. */
     suspend fun picture(): Shot?
 
-    /** A finger from one point to another, in screen pixels; a tap when they are the same. */
+    /** A finger from one point to another, in screen pixels, resting there before it lifts; a tap when they
+     *  are the same. */
     suspend fun stroke(x: Float, y: Float, x2: Float, y2: Float, ms: Long)
     fun press(key: Key)
     fun closeShade()
@@ -155,6 +157,15 @@ object RemoteScreen {
     /** The prompt in front lies over an app that only full control may show, and that shows around it. */
     private var overHidden = false
 
+    /** Goes up whenever the bars or the shade say they opened or closed. */
+    private var shadeMoves = 0
+
+    /** The admin's last press was for the shade, and it didn't open. */
+    private var noShade = false
+
+    /** When the admin last moved something on the screen. */
+    private var movedMs = 0L
+
     /** Goes up at every blocked moment and every change of screen. */
     private var epoch = 0
     private var blockedAtMs = 0L
@@ -195,6 +206,10 @@ object RemoteScreen {
         overHidden = tablet.isPrompt(app) && (overHidden || appInFront?.let(tablet::mayShow) == false)
         appInFront = app
         screenChanged()
+    }
+
+    fun shadeMoved() {
+        shadeMoves++
     }
 
     /** Another screen, or another state of it: pictures of the one before no longer count. */
@@ -262,6 +277,8 @@ object RemoteScreen {
         // Android 11 allows a picture a second, later versions about three.
         var paceMs = if (Build.VERSION.SDK_INT > Build.VERSION_CODES.R) 500L else 1_000L
         full = false
+        noShade = false
+        movedMs = 0
         inSession = true
         try {
             while (true) {
@@ -295,7 +312,7 @@ object RemoteScreen {
                 val waitMs = if (state == RemoteState.Live) (paceMs - (askedMs - beganMs)).coerceIn(0, 1_000) else 1_000L
                 val app = if (full && state == RemoteState.Live && !kioskInFront) appInFront?.let(tablet::nameOf).orEmpty() else ""
                 val reply = try {
-                    kiosk.report(session, state, picture, rotation(kiosk), waitMs, jpeg, app)
+                    kiosk.report(session, state, picture, rotation(kiosk), waitMs, jpeg, app, noShade)
                 } catch (e: Exception) {
                     if (e !is IOException && e !is JSONException) throw e
                     if (now() - heardMs >= LOST_MS) break
@@ -336,6 +353,8 @@ object RemoteScreen {
      *  something that has to be put back. */
     private suspend fun obey(c: RemoteCommand, kiosk: RemoteKiosk, tablet: TabletScreen, shown: Map<Int, Shown>): Boolean {
         if (c.kind == "stay") return false
+        // A list that was just moved is still settling, and takes the next tap as "stop", not as a press.
+        if (c.kind == "tap" || c.kind == "drag" && c.still) delay(movedMs + SETTLE_MS - now())
         val state = look()
         // The one way out of an app we won't show. Never while a donor is busy.
         if (c.kind == "action" && c.action == "return") {
@@ -360,6 +379,7 @@ object RemoteScreen {
     }
 
     private suspend fun act(c: RemoteCommand, kiosk: RemoteKiosk, tablet: TabletScreen, size: TabletScreen.Size) {
+        noShade = false
         when (c.kind) {
             "tap" -> {
                 val (x, y) = pixel(c.x, c.y, size)
@@ -369,6 +389,7 @@ object RemoteScreen {
                 val (x, y) = pixel(c.x, c.y, size)
                 val (x2, y2) = pixel(c.x2, c.y2, size)
                 tablet.stroke(x, y, x2, y2, c.ms.coerceIn(50, 1_000))
+                if (!c.still) movedMs = now()
             }
             "action" -> when (c.action) {
                 "back" -> tablet.press(TabletScreen.Key.Back)
@@ -382,12 +403,14 @@ object RemoteScreen {
                 }
                 "notifications", "quick" -> {
                     if (kioskInFront) stepOut()
+                    val before = shadeMoves
                     tablet.press(if (c.action == "quick") TabletScreen.Key.QuickSettings else TabletScreen.Key.Notifications)
+                    // Android says "done" even on a tablet whose maker lets it hide the status bar, and there no shade opens.
+                    noShade = !within(SHADE_MS) { shadeMoves != before }
                 }
                 "android" -> if (openAndroidSettings?.invoke() == true) {
                     // Until it covers the giving screen, this touch isn't over and no gift can start there.
-                    val until = now() + OPENS_MS
-                    while (kioskInFront && now() < until) delay(100)
+                    within(OPENS_MS) { !kioskInFront }
                 }
                 "shade" -> tablet.closeShade()
                 "settings" -> {
@@ -412,18 +435,21 @@ object RemoteScreen {
     suspend fun bringBack(kiosk: RemoteKiosk) {
         if (kioskInFront) return
         kiosk.comeToFront()
-        if (backWithin(2_000)) return
+        if (within(2_000) { kioskInFront }) return
         // Something is still on top: a prompt goes away with Back, and Home is us on most kiosks.
         tablet?.press(TabletScreen.Key.Back)
-        if (backWithin(1_000)) return
+        if (within(1_000) { kioskInFront }) return
         if (tablet?.kioskIsHome() == true) tablet?.press(TabletScreen.Key.Home)
     }
 
-    private suspend fun backWithin(ms: Long): Boolean {
+    private suspend fun within(ms: Long, done: () -> Boolean): Boolean {
         val until = now() + ms
-        while (!kioskInFront && now() < until) delay(100)
-        return kioskInFront
+        while (!done() && now() < until) delay(100)
+        return done()
     }
+
+    /** A drag that goes nowhere: a long press. */
+    private val RemoteCommand.still get() = x == x2 && y == y2
 
     /** Where 0..1 across the picture lies on the screen. */
     internal fun pixel(x: Double, y: Double, size: TabletScreen.Size): Pair<Float, Float> =
@@ -432,6 +458,10 @@ object RemoteScreen {
     /** How long a screen must have been allowed before it is shown again. */
     const val CALM_MS = 1_500L
     const val TAP_MS = 60L
+
+    /** Measured on a wall tablet: 0 ms after a scroll a tap is swallowed, 300 ms after it is not. */
+    const val SETTLE_MS = 500L
+    private const val SHADE_MS = 1_000L
 
     /** The server ends a session by these too; the tablet doesn't depend on it to. */
     const val LOST_MS = 15_000L

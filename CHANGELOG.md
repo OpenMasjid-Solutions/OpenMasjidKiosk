@@ -16,6 +16,11 @@ detail of every change — it is distilled into a major-changes-only entry when 
   outside the masjid too. Donors, the PIN pad and the lock screen stay hidden. The kiosk must be the tablet's
   Home app or fully locked. Every app opened is written in the kiosk's log; what is typed never is.
 - **New (kiosk): press and hold, and scroll with the mouse wheel**, in View screen.
+- **Fixed (kiosk): a click right after scrolling did nothing** in View screen. The list was still rolling, and
+  took the click as "stop". A scroll or swipe now stops where you leave it, and a click waits until it has.
+- **Fixed (kiosk): Notifications and Quick Settings did nothing on some wall tablets**, without a word. Those
+  tablets have a setting that hides the status bar, and then the shade can't open at all. The panel now says so
+  and points to Android Settings.
 - **Improved (kiosk): the tablet keeps trying to get back to the giving screen** after someone was connected, even
   if the app stopped meanwhile. Its screen also stays on while someone is connected.
 - **Fixed: tuition can no longer quietly go to a different Stripe account from the one OpenMasjid Students

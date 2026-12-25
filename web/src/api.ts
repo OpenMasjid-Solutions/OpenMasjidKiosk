@@ -633,6 +633,8 @@ export interface RemoteView {
   rotation: number;
   /** The app in front instead of the kiosk ('' = the kiosk). Only with full tablet control. */
   app: string;
+  /** They asked for the notification shade, and the tablet didn't open it. */
+  noShade: boolean;
   idleLeftMs: number;
 }
 

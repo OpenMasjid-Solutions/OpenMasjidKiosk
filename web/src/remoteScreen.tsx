@@ -67,6 +67,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
   const [session, setSession] = useState('');
   const [can, setCan] = useState<Omit<RemoteSession, 'session'>>({ full: false, typing: false, fullWhyNot: '' });
   const [app, setApp] = useState('');
+  const [noShade, setNoShade] = useState(false);
   const [typed, setTyped] = useState('');
   const [busyWith, setBusyWith] = useState('');
   /** Why there is no session (any more), in words. */
@@ -86,6 +87,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
     shown.current = { picture: 0, rotation: 0, times: [], idleAt: Date.now() + IDLE_MS };
     setSession('');
     setApp('');
+    setNoShade(false);
     setTyped('');
     setBusyWith('');
     setOver('');
@@ -116,6 +118,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
           shown.current.idleAt = Date.now() + about.idleLeftMs;
           setState(about.state);
           setApp(about.app);
+          setNoShade(about.noShade);
           if (about.state !== 'live') wipe(canvasRef.current);
           else if (bitmap) {
             draw(canvasRef.current, bitmap, about.rotation);
@@ -190,8 +193,8 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
   };
   const onDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (!live || e.button !== 0) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
     press.current = { x: e.clientX, y: e.clientY, at: Date.now(), picture: shown.current.picture };
+    e.currentTarget.setPointerCapture(e.pointerId); // last: it can throw, and the press must still count
   };
   const onUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     const p = press.current;
@@ -313,6 +316,12 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
         </div>
       )}
       {inputErr && <ResultLine ok={false}>{inputErr}</ResultLine>}
+      {live && noShade && (
+        <ResultLine ok={false}>
+          The shade doesn’t seem to have opened. Some tablets have a setting of their own that hides the status bar, and then it can’t. Use Android
+          Settings instead: notifications, Wi-Fi, Bluetooth, sound and brightness are all there.
+        </ResultLine>
+      )}
 
       <div className="remote-actions" role="group" aria-label="Kiosk buttons">
         {ACTIONS.filter((a) => can.full || !a.full).map(({ action, label, icon: Icon, flip }) => (

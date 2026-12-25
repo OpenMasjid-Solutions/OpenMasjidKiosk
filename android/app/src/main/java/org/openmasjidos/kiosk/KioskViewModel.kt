@@ -1766,8 +1766,8 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { appContext.startActivity(Intent(appContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
         }
 
-        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String) =
-            repo.remoteReport(session, state.wire, picture, rotation, waitMs, jpeg, app)
+        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String, noShade: Boolean) =
+            repo.remoteReport(session, state.wire, picture, rotation, waitMs, jpeg, app, noShade)
     }
 
     override fun onCleared() {

@@ -58,6 +58,8 @@ interface Live extends RemoteSession {
   rotation: number;
   /** The app in front instead of the kiosk, by name. '' = the kiosk, or not told. */
   app: string;
+  /** The admin asked for the notification shade, and this tablet didn't open it. */
+  noShade: boolean;
   apps: Set<string>;
   lastViewer: number;
   lastTablet: number;
@@ -74,6 +76,7 @@ export interface ViewerUpdate {
   picture: number;
   rotation: number;
   app: string;
+  noShade: boolean;
   idleLeftMs: number;
   frame: Buffer | null;
 }
@@ -108,6 +111,7 @@ export class RemoteScreens {
       picture: 0,
       rotation: 0,
       app: '',
+      noShade: false,
       apps: new Set(),
       lastViewer: at,
       lastTablet: at,
@@ -157,7 +161,7 @@ export class RemoteScreens {
   async report(
     deviceId: string,
     id: string,
-    r: { state: TabletState; frame: Buffer | null; picture: number; rotation: number; app?: string },
+    r: { state: TabletState; frame: Buffer | null; picture: number; rotation: number; app?: string; noShade?: boolean },
     waitMs: number,
   ): Promise<RemoteCommand[] | null> {
     const s = this.find(deviceId, id);
@@ -167,6 +171,11 @@ export class RemoteScreens {
     if (s.app && !s.apps.has(s.app) && s.apps.size < MAX_APPS) {
       s.apps.add(s.app);
       this.onApp(s, s.app);
+    }
+    const noShade = s.full && r.state === 'live' && r.noShade === true;
+    if (noShade !== s.noShade) {
+      s.noShade = noShade;
+      s.seq++;
     }
     if (r.state !== 'live') {
       // Nothing seen before the donor walked up may still be fetched, and nothing pressed before may land.
@@ -200,7 +209,7 @@ export class RemoteScreens {
       if (s.seq <= after) await pause(waitMs, (wake) => (s.wakeViewer = wake));
     }
     if (!s || this.find(deviceId, id) !== s) {
-      return { state: 'ended', reason: this.ended.get(id), seq: after, picture: 0, rotation: 0, app: '', idleLeftMs: 0, frame: null };
+      return { state: 'ended', reason: this.ended.get(id), seq: after, picture: 0, rotation: 0, app: '', noShade: false, idleLeftMs: 0, frame: null };
     }
     return {
       state: s.state,
@@ -208,6 +217,7 @@ export class RemoteScreens {
       picture: s.picture,
       rotation: s.rotation,
       app: s.app,
+      noShade: s.noShade,
       idleLeftMs: Math.max(0, IDLE_MS - (this.now() - s.lastInput)),
       frame: s.seq > after ? s.frame : null,
     };

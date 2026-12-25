@@ -322,10 +322,11 @@ class KioskApi(private val client: OkHttpClient) {
         waitMs: Long,
         jpeg: ByteArray?,
         app: String,
+        noShade: Boolean,
     ): RemoteReply {
         val inFront = if (app.isBlank()) "" else "&app=" + URLEncoder.encode(app, "UTF-8")
         val req = Request.Builder()
-            .url(url(baseUrl, "/api/kiosk/remote/$session?state=$state&picture=$picture&rotation=$rotation&wait=$waitMs$inFront"))
+            .url(url(baseUrl, "/api/kiosk/remote/$session?state=$state&picture=$picture&rotation=$rotation&wait=$waitMs$inFront${if (noShade) "&noShade=1" else ""}"))
             .post(jpeg?.toRequestBody("image/jpeg".toMediaType()) ?: ByteArray(0).toRequestBody())
             .header("X-Device-Token", token)
             .header("Accept", "application/json")

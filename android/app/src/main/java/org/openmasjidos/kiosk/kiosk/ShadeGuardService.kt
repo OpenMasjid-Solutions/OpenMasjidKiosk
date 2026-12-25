@@ -30,7 +30,9 @@ import androidx.annotation.RequiresApi
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 import kotlin.coroutines.resume
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.openmasjidos.kiosk.R
 
@@ -91,6 +93,7 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
         if (event == null) return
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             event.packageName?.toString()?.let(::noteApp)
+            if (event.packageName?.contains("systemui", ignoreCase = true) == true) RemoteScreen.shadeMoved()
         }
         if (!ShadeGuard.active) return
         // Only react to the system UI (the shade lives there). Different OEMs may name it slightly
@@ -188,19 +191,27 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
         TabletScreen.Shot(out.toByteArray(), TabletScreen.Size(full.width, full.height))
     }
 
-    override suspend fun stroke(x: Float, y: Float, x2: Float, y2: Float, ms: Long) {
+    // Not cancellable: between its two parts the finger is still down.
+    override suspend fun stroke(x: Float, y: Float, x2: Float, y2: Float, ms: Long) = withContext(NonCancellable) {
         val path = Path().apply { moveTo(x, y); lineTo(x2, y2) }
-        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, ms)).build()
-        withTimeoutOrNull(ms + 1_000) {
-            suspendCancellableCoroutine { wait ->
-                val done = object : GestureResultCallback() {
-                    override fun onCompleted(gesture: GestureDescription?) { if (wait.isActive) wait.resume(Unit) }
-                    override fun onCancelled(gesture: GestureDescription?) { if (wait.isActive) wait.resume(Unit) }
-                }
-                if (!dispatchGesture(gesture, done, null)) wait.resume(Unit)
-            }
+        val moves = x != x2 || y != y2
+        val move = GestureDescription.StrokeDescription(path, 0, ms, moves)
+        // Lifted while moving, it would send a list rolling on: past what the admin aimed at, and swallowing taps.
+        if (gesture(move) && moves) {
+            gesture(move.continueStroke(Path().apply { moveTo(x2, y2); lineTo(x2, y2) }, 0, REST_MS, false))
         }
     }
+
+    /** False when Android didn't do it, or something else touched the screen meanwhile. */
+    private suspend fun gesture(stroke: GestureDescription.StrokeDescription): Boolean = withTimeoutOrNull(stroke.duration + 1_000) {
+        suspendCancellableCoroutine { wait ->
+            val done = object : GestureResultCallback() {
+                override fun onCompleted(gesture: GestureDescription?) { if (wait.isActive) wait.resume(true) }
+                override fun onCancelled(gesture: GestureDescription?) { if (wait.isActive) wait.resume(false) }
+            }
+            if (!dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), done, null)) wait.resume(false)
+        }
+    } ?: false
 
     override fun press(key: TabletScreen.Key) {
         performGlobalAction(
@@ -298,6 +309,7 @@ class ShadeGuardService : AccessibilityService(), TabletScreen {
 
     private companion object {
         const val LONGEST_SIDE = 1280f
+        const val REST_MS = 100L
     }
 }
 

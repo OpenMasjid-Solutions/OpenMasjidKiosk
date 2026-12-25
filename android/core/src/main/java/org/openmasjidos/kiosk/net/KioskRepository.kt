@@ -251,11 +251,11 @@ class KioskRepository(context: Context) {
     }
 
     /** Send this screen, or only its state, to the admin watching it. Throws when the server can't be reached. */
-    suspend fun remoteReport(session: String, state: String, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String): RemoteReply =
+    suspend fun remoteReport(session: String, state: String, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String, noShade: Boolean): RemoteReply =
         withContext(Dispatchers.IO) {
             val p = store.pairing.first() ?: return@withContext RemoteReply(ended = true)
             try {
-                KioskApi(pinnedClientFor(p.certSha256)).remoteReport(p.serverUrl, p.deviceToken, session, state, picture, rotation, waitMs, jpeg, app)
+                KioskApi(pinnedClientFor(p.certSha256)).remoteReport(p.serverUrl, p.deviceToken, session, state, picture, rotation, waitMs, jpeg, app, noShade)
             } catch (e: ApiException) {
                 if (e.status == 401) RemoteReply(ended = true) else throw e // unpaired by the server
             }

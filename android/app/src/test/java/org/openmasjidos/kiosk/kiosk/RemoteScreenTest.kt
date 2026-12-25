@@ -36,7 +36,9 @@ import org.openmasjidos.kiosk.readers.PaymentController
 import org.openmasjidos.kiosk.remoteStateOf
 import org.openmasjidos.kiosk.settle
 import org.openmasjidos.kiosk.testApp
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** The remote screen's own rules: what may be seen and touched, and what is put back afterwards. The
@@ -68,7 +70,12 @@ class RemoteScreenTest {
             return TabletScreen.Shot(byteArrayOf(taken.toByte()), screen)
         }
         override suspend fun stroke(x: Float, y: Float, x2: Float, y2: Float, ms: Long) { did += "stroke $x,$y $x2,$y2 $ms" }
-        override fun press(key: TabletScreen.Key) { did += "$key" }
+        /** False on a tablet whose maker hides the status bar: Android says "done" and nothing opens. */
+        var shadeOpens = true
+        override fun press(key: TabletScreen.Key) {
+            did += "$key"
+            if (shadeOpens && (key == TabletScreen.Key.Notifications || key == TabletScreen.Key.QuickSettings)) RemoteScreen.shadeMoved()
+        }
         override fun closeShade() { did += "shade" }
         override fun pill(watched: Boolean?, rotation: Int) { pill = watched }
         override fun asleep() = locked
@@ -102,8 +109,10 @@ class RemoteScreenTest {
         var refusals = 0
         var full = false
         val apps = mutableListOf<String>()
+        var noShade = false
         override fun comeToFront() { did += "front"; if (refusals-- <= 0) RemoteScreen.kioskInFront(true) }
-        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String): RemoteReply {
+        override suspend fun report(session: String, state: RemoteState, picture: Int, rotation: Int, waitMs: Long, jpeg: ByteArray?, app: String, noShade: Boolean): RemoteReply {
+            this.noShade = noShade
             if (offline) throw IOException("gone")
             apps += app
             sent += "${state.wire}/$picture@$rotation" + if (jpeg != null) "+jpeg${jpeg[0]}" else ""
@@ -267,6 +276,65 @@ class RemoteScreenTest {
             assertEquals(0f to 0f, RemoteScreen.pixel(0.0, 0.0, size))
             assertEquals(size.width - 1f to size.height - 1f, RemoteScreen.pixel(1.0, 1.0, size))
         }
+    }
+
+    @Test fun `a tap right after a scroll waits until the list has settled`() {
+        val swipe = RemoteCommand("drag", 1, 0.5, 0.8, 0.5, 0.2, ms = 300)
+        val hold = RemoteCommand("drag", 1, 0.5, 0.5, 0.5, 0.5, ms = 1_000)
+        connect()
+        passTime(1_000)
+        /** How long until this many touches have landed. */
+        fun wait(touches: Int): Int = (0..3_000 step 50).first { (tablet.did.size >= touches).also { done -> if (!done) passTime(50) } }
+        for (press in listOf(tap(), hold)) {
+            tablet.did.clear()
+            kiosk.gets(swipe, swipe, press)
+            wait(2)
+            assertTrue(press.kind, wait(3) >= RemoteScreen.SETTLE_MS - 50)
+            passTime(2_000)
+        }
+        tablet.did.clear()
+        kiosk.gets(tap(), swipe, swipe)
+        wait(1)
+        assertEquals("nothing else waits", 0, wait(3))
+    }
+
+    @Test fun `a donor who starts while a tap is waiting is not tapped`() {
+        connect()
+        passTime(1_000)
+        kiosk.gets(RemoteCommand("drag", 1, 0.5, 0.8, 0.5, 0.2, ms = 300), tap())
+        passTime(600)
+        assertEquals(1, tablet.did.size)
+        kiosk.does(RemoteState.Payment)
+        passTime(3_000)
+        assertEquals(1, tablet.did.size)
+    }
+
+    /** What Android is really asked for. Lifted while moving, the finger sends a list rolling on, and a
+     *  rolling list swallows the next tap. */
+    @Test fun `a drag rests before it lifts, and a tap is one short touch`() {
+        val service = Robolectric.buildService(ShadeGuardService::class.java).create().get()
+        val gestures = shadowOf(service).gesturesDispatched
+        fun stroke(at: Int) = gestures[at].description().getStroke(0)
+        fun finish(at: Int) { gestures[at].callback().onCompleted(gestures[at].description()); settle() }
+
+        scope.launch { service.stroke(10f, 400f, 10f, 100f, 300) }
+        settle()
+        assertEquals(300L to true, stroke(0).duration to stroke(0).willContinue())
+        finish(0)
+        assertEquals(100L to false, stroke(1).duration to stroke(1).willContinue())
+        finish(1)
+
+        scope.launch { service.stroke(10f, 400f, 10f, 400f, 60) }
+        settle()
+        assertEquals(60L to false, stroke(2).duration to stroke(2).willContinue())
+        finish(2)
+        assertEquals(3, gestures.size)
+
+        scope.launch { service.stroke(10f, 400f, 10f, 100f, 300) }
+        settle()
+        gestures[3].callback().onCancelled(gestures[3].description())
+        settle()
+        assertEquals("someone touched the tablet: nothing to go on with", 4, gestures.size)
     }
 
     @Test fun `nothing lands while a donor is on the kiosk, not even the way back`() {
@@ -528,6 +596,25 @@ class RemoteScreenTest {
         passTime(2_000)
         assertEquals(listOf("Notifications", "QuickSettings"), tablet.did)
         assertEquals(2, left)
+        assertFalse(kiosk.noShade)
+    }
+
+    @Test fun `a shade that doesn't open is reported, until the next press`() {
+        kiosk.full = true
+        connect()
+        passTime(1_000)
+        for (what in listOf("notifications", "quick")) {
+            away("settings")
+            passTime(3_000)
+            tablet.shadeOpens = false
+            kiosk.gets(action(what, kiosk.pictures.size))
+            passTime(3_000)
+            assertTrue(what, kiosk.noShade)
+            tablet.shadeOpens = true
+            kiosk.gets(action(what, kiosk.pictures.size))
+            passTime(3_000)
+            assertFalse(what, kiosk.noShade)
+        }
     }
 
     @Test fun `it goes on trying until the kiosk is back`() {

@@ -168,6 +168,23 @@ test('full tablet control: its buttons and typing need it, and typing needs an a
   assert.equal(full.input('k1', id, android), 'paused');
 });
 
+test('a shade that didn’t open is told to the viewer at once, and forgotten at the next press', async () => {
+  const full = new RemoteScreens(() => {}, () => 1);
+  const got = full.start('k1', 'amina', '', false, true);
+  const id = 'session' in got ? got.session.id : '';
+  await full.report('k1', id, live(), 0);
+  const seen = await full.view('k1', id, 0, 0);
+  assert.equal(seen.noShade, false);
+  const waiting = full.view('k1', id, seen.seq, 5_000);
+  await full.report('k1', id, { ...live(1, null), noShade: true }, 0);
+  const told = await waiting;
+  assert.equal(told.noShade, true);
+  await full.report('k1', id, { ...live(1, null), noShade: true }, 0);
+  assert.equal((await full.view('k1', id, told.seq, 0)).seq, told.seq, 'said once');
+  await full.report('k1', id, live(1, null), 0);
+  assert.equal((await full.view('k1', id, told.seq, 0)).noShade, false);
+});
+
 // ── Against the real server ──
 const PASSWORD = 'correct horse battery';
 const TOKEN = 'ab'.repeat(32);
@@ -311,6 +328,9 @@ test('full tablet control is off until switched on, and needs a tablet that can 
   assert.equal((await input({ kind: 'key', picture: 1, key: 'power' })).status, 400);
   assert.equal((await input({ kind: 'text', picture: 1, text: secret })).status, 200);
   assert.deepEqual(await (await report(session, 'state=live&app=Settings')).json(), { data: { ended: false, commands: [{ kind: 'text', picture: 1, text: secret }], full: true } });
+
+  await report(session, 'state=live&app=Settings&noShade=1');
+  assert.equal((await call(port, 'GET', `${at}/frame`, admin)).headers['x-remote-about']?.includes('"noShade":true'), true);
 
   assert.equal((await put({ full: false })).status, 200);
   assert.equal((await call(port, 'GET', `${at}/frame`, admin)).json.data?.reason, 'full_off');

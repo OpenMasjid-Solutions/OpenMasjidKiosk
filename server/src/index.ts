@@ -1548,6 +1548,7 @@ async function main(): Promise<void> {
       rotation: z.coerce.number().refine((r) => [0, 90, 180, 270].includes(r)).default(0),
       wait: z.coerce.number().int().min(0).max(1500).default(1000),
       app: z.string().default('').transform((s) => s.replace(/\p{C}/gu, '').trim().slice(0, 80)),
+      noShade: z.literal('1').optional(),
     });
     tablet.post('/api/kiosk/remote/:session', async (req, reply) => {
       const d = authDevice(req, reply);
@@ -1556,8 +1557,8 @@ async function main(): Promise<void> {
       const jpeg = Buffer.isBuffer(req.body) ? req.body : null;
       const isJpeg = jpeg !== null && jpeg.length > 3 && jpeg[0] === 0xff && jpeg[1] === 0xd8 && jpeg[2] === 0xff;
       if (!about.success || (jpeg && !isJpeg)) return reply.code(400).send({ error: 'That wasn’t a screen report.' });
-      const { state, picture: n, rotation, wait, app: inFront } = about.data;
-      const commands = await remotes.report(d.id, remoteIds(req).session, { state, frame: state === 'live' ? jpeg : null, picture: n, rotation, app: inFront }, wait);
+      const { state, picture: n, rotation, wait, app: inFront, noShade } = about.data;
+      const commands = await remotes.report(d.id, remoteIds(req).session, { state, frame: state === 'live' ? jpeg : null, picture: n, rotation, app: inFront, noShade: !!noShade }, wait);
       return { data: { ended: commands === null, commands: commands ?? [], full: remotes.isFull(d.id) } };
     });
   });

@@ -3,11 +3,13 @@
 
 package org.openmasjidos.kiosk
 
+import android.accessibilityservice.AccessibilityService
 import android.app.ActivityManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
 import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +25,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.openmasjidos.kiosk.kiosk.RemoteScreen
+import org.openmasjidos.kiosk.kiosk.ShadeGuardService
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -151,6 +155,26 @@ class MainActivityTest {
         assertTrue("control: maintenance opened without a PIN is still held", leavingIsUndone())
         vm.poke("overlay" to Overlay.None, "rePair" to RePairReason.CertChanged)
         assertFalse("the re-pair lockout", leavingIsUndone())
+    }
+
+    /** The admin's Notifications button opens the shade; nothing may close it again, until the kiosk is back. */
+    @Test fun `the shade stays shut on a locked kiosk, opens for an admin, and is shut again afterwards`() {
+        launchPaired()
+        val service = Robolectric.buildService(ShadeGuardService::class.java).create().get()
+        fun shadeIsClosed(): Boolean {
+            val before = shadowOf(service).globalActionsPerformed.size
+            @Suppress("DEPRECATION")
+            service.onAccessibilityEvent(AccessibilityEvent.obtain(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply { packageName = "com.android.systemui" })
+            return shadowOf(service).globalActionsPerformed.drop(before) == listOf(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        }
+        assertTrue("locked", shadeIsClosed())
+        RemoteScreen.leaveKiosk!!()
+        assertFalse("the admin's own shade", shadeIsClosed())
+        controller.pause()
+        passTime(5_000)
+        assertFalse("still theirs", shadeIsClosed())
+        controller.resume()
+        assertTrue("back in the kiosk", shadeIsClosed())
     }
 
     /** With no PIN set, so that only the excursion is what lets go. */

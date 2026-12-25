@@ -148,6 +148,9 @@ tablet with it unlocked, so switch it on only if you trust everyone who can sign
   If it isn't, the panel says so.
 - Hold the mouse button to press and hold, and turn the wheel to scroll. Typing needs Android 13 or newer and
   the panel opened over **https**. What you type is never saved.
+- **Notifications** and **Quick Settings** can't open on a tablet whose own settings hide the status bar (some
+  wall tablets have such a switch). The panel says so; use **Android Settings** instead. Showing the bar again
+  brings them back, but then anyone at the tablet can reach for the shade too.
 - Donors, the PIN pad, setup and the lock screen stay hidden, exactly as before.
 - When you disconnect or the connection drops, the tablet keeps trying until the giving screen is back and
   locked. A press of **Exit kiosk** with the PIN at the tablet stops that.
