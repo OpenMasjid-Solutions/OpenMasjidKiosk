@@ -46,9 +46,10 @@ import { escapeHtml, renderMonthlyStarted, renderReceipt, renderRefund, type Rec
 import { studentsInfo, studentsIdentify, studentsLookup, recordStudentPayment, checkStudentPayment, createTuitionSession, getTuitionSession, computeTuitionAmount, studentKey, dueCents, billingConfigured, grossUpForStudentsFee, kioskFeeRate, MIN_TUITION_CENTS, MAX_TUITION_CENTS } from './students';
 import { GlobalAttemptBudget, LoginLimiter } from './rateLimit';
 import { END_WORDS, REMOTE_ACTIONS, RemoteScreens, TABLET_STATES } from './remote-screen';
-import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply, validFollowUpToken } from './commands';
+import { authorizeCommandCall, buildCommands, findCommand, runCommand, sameSecret, tidyReply, validFollowUpToken } from './commands';
 import { TabletUpdates, UPDATE_STEPS, versionNewer } from './tablet-updates';
 import { blockedOverTunnel } from './tunnel';
+import { READER_OFFLINE_DEBOUNCE_MS, buildTopology, type ReaderWatch } from './topology';
 import { CSV_BOM, donationCsvRows, toCsv } from './csv';
 import { formatCalendarDate, formatDate, formatDateTime, isValidTimeZone } from './dates';
 import { formatMoney as formatMoneyIn, isKnownCurrency } from './money';
@@ -350,9 +351,10 @@ async function main(): Promise<void> {
   app.get('/healthz', async () => ({ ok: true }));
 
   // ── Admin commands from WhatsApp (platform → us) ────────────────────────────
-  // The ONLY route the platform calls on us; everything else in fabric.ts is us calling it. An
-  // admin messages the masjid's own WhatsApp number, the platform decides who may run what and
-  // renders the menu from our manifest, and we are asked to execute one command we declared.
+  // One of the two routes the platform calls on us (the topology snapshot below is the other);
+  // everything in fabric.ts is us calling it. An admin messages the masjid's own WhatsApp number, the
+  // platform decides who may run what and renders the menu from our manifest, and we are asked to
+  // execute one command we declared.
   //
   // Refused over the tunnel (tunnel.ts blocks all of /fabric), so the caller is always on the LAN.
   // See commands.ts for the two-header trust boundary and why an absent secret fails closed.
@@ -423,6 +425,17 @@ async function main(): Promise<void> {
     return next && validFollowUpToken(next)
       ? { ok: true, text: tidyReply(result.text), followUp: { token: next } }
       : { ok: true, text: tidyReply(result.text) };
+  });
+
+  // ── Topology snapshot (platform → us) ───────────────────────────────────────
+  // Our kiosks and card readers, for the OpenMasjidOS topology page. Refused over the tunnel like all of
+  // /fabric. No secret of our own (standalone) refuses everybody, as for the commands above.
+  app.post('/fabric/topology/snapshot', async (req, reply) => {
+    const presented = req.headers['x-openmasjid-app-secret'];
+    if (!config.omosAppSecret || typeof presented !== 'string' || !sameSecret(presented, config.omosAppSecret)) {
+      return reply.code(401).send({ error: 'Not authorized.' });
+    }
+    return buildTopology(store.listDevices(), readerAlert, Date.now(), ONLINE_MS);
   });
 
   // ── Public bootstrap the web app reads on load (no secrets) ─────────────────
@@ -1556,19 +1569,21 @@ async function main(): Promise<void> {
     const parsed = z
       .object({
         name: z.string().max(80).optional(),
+        room: z.string().max(80).optional(), // '' clears it
         // A UI rotation in degrees ('0'/'90'/'180'/'270'); legacy named values are normalized in the store.
         orientation: z.string().max(20).optional(),
         // Which side the reader sits on ('off'/'left'/'right'); normalized in the store.
         nfcSide: z.string().max(20).optional(),
       })
       .safeParse(req.body);
-    if (!parsed.success || (parsed.data.name === undefined && parsed.data.orientation === undefined && parsed.data.nfcSide === undefined)) {
-      return reply.code(400).send({ error: 'Please enter a name, orientation, or reader side.' });
+    if (!parsed.success || (parsed.data.name === undefined && parsed.data.room === undefined && parsed.data.orientation === undefined && parsed.data.nfcSide === undefined)) {
+      return reply.code(400).send({ error: 'Please enter a name, room, orientation, or reader side.' });
     }
     const id = (req.params as { id: string }).id;
     let d = store.getDevice(id);
     if (!d) return reply.code(404).send({ error: 'Kiosk not found.' });
     if (parsed.data.name !== undefined) d = store.renameDevice(id, parsed.data.name.trim()) ?? d;
+    if (parsed.data.room !== undefined) d = store.setDeviceRoom(id, parsed.data.room.trim()) ?? d;
     if (parsed.data.orientation !== undefined) d = store.setDeviceOrientation(id, parsed.data.orientation) ?? d;
     if (parsed.data.nfcSide !== undefined) d = store.setDeviceNfcSide(id, parsed.data.nfcSide) ?? d;
     return { data: deviceView(d) };
@@ -2645,26 +2660,26 @@ ${body}
   // in-memory (a restart just re-arms the debounce). readerStatus values come from the Android app:
   // 'connected' | 'updating' (healthy), 'not_connected' | 'error' (offline), 'connecting' |
   // 'discovering' (transient auto-reconnect — hold).
-  const READER_OFFLINE_DEBOUNCE_MS = 120_000; // ~2 min sustained before alerting
-  const readerAlert = new Map<string, { offlineSince: number | null; alerted: boolean; everConnected: boolean }>();
+  // The topology snapshot reads the same map, so the dashboard and the alert agree.
+  const readerAlert = new Map<string, ReaderWatch & { alerted: boolean; everConnected: boolean }>();
   const noteReaderStatus = (deviceId: string, deviceName: string, status: string, readerSerial: string): void => {
     const now = Date.now();
-    const st = readerAlert.get(deviceId) ?? { offlineSince: null, alerted: false, everConnected: false };
+    const st = readerAlert.get(deviceId) ?? { offlineSince: null, alerted: false, everConnected: false, sawConnected: false };
     const everConnected = st.everConnected || status === 'connected' || status === 'updating' || !!readerSerial.trim();
     if (status === 'connected' || status === 'updating') {
       if (st.alerted) {
         alert('reader-offline', 'Card reader back online', `The card reader on ${deviceName || 'a kiosk'} is connected again — donations can be taken.`, 'info');
       }
-      readerAlert.set(deviceId, { offlineSince: null, alerted: false, everConnected: true });
+      readerAlert.set(deviceId, { offlineSince: null, alerted: false, everConnected: true, sawConnected: true });
       return;
     }
     if ((status === 'not_connected' || status === 'error') && everConnected) {
       const offlineSince = st.offlineSince ?? now;
       if (!st.alerted && now - offlineSince >= READER_OFFLINE_DEBOUNCE_MS) {
         alert('reader-offline', 'Card reader offline', `The card reader on ${deviceName || 'a kiosk'} stopped responding — donations can't be taken until it's back. Check the reader is powered on and paired.`, 'warning');
-        readerAlert.set(deviceId, { offlineSince, alerted: true, everConnected: true });
+        readerAlert.set(deviceId, { ...st, offlineSince, alerted: true, everConnected: true });
       } else {
-        readerAlert.set(deviceId, { offlineSince, alerted: st.alerted, everConnected });
+        readerAlert.set(deviceId, { ...st, offlineSince, everConnected });
       }
       return;
     }

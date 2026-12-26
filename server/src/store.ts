@@ -477,6 +477,8 @@ const AUDIT_KEEP = 20_000;
 export interface Device {
   id: string;
   name: string;
+  /** Where it is in the building, if the admin said. '' = not set. */
+  room: string;
   platform: string;
   createdAt: string;
   lastSeen: string;
@@ -572,7 +574,8 @@ export class Store {
         identify INTEGER NOT NULL DEFAULT 0,
         revoked INTEGER NOT NULL DEFAULT 0,
         orientation TEXT NOT NULL DEFAULT 'auto',
-        nfc_side TEXT NOT NULL DEFAULT 'off'
+        nfc_side TEXT NOT NULL DEFAULT 'off',
+        room TEXT NOT NULL DEFAULT ''
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
 
@@ -785,6 +788,7 @@ export class Store {
       const dcols = (this.db.prepare('PRAGMA table_info(devices)').all() as { name: string }[]).map((c) => c.name);
       if (!dcols.includes('orientation')) this.db.exec("ALTER TABLE devices ADD COLUMN orientation TEXT NOT NULL DEFAULT 'auto'");
       if (!dcols.includes('nfc_side')) this.db.exec("ALTER TABLE devices ADD COLUMN nfc_side TEXT NOT NULL DEFAULT 'off'");
+      if (!dcols.includes('room')) this.db.exec("ALTER TABLE devices ADD COLUMN room TEXT NOT NULL DEFAULT ''");
     }
     // The per-child split of a tuition charge (students/billing v2) and the ticked bill lines (0.43.0).
     // Absent on installs that predate them; an in-flight outbox row without either simply lets Students
@@ -2492,6 +2496,7 @@ export class Store {
     return {
       id: String(r.id),
       name: String(r.name),
+      room: String(r.room),
       platform: String(r.platform),
       createdAt: String(r.created_at),
       lastSeen: String(r.last_seen),
@@ -2558,6 +2563,12 @@ export class Store {
 
   renameDevice(id: string, name: string): Device | null {
     this.db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name.slice(0, 80), id);
+    return this.getDevice(id);
+  }
+
+  /** Which room it is in ('' clears it). The tablet never shows this, so the config version stays put. */
+  setDeviceRoom(id: string, room: string): Device | null {
+    this.db.prepare('UPDATE devices SET room = ? WHERE id = ?').run(room.slice(0, 80), id);
     return this.getDevice(id);
   }
 

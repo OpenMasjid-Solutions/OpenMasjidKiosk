@@ -7,6 +7,14 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
+### Next build
+
+- **New: your kiosks on the OpenMasjidOS topology page.** An OpenMasjidOS that has the page can show each kiosk
+  and its card reader: online or not, the room, the app version, and the reader's battery. It gets nothing about
+  donations or donors, no PIN and no pairing code, and the address it asks can't be reached from the internet.
+- **New: a room for each kiosk.** Kiosks → press the kiosk's name → **Room (optional)**. It shows on the kiosk's
+  card and on the topology page. Donors never see it.
+
 ### 0.15.0-dev.4
 **Update the tablets and volunteers' phones after installing this build.**
 

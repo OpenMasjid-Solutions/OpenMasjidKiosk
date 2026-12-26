@@ -588,6 +588,7 @@ function DeviceRow({
   const clock = useClock();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(device.name);
+  const [room, setRoom] = useState(device.room);
   const [savingName, setSavingName] = useState(false);
   const [busy, setBusy] = useState<'identify' | 'update' | 'remove' | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -623,17 +624,17 @@ function DeviceRow({
   const cancelEdit = () => {
     refocus.current = 'name';
     setEditing(false);
-    setName(device.name);
   };
 
   const saveName = async () => {
     if (savingName) return;
-    const next = name.trim();
-    if (!next || next === device.name) return cancelEdit();
+    const next = name.trim() || device.name; // a kiosk keeps its name; a room can be cleared
+    const nextRoom = room.trim();
+    if (next === device.name && nextRoom === device.room) return cancelEdit();
     setErr('');
     setSavingName(true);
     try {
-      await renameDevice(device.id, next);
+      await renameDevice(device.id, next, nextRoom);
       refocus.current = 'name';
       setEditing(false);
       onChange();
@@ -729,6 +730,18 @@ function DeviceRow({
                   if (e.key === 'Escape') cancelEdit();
                 }}
               />
+              <input
+                className="input device-name-input"
+                value={room}
+                maxLength={80}
+                placeholder="Room (optional)"
+                aria-label="Room (optional)"
+                onChange={(e) => setRoom(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void saveName();
+                  if (e.key === 'Escape') cancelEdit();
+                }}
+              />
               <button className="btn btn--primary btn--sm" onClick={() => void saveName()} aria-disabled={savingName}>
                 {savingName ? 'Saving…' : 'Save'}
               </button>
@@ -750,14 +763,16 @@ function DeviceRow({
               // the old name, and pressing Enter quietly put it back.
               onClick={() => {
                 setName(device.name);
+                setRoom(device.room);
                 setEditing(true);
               }}
-              title="Rename this kiosk"
+              title="Change the name or room"
             >
               {device.name || 'Unnamed kiosk'} <Pencil size={13} aria-hidden="true" />
             </button>
           )}
           <span className="device-sub muted">
+            {device.room && <>{device.room} · </>}
             {device.online ? (
               'Online'
             ) : lastSeen ? (

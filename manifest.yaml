@@ -133,7 +133,12 @@ tunnel: true
 # name+PIN lookup, balances and recording (contract `students/billing`). Without this grant every
 # broker call returns 403 not_granted. Our server calls it with our own OPENMASJID_APP_SECRET; the
 # tablet never holds the secret. See docs/STUDENTS_INTEGRATION.md.
+#
+# We also PROVIDE `topology`: our kiosks and card readers, for the OpenMasjidOS topology page
+# (POST /fabric/topology/snapshot, server/src/topology.ts). Names, rooms and status only.
 fabric:
+  provides:
+    - capability: topology
   consumes:
     - students/billing
 

@@ -438,7 +438,7 @@ shown with their names. Panels inside Settings are not tabs of their own:
 | Tab | `id` | What it is |
 |---|---|---|
 | **Dashboard** | `dashboard` | `dashboard.tsx`. No kiosk paired: the first step. From the first kiosk on: figures, what needs attention, the latest donations. |
-| **Kiosks** | `kiosks` | The fleet (§7): status cards, pairing, rename/revoke/identify/rotate, **Update tablet**, per-kiosk logs, **View screen** (§10) and its on/off switch. |
+| **Kiosks** | `kiosks` | The fleet (§7): status cards, pairing, an optional room, rename/revoke/identify/rotate, **Update tablet**, per-kiosk logs, **View screen** (§10) and its on/off switch. |
 | **Appeals** | `appeals` | The designer, opening full-page per appeal: amounts, design, type & fees, Stripe account, target kiosks, messages, live preview. |
 | **Donations** | `donations` | **All**: the log, netted totals, per-kiosk breakdown, CSV, and the **refund** action. |
 | | `donations/monthly` | **Monthly**: the plans, read live from Stripe: pause/resume, cancel, schedule an end, invoice history. |
@@ -466,7 +466,7 @@ inside the image — opens from the account menu.
 **`manifest.yaml`**
 - `id: kiosk` · `category: donations` · `license: AGPL-3.0-only` · one port (`container: 8080`).
 - **No `settings:` block, ever.** Install stays one-click; the Stripe account is picked in-app.
-- Fabric flags currently declared: `sso`, `https` (mandatory — we take card payments), `stripe`, `notifications`, `email`, `whatsapp`, `domain`, `tunnel`, plus an `alerts:` list, a `commands:` list (§18) and `fabric.consumes: [students/billing]`. Adding a flag is opting into a platform capability and must be matched by real handling in `server/src/fabric.ts`.
+- Fabric flags currently declared: `sso`, `https` (mandatory — we take card payments), `stripe`, `notifications`, `email`, `whatsapp`, `domain`, `tunnel`, plus an `alerts:` list, a `commands:` list (§18), `fabric.consumes: [students/billing]` and `fabric.provides: topology` (`topology.ts`: kiosks and card readers for the OpenMasjidOS topology page. Copy fields out by name, never spread a device row: no donation data, PIN, pairing code, token or tablet battery may reach it). Adding a flag is opting into a platform capability and must be matched by real handling in `server/src/fabric.ts`.
 - `version:` is the release being worked toward, in the shape rule 6b requires, and must equal the compose image tag exactly.
 
 **`docker-compose.yml`**
