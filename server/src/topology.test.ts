@@ -113,11 +113,13 @@ test('the route: the secret, the tunnel, a room set in the panel, and nothing pr
     },
   });
   const snapshot = (h: Record<string, string>, p = PATH) => call(port, 'POST', p, h, {});
-  const good = { 'x-openmasjid-app-secret': SECRET };
+  const caller = { 'x-openmasjid-caller-app': 'omos:platform' };
+  const good = { 'x-openmasjid-app-secret': SECRET, ...caller };
 
   assert.equal((await snapshot({})).status, 401);
-  assert.equal((await snapshot({ 'x-openmasjid-app-secret': '' })).status, 401);
-  assert.equal((await snapshot({ 'x-openmasjid-app-secret': `${SECRET}x` })).status, 401);
+  assert.equal((await snapshot(caller)).status, 401);
+  assert.equal((await snapshot({ ...caller, 'x-openmasjid-app-secret': '' })).status, 401);
+  assert.equal((await snapshot({ ...caller, 'x-openmasjid-app-secret': `${SECRET}x` })).status, 401);
   // Through the tunnel, with the right secret, in every spelling.
   for (const p of [`/kiosk${PATH}`, PATH, '/kiosk/%66abric/topology/snapshot', '/kiosk/api/admin/../../fabric/topology/snapshot']) {
     assert.equal((await snapshot({ ...good, 'cf-ray': '8f00test-LHR', 'x-forwarded-proto': 'https' }, p)).status, 404, p);
@@ -156,8 +158,23 @@ test('the route: the secret, the tunnel, a room set in the panel, and nothing pr
 
 test('standalone, with no secret of our own, an empty one does not match', { timeout: 60_000 }, async () => {
   const { port } = await boot({ env: { OPENMASJID_APP_SECRET: '' } });
-  assert.equal((await call(port, 'POST', PATH, {}, {})).status, 401);
-  assert.equal((await call(port, 'POST', PATH, { 'x-openmasjid-app-secret': '' }, {})).status, 401);
+  const caller = { 'x-openmasjid-caller-app': 'omos:platform' };
+  assert.equal((await call(port, 'POST', PATH, caller, {})).status, 401);
+  assert.equal((await call(port, 'POST', PATH, { ...caller, 'x-openmasjid-app-secret': '' }, {})).status, 401);
+});
+
+test('the right secret is not enough: only OpenMasjidOS itself may ask, never another app', { timeout: 60_000 }, async () => {
+  const { port } = await boot();
+  const as = (h: Record<string, string>) => call(port, 'POST', PATH, { 'x-openmasjid-app-secret': SECRET, ...h }, {});
+  assert.equal((await as({})).status, 401);
+  for (const app of ['', 'students', 'kiosk', 'openmasjidos', 'omos:platform2', 'OMOS:PLATFORM']) {
+    const r = await as({ 'x-openmasjid-caller-app': app });
+    assert.equal(r.status, 401, app);
+    assert.ok(!r.text.includes('devices'), app);
+  }
+  const ok = await as({ 'x-openmasjid-caller-app': 'omos:platform' });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(JSON.parse(ok.text), { v: 1, devices: [], links: [] });
 });
 
 test('a database from before rooms opens, and its kiosks have none', () => {

@@ -46,7 +46,7 @@ import { escapeHtml, renderMonthlyStarted, renderReceipt, renderRefund, type Rec
 import { studentsInfo, studentsIdentify, studentsLookup, recordStudentPayment, checkStudentPayment, createTuitionSession, getTuitionSession, computeTuitionAmount, studentKey, dueCents, billingConfigured, grossUpForStudentsFee, kioskFeeRate, MIN_TUITION_CENTS, MAX_TUITION_CENTS } from './students';
 import { GlobalAttemptBudget, LoginLimiter } from './rateLimit';
 import { END_WORDS, REMOTE_ACTIONS, RemoteScreens, TABLET_STATES } from './remote-screen';
-import { authorizeCommandCall, buildCommands, findCommand, runCommand, sameSecret, tidyReply, validFollowUpToken } from './commands';
+import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply, validFollowUpToken } from './commands';
 import { TabletUpdates, UPDATE_STEPS, versionNewer } from './tablet-updates';
 import { blockedOverTunnel } from './tunnel';
 import { READER_OFFLINE_DEBOUNCE_MS, buildTopology, type ReaderWatch } from './topology';
@@ -429,12 +429,15 @@ async function main(): Promise<void> {
 
   // ── Topology snapshot (platform → us) ───────────────────────────────────────
   // Our kiosks and card readers, for the OpenMasjidOS topology page. Refused over the tunnel like all of
-  // /fabric. No secret of our own (standalone) refuses everybody, as for the commands above.
+  // /fabric. Same two headers as the commands above, so another app OpenMasjidOS passes calls on for
+  // can't read kiosk names and rooms. No secret of our own (standalone) refuses everybody.
   app.post('/fabric/topology/snapshot', async (req, reply) => {
-    const presented = req.headers['x-openmasjid-app-secret'];
-    if (!config.omosAppSecret || typeof presented !== 'string' || !sameSecret(presented, config.omosAppSecret)) {
-      return reply.code(401).send({ error: 'Not authorized.' });
-    }
+    const auth = authorizeCommandCall(
+      typeof req.headers['x-openmasjid-app-secret'] === 'string' ? req.headers['x-openmasjid-app-secret'] : undefined,
+      typeof req.headers['x-openmasjid-caller-app'] === 'string' ? req.headers['x-openmasjid-caller-app'] : undefined,
+      config.omosAppSecret,
+    );
+    if (!auth.ok) return reply.code(401).send({ error: 'Not authorized.' });
     return buildTopology(store.listDevices(), readerAlert, Date.now(), ONLINE_MS);
   });
 
