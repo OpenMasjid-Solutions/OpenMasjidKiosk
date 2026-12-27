@@ -1262,17 +1262,15 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         updateGiving { it.copy(tuition = f(it.tuition ?: TuitionState())) }
 
     /** Enter/refresh the tuition shell for the active campaign: ensure state exists + fetch the school
-     *  label + whether tuition is available. Called by the lookup screen on mount (per campaign). */
+     *  label + whether tuition is available. Called by the lookup screen on mount and once a minute after. */
     fun onTuitionStart() {
         val c = activeCampaign() ?: return
         if (c.type != "tuition") return
         if (local.value.giving.tuition == null) updateGiving { it.copy(tuition = TuitionState()) }
         viewModelScope.launch {
-            // Fetch the school label + availability. onTuitionStart only re-runs when campaign.id
-            // changes — which never happens on a single-campaign tuition kiosk — so a transient blip
-            // must NOT hard-disable the tile with no recovery. Retry a few times, and on total failure
-            // keep the prior/default availability (fail-soft: the lookup shell stays and a real outage
-            // is surfaced kindly at lookup time) rather than latching available = false.
+            // Fetch the school label + availability. A transient blip must NOT hard-disable the tile. Retry
+            // a few times, and on total failure keep the prior/default availability (fail-soft: the lookup
+            // shell stays and a real outage is surfaced kindly at lookup time).
             var info = runCatching { repo.tuitionInfo() }.getOrNull()
             var tries = 0
             while (info == null && tries < 2) {
@@ -1533,7 +1531,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
             if (pi == null) {
                 ensureActive()
                 repo.log("warn", "tuition_create_failed", "")
-                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = whyNotStarted(refused, "Couldn’t start the payment. Please try again.")) }
+                // 409: the reader isn't on the school's Stripe account, so trying again can't help.
+                val otherwise = refused?.takeIf { it is ApiException && it.status == 409 }?.message ?: "Couldn’t start the payment. Please try again."
+                updateGiving { it.copy(step = GivingStep.Error, busy = false, error = whyNotStarted(refused, otherwise)) }
                 repo.flushLogs()
                 return@launch
             }

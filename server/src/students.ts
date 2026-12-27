@@ -176,7 +176,7 @@ export interface StudentsInfo {
   /** The floor for a typed amount, never below [MIN_TUITION_CENTS]. */
   minAmountCents: number;
   /** The OpenMasjidOS vault id of the Stripe account Students takes its own payments with. An id,
-   *  never a key. '' from an older Students, which reads as "can't tell", never as a mismatch. */
+   *  never a key. '' when it chose none, or is too old to say. */
   stripeAccountId: string;
 }
 /** `code` is why it isn't available: the broker's own (`target_not_installed`, `not_granted`, ...) or ours. */
@@ -279,6 +279,8 @@ export function kioskFeeRate(info: StudentsInfo | null | undefined): FeeRate | n
 // Cache info so rendering the tile doesn't hit the broker every load. A good copy lasts ~5 min; an
 // "unavailable" answer is cached only briefly so we recover fast.
 let infoCache: { at: number; value: InfoResult } | null = null;
+/** From the last answer we got, so a short outage doesn't change what we know. null = never answered. */
+let schoolAccountId: string | null = null;
 const INFO_OK_MS = 5 * 60_000;
 const INFO_BAD_MS = 30_000;
 
@@ -305,8 +307,15 @@ export async function studentsInfo(maxAgeMs = Infinity): Promise<InfoResult> {
   toldStudents = tuitionShown?.() ?? null;
   const r = await brokerCall('info', toldStudents ? { campaign: { state: toldStudents } } : {});
   const value: InfoResult = r.ok ? { available: true, info: parseInfo(r.data) } : { available: false, code: r.code };
+  if (value.available) schoolAccountId = value.info.stripeAccountId;
   infoCache = { at: now, value };
   return value;
+}
+
+/** The vault account Students chose for tuition, '' when it chose none, null when we don't know. */
+export async function schoolStripeAccountId(maxAgeMs: number): Promise<string | null> {
+  await studentsInfo(maxAgeMs);
+  return schoolAccountId;
 }
 
 /** What an admin is told about OpenMasjid Students. */

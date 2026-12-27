@@ -7,6 +7,7 @@
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GOOD, boot, call, eventually, platform, sessionCookie, shutDown, stripe, stripeRefuses } from './testing/harness';
+import type { Store } from './store';
 
 const TOKEN = 'ab'.repeat(32);
 const KIOSK = { authorization: `Bearer ${TOKEN}` };
@@ -230,3 +231,80 @@ test('Students has been out of reach for an hour: said once, not every minute', 
   await new Promise((r) => setTimeout(r, 1000)); // several more of the once-a-minute jobs
   assert.equal(platform.alerts.length, 1);
 });
+
+// ── Tuition on the school's Stripe account, or not at all ──
+/** A kiosk with a tuition appeal already live, and a parent who has looked their balance up. */
+const parentReady = async (info: { status: number; body: unknown }, seed?: (store: Store) => void) => {
+  const family = {
+    id: 'fam_1', label: 'The Example family', balanceCents: 20_000, creditCents: 0, currency: 'usd',
+    students: [{ studentId: 'stu_1', firstName: 'Yusuf', lastInitial: 'I', balanceCents: 20_000 }],
+    openInvoices: [{ id: 'inv_1', studentId: 'stu_1', label: 'Tuition', dueDate: '2026-07-01', balanceCents: 20_000 }],
+  };
+  platform.billing = {
+    info,
+    lookup: { status: 200, body: { v: 2, found: true, matchedStudent: { id: 'stu_1' }, family } },
+    'record-payment': { status: 200, body: { recorded: true, paymentId: 'pay_1' } },
+  };
+  let campaignId = '';
+  const { port: p } = await boot({
+    seed: (store) => {
+      store.createDevice({ name: 'Foyer', platform: 'android', tokenHash: store.hashDeviceToken(TOKEN) });
+      campaignId = store.createCampaign({ title: 'Fees', type: 'tuition', live: true } as never).id;
+      (seed ?? ((s) => s.setFabricStripeChoice('acct')))(store);
+    },
+  });
+  const session = (await call(p, 'POST', '/api/kiosk/tuition/lookup', KIOSK, { campaignId, studentCode: 'YUS1234' })).json.data?.session;
+  assert.ok(session, 'the balance was looked up');
+  return {
+    pay: () => call(p, 'POST', '/api/kiosk/tuition/payment-intents', KIOSK, { session, selection: { kind: 'full' } }),
+    shown: async () => (await call(p, 'GET', '/api/kiosk/tuition/info', KIOSK)).json.data?.enabled,
+    finish: (id: string) => call(p, 'POST', `/api/kiosk/tuition/payment-intents/${id}/complete`, KIOSK, {}),
+  };
+};
+const students = (more: Record<string, unknown> = {}) => ({ status: 200, body: { v: 2, enabled: true, schoolName: 'An-Noor', currency: 'usd', ...more } });
+const typedKeys = (store: Store) => store.setLocalStripe({ publishableKey: 'pk_test_x', secretKey: 'sk_test_x' });
+
+for (const [what, info, seed, stripeKeys, told] of [
+  ['Students chose another account', students({ stripeAccountId: 'other' }), undefined, true, true],
+  ['Students chose an account and our keys were typed in by hand', students({ stripeAccountId: 'acct' }), typedKeys, false, true],
+  ['Students has never said which account it uses', { status: 502, body: {} }, undefined, true, false],
+  ['our own keys can’t be had', students({ stripeAccountId: 'acct' }), undefined, false, false],
+] as const) {
+  test(`tuition is refused before Stripe hears of it: ${what}`, slow, async () => {
+    platform.stripeKeys = stripeKeys;
+    const parent = await parentReady(info, seed);
+    assert.equal(await parent.shown(), false, 'the kiosk doesn’t ask for a Student ID');
+    for (let i = 0; i < 2; i++) {
+      const r = await parent.pay();
+      assert.equal(r.status, 409, r.text);
+      assert.equal(r.json.error, 'Tuition payments aren’t available at this kiosk right now. Nothing was charged. Please ask the office.');
+      assert.equal(r.json.data, undefined, 'there is no payment for the tablet to collect');
+    }
+    assert.deepEqual(stripe.calls, []);
+    if (told) await eventually(() => platform.alerts.length, 'the alert');
+    else await new Promise((r) => setTimeout(r, 300));
+    assert.deepEqual(platform.alerts.map((a) => a.title), told ? ['Tuition is paused on the kiosks'] : [], 'once, not per parent');
+  });
+}
+
+for (const [what, info, seed] of [
+  ['the reader is on the account Students chose', students({ stripeAccountId: 'acct' }), undefined],
+  ['Students chose no account', students(), undefined],
+  ['Students chose no account and our keys were typed in by hand', students(), typedKeys],
+] as const) {
+  test(`tuition is paid as before: ${what}`, slow, async () => {
+    platform.stripeKeys = seed !== typedKeys;
+    platform.billingCalls.length = 0;
+    const parent = await parentReady(info, seed);
+    assert.equal(await parent.shown(), true);
+    const r = await parent.pay();
+    assert.equal(r.status, 200, r.text);
+    const id = String(r.json.data?.paymentIntentId);
+    assert.equal(stripe.intents.get(id)?.amount, 20_000);
+    stripe.intents.get(id)!.status = 'requires_capture'; // the card was read
+    const done = await parent.finish(id);
+    assert.equal(done.json.data?.succeeded, true, done.text);
+    assert.equal(platform.billingCalls.filter((c) => c.method === 'record-payment').length, 1);
+    assert.equal(platform.alerts.length, 0);
+  });
+}

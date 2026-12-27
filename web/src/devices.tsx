@@ -202,6 +202,7 @@ const EVENT_WORDS: Record<string, string> = {
   tuition_create_failed: 'Couldn’t start a tuition payment',
   tuition_collect_failed: 'Tuition payment: card wasn’t read',
   tuition_not_succeeded: 'Tuition payment didn’t go through',
+  tuition_paused: 'Tuition not taken: Stripe account not confirmed',
   tuition_pi_failed: 'Stripe wouldn’t start a tuition payment',
   tuition_not_recorded: 'Tuition was charged but isn’t in Students',
 };

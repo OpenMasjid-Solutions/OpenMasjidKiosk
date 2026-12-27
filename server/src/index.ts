@@ -43,7 +43,7 @@ import {
   type AlertId,
 } from './alerts';
 import { escapeHtml, renderMonthlyStarted, renderReceipt, renderRefund, type ReceiptContext } from './email';
-import { studentsInfo, studentsState, reportTuitionShown, tuitionShownChanged, type TuitionShown, studentsIdentify, studentsLookup, recordStudentPayment, checkStudentPayment, createTuitionSession, getTuitionSession, computeTuitionAmount, studentKey, dueCents, billingConfigured, grossUpForStudentsFee, kioskFeeRate, MIN_TUITION_CENTS, MAX_TUITION_CENTS } from './students';
+import { studentsInfo, schoolStripeAccountId, studentsState, reportTuitionShown, tuitionShownChanged, type TuitionShown, studentsIdentify, studentsLookup, recordStudentPayment, checkStudentPayment, createTuitionSession, getTuitionSession, computeTuitionAmount, studentKey, dueCents, billingConfigured, grossUpForStudentsFee, kioskFeeRate, MIN_TUITION_CENTS, MAX_TUITION_CENTS } from './students';
 import { GlobalAttemptBudget, LoginLimiter } from './rateLimit';
 import { END_WORDS, REMOTE_ACTIONS, RemoteScreens, TABLET_STATES } from './remote-screen';
 import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply, validFollowUpToken } from './commands';
@@ -1916,21 +1916,52 @@ async function main(): Promise<void> {
   });
 
   /**
+   * Whether the card reader's account is the one Students chose for tuition. A reader is registered to one
+   * account, so Kiosk can't switch by itself: it takes tuition on 'same' and 'unnamed' (Students answered
+   * and chose none) and refuses the rest (the owner's decision, 2026-12-27). Keys typed in here have no
+   * vault id to compare, so they are 'different' from any account Students names.
+   */
+  const tuitionAccount = async (reader: ResolvedAccount | null, maxAgeMs: number) => {
+    const theirs = await schoolStripeAccountId(maxAgeMs);
+    const account: 'same' | 'different' | 'unnamed' | 'unknown' =
+      theirs === '' ? 'unnamed' : theirs === null || !reader ? 'unknown' : reader.source === 'fabric' && reader.id === theirs ? 'same' : 'different';
+    return { account, theirs };
+  };
+  let toldTuitionPaused = false;
+  /** The gate for the kiosks: why no tuition may be charged on this account, or ''. The masjid is told once
+   *  each time it becomes 'different'; 'unknown' is usually over in a minute. */
+  const tuitionPaused = async (reader: ResolvedAccount | null, maxAgeMs: number): Promise<'' | 'different' | 'unknown'> => {
+    const { account } = await tuitionAccount(reader, maxAgeMs);
+    if (account === 'unknown') return account;
+    if (account !== 'different') {
+      toldTuitionPaused = false;
+      return '';
+    }
+    if (!toldTuitionPaused) {
+      toldTuitionPaused = true;
+      const name = (label: string, otherwise: string) => (label ? `“${label}”` : otherwise);
+      const theirs = (await tuitionLink()).studentsAccountLabel;
+      alert(
+        'payment-failed',
+        'Tuition is paused on the kiosks',
+        `The card reader takes payments with ${name(reader?.label ?? '', 'one Stripe account')}, but OpenMasjid Students chose ${name(theirs, 'another one')} for tuition, ` +
+          `so parents can’t pay tuition at a kiosk and nothing is charged. In Kiosk → Settings → Payments, choose ${name(theirs, 'the account Students uses')} and set the card reader’s location there. ` +
+          'Or choose the reader’s account in OpenMasjid Students → Settings → Payments.',
+        'error',
+      );
+    }
+    return account;
+  };
+
+  /**
    * How tuition stands with OpenMasjid Students, for a signed-in admin.
-   *
-   * Tuition is always charged to the reader's primary account and then recorded in Students, so if
-   * Students takes its own payments on another account the school's money is split across two. Only a
-   * vault account can be compared: keys typed in here, an older Students that doesn't say, and
-   * anything we couldn't ask are all 'unknown', and unknown never warns and never blocks.
    *
    * At most 10 s old: the platform allows this app 60 calls a minute, shared with parents' lookups.
    */
   const tuitionLink = async () => {
     const r = await studentsInfo(10_000);
     const primary = await resolveAccount();
-    const theirs = r.available ? r.info.stripeAccountId : '';
-    const account: 'same' | 'different' | 'unknown' =
-      !theirs || primary?.source !== 'fabric' ? 'unknown' : theirs === primary.id ? 'same' : 'different';
+    const { account, theirs } = await tuitionAccount(primary, 10_000);
     return {
       state: studentsState(r),
       schoolName: r.available ? r.info.schoolName : '',
@@ -1938,15 +1969,14 @@ async function main(): Promise<void> {
       payerCoversFee: r.available && kioskFeeRate(r.info) !== null,
       account,
       accountLabel: primary?.label ?? '',
-      studentsAccountLabel: account === 'different' ? ((await accountLabels()).get(theirs) ?? '') : '',
+      studentsAccountLabel: account === 'different' ? ((await accountLabels()).get(theirs ?? '') ?? '') : '',
       // False when nobody can be charged the wrong way yet, so the dashboard has nothing to shout about.
       hasAppeal: tuitionShown() !== 'none',
     };
   };
   app.get('/api/admin/tuition', { preHandler: requireAdmin }, async () => ({ data: await tuitionLink() }));
 
-  /** Why a NEW tuition appeal can't be made, or ''. One that already exists is only ever warned about:
-   *  a school's live payments must not stop because of an update. */
+  /** Why a NEW tuition appeal can't be made, or ''. */
   const tuitionRefusal = async (): Promise<string> => {
     if ((await tuitionLink()).account !== 'different') return '';
     return 'OpenMasjid Students takes payments with a different Stripe account from this kiosk, so tuition paid here would go to the wrong one. Choose the same account in both, then add the tuition appeal.';
@@ -3798,12 +3828,12 @@ ${body}
     await warnOfStuckTuition();
   };
 
-  // Should the tuition tile show, and how is it labeled? (Cached ~5 min in students.ts.)
+  // Can tuition be paid here, and how is it labeled?
   app.get('/api/kiosk/tuition/info', async (req, reply) => {
     const d = authDevice(req, reply);
     if (!d) return;
-    const r = await studentsInfo();
-    if (!r.available || !r.info.enabled) return { data: { enabled: false } };
+    const r = await studentsInfo(60_000); // the kiosks ask once a minute, so a fixed account shows soon
+    if (!r.available || !r.info.enabled || (await tuitionPaused(await resolveAccount(), 60_000))) return { data: { enabled: false } };
     return {
       data: {
         enabled: true,
@@ -4027,10 +4057,17 @@ ${body}
                   : 'Please choose what to pay.';
       return reply.code(400).send({ error: message });
     }
-    // Tuition is card-present on the reader's (primary) account — which MUST be the school's account so
-    // Students' reconciliation finds it (contract §4). We charge the primary account here.
+    // Tuition is card-present on the reader's (primary) account, which MUST be the school's account so
+    // Students' reconciliation finds it (contract §4). Anything else is refused before Stripe hears of it.
+    // 409 is what the tablet reads as "not here, and trying again won't help".
     const acct = await resolveAccount();
-    if (!acct) return reply.code(400).send({ error: 'Payments aren’t set up yet.' });
+    const paused = await tuitionPaused(acct, 10_000);
+    if (!acct || paused) {
+      const why = !acct ? 'no Stripe keys' : paused === 'different' ? 'the card reader’s Stripe account isn’t the one Students chose' : 'Students hasn’t said which Stripe account it uses';
+      log.warn(`tuition refused before charging: ${why}`);
+      store.addLogs(d.id, [{ level: 'warn', event: 'tuition_paused', detail: why }]);
+      return reply.code(409).send({ error: 'Tuition payments aren’t available at this kiosk right now. Nothing was charged. Please ask the office.' });
+    }
     const currency = session.currency || store.getCurrency();
     // WHO PAYS STRIPE'S CUT (Students 0.51.0, §11.2). Off for almost every install, and off means
     // change nothing: charge the tuition, report the tuition. When it IS on, the payer covers it, so

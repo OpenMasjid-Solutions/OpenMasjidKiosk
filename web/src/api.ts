@@ -904,8 +904,9 @@ export interface TuitionLink {
   currency: string;
   /** Students' own policy: the payer covers the card fee. */
   payerCoversFee: boolean;
-  /** Whether both apps take money with the same Stripe account. 'unknown' is never shown as a problem. */
-  account: 'same' | 'different' | 'unknown';
+  /** Whether the reader's Stripe account is the one Students chose. Kiosks take no tuition on 'different' or
+   *  'unknown' (Students hasn't answered, or our keys can't be had); 'unnamed' = Students chose none. */
+  account: 'same' | 'different' | 'unnamed' | 'unknown';
   accountLabel: string;
   /** '' when this app wasn't given that account, so doesn't know its name. */
   studentsAccountLabel: string;

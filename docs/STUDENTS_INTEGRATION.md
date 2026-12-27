@@ -316,13 +316,22 @@ Because:
 If the masjid wants tuition on a *different* Stripe account than its general kiosk donations, that
 requires a second reader bound to that account — out of scope here.
 
-`GET /api/admin/tuition` compares `info.stripeAccountId` with the primary account:
+**Tuition is taken only on the account Students chose** (the owner's decision, 2026-12-27; the same rule as
+Donations). `tuitionAccount` in `index.ts` compares `info.stripeAccountId` with the primary account:
 
-- **Different:** the Dashboard, Appeals and the appeal's page warn in red. A **new** tuition appeal, or
-  turning another appeal into one, is refused (409). One that exists is never stopped: a school's live
-  payments must not break because of an update.
-- **Unknown:** an older Students that doesn't send the id, an app we couldn't ask, or keys typed into Kiosk
-  by hand. No warning and nothing refused.
+| Result | When | Tuition |
+|---|---|---|
+| `same` | the reader is on the chosen account | taken |
+| `unnamed` | Students answered and chose none, or is too old to say | taken, on the reader's account |
+| `different` | another account, or keys typed into Kiosk by hand (they have no vault id to compare) | **refused** |
+| `unknown` | Students has not answered since Kiosk started, or Kiosk's own keys can't be had | **refused** |
+
+- A refusal is a 409 from `POST /api/kiosk/tuition/payment-intents`, before anything reaches Stripe, and
+  `GET /api/kiosk/tuition/info` answers `enabled: false`, so the tablet asks for no Student ID. This includes an
+  appeal that is already live. The tablet asks again every minute, so it comes back by itself.
+- On `different` the Dashboard, Appeals and the appeal's page say tuition is paused and how to fix it, the
+  `payment-failed` alert is sent once, and a **new** tuition appeal is refused.
+- What Students last said is kept through an outage. A payment whose card was already read is always finished.
 
 A tuition appeal has no account or card-fee setting of its own. Values saved by an older version stay in the
 database and are not read.
@@ -377,7 +386,7 @@ database and are not read.
   dropped confirmation is retried from a persistent outbox + `check`, with the breakdown stored so a
   retry after a restart still attributes the same way.
 - The tuition tile charges the reader’s account, which is the **school’s tuition Stripe account** (§4);
-  a mismatch warns the admin.
+  on any other account it is refused before Stripe is called, and the office is told.
 - Receipt says **“payment”**; tuition is excluded from donation totals + year-end letters.
 - Everything **fails soft** when Students is unreachable / `enabled:false` / a `fabric_error` arrives.
 - The app secret never reaches the tablet; identify + lookup share one rate-limit bucket; the Student ID

@@ -81,7 +81,7 @@ alerts:
     description: A tablet stopped checking in, so no donations can be taken there. It may be switched off, out of battery or off the Wi-Fi.
   - id: payment-failed
     label: A payment couldn't be started
-    description: Stripe refused to start a payment. The Stripe keys may be wrong or expired, or Stripe may be down.
+    description: Stripe refused to start a payment, or tuition is paused because the card reader is on a different Stripe account from OpenMasjid Students.
   - id: monthly-failed
     label: A monthly donation couldn't be set up
     description: Stripe didn't set up a monthly gift a donor asked for. The alert says whether the donor was charged.

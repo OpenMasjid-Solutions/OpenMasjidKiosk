@@ -1308,7 +1308,8 @@ function CampaignEditor({
                   <>
                     <p className="hint">
                       Tuition is always taken with the card reader’s account
-                      {tuition?.accountLabel ? <>, “<bdi>{tuition.accountLabel}</bdi>”</> : ''}. You can change it in Settings.
+                      {tuition?.accountLabel ? <>, “<bdi>{tuition.accountLabel}</bdi>”</> : ''}, and only while it is the one
+                      OpenMasjid Students chose. You can change it in Settings.
                     </p>
                     {tuition?.account === 'different' && (
                       <p className="note-danger" style={{ marginBlockStart: '0.6rem' }}><MismatchText link={tuition} /></p>

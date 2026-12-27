@@ -42,11 +42,13 @@ detail of every change — it is distilled into a major-changes-only entry when 
   and points to Android Settings.
 - **Improved (kiosk): the tablet keeps trying to get back to the giving screen** after someone was connected, even
   if the app stopped meanwhile. Its screen also stays on while someone is connected.
-- **Fixed: tuition can no longer quietly go to a different Stripe account from the one OpenMasjid Students
-  uses.** If the two differ, the Dashboard, Appeals and the appeal's own page say so in red, naming the
-  accounts where Kiosk knows them. A tuition appeal you already have keeps taking payments; adding a new one
-  waits until they match. Needs an OpenMasjid Students that says which account it uses. With an older one
-  nothing is shown and nothing is refused. Keys typed into Kiosk by hand can't be compared.
+- **Changed: tuition is only taken on the Stripe account chosen in OpenMasjid Students.** If the card reader is
+  on a different one, kiosks **stop taking tuition**, on appeals you already have too. Nothing is charged and the
+  parent is asked to see the office. The Dashboard, Appeals and the appeal's own page say so in red with what to
+  change, and you get one alert. Kiosks start again by themselves about a minute after it is put right.
+  - It is also refused until OpenMasjid Students has answered once, and with Stripe keys typed into Kiosk by hand
+    when Students has chosen an account, because those can't be compared.
+  - If Students has chosen no account, or is too old to say, nothing changes.
 - **Fixed: two tuition settings that did nothing are gone.** A tuition appeal offered its own Stripe account
   and "Require the payer to cover the card fee". Tuition has always used the card reader's account, and
   OpenMasjid Students decides who pays the fee. The appeal now says both instead.

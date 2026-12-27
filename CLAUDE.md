@@ -473,8 +473,10 @@ a bad one keeps the last list; never convert a currency; an appeal on another St
 name one; tuition is never taken from Donations. Use `ownCampaigns()` only for Kiosk's own list, `listCampaigns()` for what is in use.
 
 **Tuition** always charges the primary (reader's) account, and OpenMasjid Students decides who pays the fee, so a
-tuition appeal has neither setting. When Students says it uses another vault account (`GET /api/admin/tuition`),
-warn loudly and refuse only a NEW tuition appeal; never stop one that exists, and treat "unknown" as fine.
+tuition appeal has neither setting. **Never charge tuition on any account but the one Students chose (owner's
+decision, 2026-12-27):** `tuitionPaused` refuses before Stripe is called when it differs, when Students has not
+answered yet, or when our keys can't be compared, an appeal already live included. Only "Students answered and
+chose none" uses the reader's account freely.
 
 Panels inside **Settings**: Payments (Fabric Stripe account picker §6, currency, **Masjid details** —
 name, address, time zone, 12/24-hour clock, Hijri adjustment — Terminal Location, test connection,

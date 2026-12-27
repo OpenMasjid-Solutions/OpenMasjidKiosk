@@ -126,6 +126,9 @@ any appeal can be a **Tuition** tile:
   paying at the office avoids it. It is **off unless the school turns it on**, the amount comes from
   the school (never a rate this app guesses), and the school's ledger is still credited the tuition —
   not the total. Cash and manual payments never attract one.
+- **Only on the school's own Stripe account.** If the card reader is on a different one from the account chosen
+  in OpenMasjid Students, tuition is paused: nothing is charged, the parent is asked to see the office, and the
+  admin panel says how to put it right.
 - It is recorded as a **payment, never a donation** — kept out of donation totals, receipts
   and year-end letters — and pushed to the school's ledger with a retry queue if the school
   app is briefly unreachable.

@@ -83,7 +83,7 @@ export const ALERT_META: {
   {
     id: 'payment-failed',
     label: 'A payment couldn’t be started',
-    description: 'Stripe refused to set a payment up — usually the Stripe account setup, or Stripe itself being down.',
+    description: 'Stripe refused to set a payment up, or tuition is paused because the card reader isn’t on the Stripe account OpenMasjid Students chose.',
     // Off for a new recipient ON PURPOSE. It is the only alert here with no natural bound.
     defaultOn: false,
     carriesDonorIdentity: false,

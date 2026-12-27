@@ -5,7 +5,7 @@
 // appeals list, the dashboard and Settings. One set of words, so they never disagree.
 import { useEffect, useState } from 'react';
 import { getTuitionLink, type TuitionLink } from './api';
-import { appUrl, OutLink } from './osLink';
+import { appUrl, OsText, OutLink } from './osLink';
 import { ResultLine } from './ui';
 
 /** Asked when it is first needed, and again each time the admin comes back to this tab, which is when
@@ -52,7 +52,7 @@ const NEXT: Record<TuitionLink['state'], string> = {
   off: 'Kiosks hide this appeal until tuition is switched on there.',
   'not-installed': 'Install OpenMasjid Students from OpenMasjidOS and let it work with Kiosk. Kiosks hide this appeal until then.',
   standalone: 'Tuition needs OpenMasjidOS and OpenMasjid Students.',
-  unreachable: 'It didn’t answer just now. Check that OpenMasjid Students is running.',
+  unreachable: 'It didn’t answer just now, and kiosks take no tuition until it does. Check that OpenMasjid Students is running.',
 };
 
 /** The same, as a line of its own with what to do about it. */
@@ -69,12 +69,16 @@ export function TuitionStatusLine({ link }: { link: TuitionLink }) {
 
 /** What is wrong when the two apps are on different Stripe accounts, in full. */
 export function MismatchText({ link }: { link: TuitionLink }) {
+  const theirs = link.studentsAccountLabel ? <>“<bdi>{link.studentsAccountLabel}</bdi>”</> : null;
   return (
     <>
-      <b>Tuition is going to a different Stripe account.</b> Kiosks take it with{' '}
-      {link.accountLabel ? <>“<bdi>{link.accountLabel}</bdi>”</> : 'the card reader’s account'}, but OpenMasjid Students uses{' '}
-      {link.studentsAccountLabel ? <>“<bdi>{link.studentsAccountLabel}</bdi>”</> : 'another one'}. Choose the same account in
-      both: here in <a href="#settings">Settings</a>, or in <OutLink href={studentsPayments()}>OpenMasjid Students</OutLink>.
+      <b>Tuition is paused on the kiosks.</b> The card reader takes payments with{' '}
+      {link.accountLabel ? <>“<bdi>{link.accountLabel}</bdi>”</> : 'one Stripe account'}, but OpenMasjid Students chose{' '}
+      {theirs ?? 'another one'} for tuition. Parents can’t pay at a kiosk, and nothing is charged. To fix it, move the card
+      reader: in <a href="#settings/payments">Settings → Payments</a>, choose {theirs ?? 'the account Students uses'} and set the
+      card reader’s location there. Appeals without an account of their own will use it too.{' '}
+      {!theirs && <OsText text="If it isn’t in the list, let Kiosk use it in OpenMasjidOS → Settings → Payments. " />}
+      Or choose the reader’s account in <OutLink href={studentsPayments()}>OpenMasjid Students</OutLink>.
     </>
   );
 }

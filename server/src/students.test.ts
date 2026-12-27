@@ -13,6 +13,7 @@ import {
   normalizeStudentCode,
   recordStudentPayment,
   studentsIdentify,
+  schoolStripeAccountId,
   studentsInfo,
   studentsLookup,
 } from './students';
@@ -88,6 +89,24 @@ test('normalizeStudentCode canonicalises what a parent types (case, spaces, hyph
 test('normalizeStudentCode leaves an empty entry empty (so we never probe with a blank ID)', () => {
   assert.equal(normalizeStudentCode('   '), '');
   assert.equal(normalizeStudentCode('- -'), '');
+});
+
+// First in the file to ask `info`, so Students has truly never answered yet.
+test('the school’s Stripe account: unknown until Students answers, then kept through an outage', async () => {
+  const ask = async (reply: unknown) => {
+    const broker = stubBroker(reply);
+    try {
+      return await schoolStripeAccountId(0);
+    } finally {
+      broker.restore();
+    }
+  };
+  const down = { fabric_error: { code: 'timeout' } };
+  assert.equal(await ask(down), null);
+  assert.equal(await ask({ v: 2, enabled: true }), '', 'it answered, and chose none');
+  assert.equal(await ask({ v: 2, enabled: true, stripeAccountId: 'school' }), 'school');
+  assert.equal(await ask(down), 'school', 'an outage is not "none chosen"');
+  assert.equal(await ask({ v: 2, enabled: true, stripeAccountId: 'other' }), 'other', 'a change counts at once');
 });
 
 // ── The v2 wire shape: identify + lookup send the Student ID (never a name/PIN) ──

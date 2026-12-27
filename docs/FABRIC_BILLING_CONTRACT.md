@@ -166,8 +166,8 @@ one is a charge for nothing.
 ```
 
 **Two optional fields, additive, still `v: 2`.** The response may carry `stripeAccountId`: the OpenMasjidOS
-vault **id** (never a key) of the account this app takes payments with, so a consumer can warn when it would
-charge a different one. Absent means "can't tell", never "different". The request may carry
+vault **id** (never a key) of the account the office chose for tuition. A consumer that would charge a different
+one must refuse the payment before Stripe is called. Absent means none is chosen. The request may carry
 `campaign: { "state": "live" | "hidden" | "none", "payUrl"?: string }`: whether the consumer is showing
 tuition, for this app's own screen. Both sides must ignore them when missing.
 

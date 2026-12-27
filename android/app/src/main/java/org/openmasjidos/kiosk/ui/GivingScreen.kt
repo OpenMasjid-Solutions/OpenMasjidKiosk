@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.openmasjidos.kiosk.GivingState
+import kotlinx.coroutines.delay
 import org.openmasjidos.kiosk.GivingStep
 import org.openmasjidos.kiosk.MonthlyOutcome
 import org.openmasjidos.kiosk.TuitionInvoiceUi
@@ -734,7 +735,13 @@ private fun TuitionLookupStep(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LaunchedEffect(campaign.id) { onStart() }
+    // Asked again each minute: the office can pause tuition, or put it right, while this screen just stands here.
+    LaunchedEffect(campaign.id) {
+        while (true) {
+            onStart()
+            delay(60_000L)
+        }
+    }
     val t = tuition ?: TuitionState()
     // The keyboard waits to be asked for (see DetailsStep) — a parent walking up to a keypad that is
     // already open reads it as a demand rather than an offer.

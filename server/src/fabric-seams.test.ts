@@ -48,7 +48,7 @@ test('a different Stripe account in Students: no new tuition appeal, and nothing
   const giftId = (gift.json.data?.campaign as { id: string }).id;
   assert.equal((await call(port, 'PUT', `/api/admin/campaigns/${giftId}`, admin, { type: 'tuition' })).status, 409, 'nor by the back door');
 
-  // The appeal the school already takes money with keeps working, and the panel is told to warn.
+  // One made earlier can still be edited, and the panel is told to warn (money-routes.test.ts: it takes no payment).
   assert.equal((await call(port, 'PUT', `/api/admin/campaigns/${old}`, admin, { type: 'tuition', live: true })).status, 200);
   const link = (await call(port, 'GET', '/api/admin/tuition', admin)).json.data;
   assert.equal(link?.account, 'different');
@@ -59,7 +59,7 @@ test('a different Stripe account in Students: no new tuition appeal, and nothing
 test('the same account, or no way to tell, lets a tuition appeal through', slow, async () => {
   for (const [answer, account] of [
     [info({ stripeAccountId: 'acct' }), 'same'],
-    [info(), 'unknown'], // an older Students doesn't say
+    [info(), 'unnamed'], // none chosen, or an older Students that doesn't say
     [{ status: 502, body: {} }, 'unknown'],
   ] as const) {
     platform.billing.info = answer;
@@ -69,12 +69,12 @@ test('the same account, or no way to tell, lets a tuition appeal through', slow,
   }
 });
 
-test('keys typed in here can’t be compared with a vault account, so they never block', slow, async () => {
+test('keys typed in here can’t be compared with a vault account, so they count as another one', slow, async () => {
   platform.billing.info = info({ stripeAccountId: 'other' });
   platform.stripeKeys = false;
   try {
     const { port, admin } = await start({ seed: (s) => void s.setLocalStripe({ publishableKey: 'pk_test_x', secretKey: 'sk_test_x' }) });
-    assert.equal((await call(port, 'GET', '/api/admin/tuition', admin)).json.data?.account, 'unknown');
+    assert.equal((await call(port, 'GET', '/api/admin/tuition', admin)).json.data?.account, 'different');
   } finally {
     platform.stripeKeys = true;
   }

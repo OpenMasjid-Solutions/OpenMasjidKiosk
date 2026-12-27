@@ -112,6 +112,28 @@ class CanceledPaymentTest {
         assertEquals("Couldn’t start card entry. Please try again.", vm.ui.value.giving.error)
     }
 
+    /** The reader is on another Stripe account than the school's: the office has to fix it, so never "try again". */
+    @Test fun `tuition the server has paused says to ask the office`() {
+        val paused = "Tuition payments aren’t available at this kiosk right now. Nothing was charged. Please ask the office."
+        server.answers["/api/kiosk/tuition/payment-intents"] = 409 to """{"error":"$paused"}"""
+        pretendReader(ReaderConn.Connected)
+        openTuition()
+        vm.payTuition()
+        waitUntil("the error") { vm.ui.value.giving.step == GivingStep.Error }
+        assertEquals(paused, vm.ui.value.giving.error)
+        assertFalse(Terminal.isInitialized())
+    }
+
+    @Test fun `tuition comes back by itself once the office has fixed it`() {
+        val available = { vm.ui.value.giving.tuition?.available }
+        server.answers["/api/kiosk/tuition/info"] = 200 to """{"data":{"enabled":false}}"""
+        openTuition()
+        waitUntil("the notice") { available() == false }
+        server.answers["/api/kiosk/tuition/info"] = 200 to """{"data":{"enabled":true,"schoolName":"An-Noor"}}"""
+        vm.onTuitionStart()
+        waitUntil("the Student ID box") { available() == true }
+    }
+
     private fun openTuition() {
         vm.selectCampaign("school")
         passTime(500)
