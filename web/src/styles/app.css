@@ -1038,7 +1038,8 @@ dialog.modal.modal--remote { width: min(64rem, 96vw); height: 92vh; gap: 0.6rem;
 .ce-theirs { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ce-theirs:disabled .input, .ce-form .input[readonly] { color: var(--color-ink-muted); background: transparent; }
 .ce-theirs:disabled .preset-rm { display: none; }
-.shared-note { margin-block: 0.6rem; background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-raised)); }
+.shared-note { margin-block: 0.6rem; }
+.note-danger.shared-note { background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-raised)); }
 .metrics > .shared-note { margin-block: 0; }
 .shared-note .btn { margin-block-start: 0.5rem; }
 
