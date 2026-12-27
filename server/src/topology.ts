@@ -45,6 +45,10 @@ export interface TopologySnapshot {
 
 const connected = (status: string) => status === 'connected' || status === 'updating';
 
+/** The reader's status for a person to read. What an offline kiosk last said about its reader is old news,
+ *  so it is not connected, as on the topology page. One that never had a reader still says so. */
+export const readerStatusNow = (status: string, online: boolean): string => (online || !status || status === 'none' ? status : 'not_connected');
+
 function readerOf(d: Device, online: boolean, watch: ReaderWatch | undefined, now: number): TopologyDevice | null {
   // Never had one.
   if (!d.readerSerial.trim() && !connected(d.readerStatus) && !watch?.sawConnected) return null;

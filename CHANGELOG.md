@@ -10,6 +10,10 @@ detail of every change — it is distilled into a major-changes-only entry when 
 ### Next build
 **Update the tablets and volunteers' phones after installing this build.**
 
+- **Fixed: an offline kiosk still said "Reader: connected".** That was the last thing the tablet said before it
+  went quiet. Kiosks now shows "Reader: not connected" while a kiosk is offline, like the OpenMasjidOS topology
+  page, and so does the WhatsApp `kiosks` command.
+- **Improved: shorter alert descriptions in OpenMasjidOS**, in whole sentences.
 - **New: use the appeals you already have in OpenMasjid Donations.** Off until you switch it on: Appeals →
   **Use appeals from OpenMasjid Donations** shows them first, and lets you copy the colors, images, kiosks and
   thank-you of an appeal you made here. Names, words, amounts and fees are then changed in OpenMasjid

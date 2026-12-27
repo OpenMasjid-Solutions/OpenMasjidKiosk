@@ -54,7 +54,7 @@ function fakeStore(over: Partial<CommandStore> = {}): CommandStore {
     }),
     listDevices: () => [
       { id: 'd1', name: 'Foyer', lastSeen: new Date().toISOString(), readerStatus: 'connected', appVersion: '0.12.0', revoked: false },
-      { id: 'd2', name: 'Hall', lastSeen: new Date(Date.now() - 3 * 3600_000).toISOString(), readerStatus: 'disconnected', appVersion: '0.11.0', revoked: false },
+      { id: 'd2', name: 'Hall', lastSeen: new Date(Date.now() - 3 * 3600_000).toISOString(), readerStatus: 'connected', appVersion: '0.11.0', revoked: false },
     ],
     listDonations: () => [
       { deviceName: 'Foyer', campaignTitle: 'General Fund', amountMinor: 10_00, refundedMinor: 0, currency: 'USD', kind: 'one_time', status: 'succeeded', createdAt: new Date().toISOString() },
@@ -390,6 +390,7 @@ test('kiosks leads with what needs attention', async () => {
   const text = r.ok ? r.text : '';
   assert.match(text, /1 of 2 need attention/);
   assert.match(text, /Foyer — online, reader connected, v0\.12\.0/);
+  // It was connected when the tablet last spoke, three hours ago. That is no longer known.
   assert.match(text, /Hall — OFFLINE \(last seen 3h ago\), reader NOT CONNECTED, v0\.11\.0/);
   assert.equal(r.ok && r.followUp, undefined);
 });

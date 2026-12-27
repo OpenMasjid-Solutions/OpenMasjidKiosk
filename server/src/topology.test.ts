@@ -10,7 +10,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { hashPassword, hashPin } from './auth';
 import { Store, type Device } from './store';
-import { READER_OFFLINE_DEBOUNCE_MS, buildTopology, type ReaderWatch } from './topology';
+import { READER_OFFLINE_DEBOUNCE_MS, buildTopology, readerStatusNow, type ReaderWatch } from './topology';
 import { SECRET, boot, call, sessionCookie, shutDown } from './testing/harness';
 
 after(shutDown);
@@ -88,6 +88,31 @@ test('a short drop does not show as offline; two minutes does', () => {
   // After a server restart nobody has seen it work, so nothing is held.
   assert.equal(reader({ readerStatus: 'not_connected' }, gone(1_000, false))![0], 'offline');
   assert.deepEqual(reader({ readerStatus: 'connecting' }), ['unknown', 'cannot-tell', null]);
+});
+
+test('an offline kiosk never says its reader is connected, on Kiosks as on the topology page', { timeout: 60_000 }, async () => {
+  for (const s of ['connected', 'ready', 'connecting', 'discovering', 'updating', 'error', 'not_connected', 'a newer word']) {
+    assert.equal(readerStatusNow(s, false), 'not_connected', s);
+    assert.equal(readerStatusNow(s, true), s);
+  }
+  for (const s of ['', 'none']) assert.equal(readerStatusNow(s, false), s, 'it never had one');
+
+  // The real list: two kiosks that last said "connected", one of them three hours ago.
+  const { port, dataDir } = await boot({
+    seed: (s) => {
+      s.setAdmin(hashPassword(PASSWORD));
+      for (const name of ['Quiet', 'Running']) {
+        s.updateHeartbeat(s.createDevice({ name, platform: 'android', tokenHash: name }).id, { readerStatus: 'connected', readerSerial: 'EX-1' });
+      }
+    },
+  });
+  const db = new Database(path.join(dataDir, 'kiosk.db'));
+  db.prepare("UPDATE devices SET last_seen = ? WHERE name = 'Quiet'").run(new Date(Date.now() - 3 * 3600_000).toISOString());
+  db.close();
+  const cookie = sessionCookie(await call(port, 'POST', '/api/login', {}, { password: PASSWORD })) ?? '';
+  const { devices: list } = (await call(port, 'GET', '/api/admin/devices', { cookie })).json.data as { devices: (Device & { online: boolean })[] };
+  const said = Object.fromEntries(list.map((d) => [d.name, [d.online, d.readerStatus]]));
+  assert.deepEqual(said, { Quiet: [false, 'not_connected'], Running: [true, 'connected'] });
 });
 
 test('manifest.yaml provides topology and giving-stats, and consumes students/billing and donations/appeals', () => {

@@ -770,3 +770,15 @@ test('a per-account Location is kept separately from the primary one', () => {
   assert.equal(s.getLocation(), null);
   assert.equal(s.getLocation('acct_123')?.id, 'tml_second', 'a second account keeps its own');
 });
+
+test('manifest.yaml: every alert is described in whole sentences that fit OpenMasjidOS', () => {
+  // OpenMasjidOS cuts a description at 200 characters, wherever that falls.
+  const yaml = readFileSync(new URL('../../manifest.yaml', import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+  const block = yaml.slice(yaml.indexOf('\nalerts:\n'), yaml.indexOf('\ncommands:\n'));
+  const found = [...block.matchAll(/^ {2}- id: (\S+)\n {4}label: .+\n {4}description: (.+)$/gm)];
+  assert.deepEqual(found.map((m) => m[1]).sort(), [...ALERT_IDS].sort());
+  for (const [, id, text] of found) {
+    assert.ok(text.length <= 190, `${id} is ${text.length} characters`);
+    assert.match(text, /^[A-Z].*\.$/, id);
+  }
+});

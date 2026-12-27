@@ -50,7 +50,7 @@ import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply
 import { TabletUpdates, UPDATE_STEPS, versionNewer } from './tablet-updates';
 import { blockedOverTunnel } from './tunnel';
 import { fetchAppealList, syncAppeals, type AppealAnswer } from './shared-appeals';
-import { READER_OFFLINE_DEBOUNCE_MS, buildTopology, type ReaderWatch } from './topology';
+import { READER_OFFLINE_DEBOUNCE_MS, buildTopology, readerStatusNow, type ReaderWatch } from './topology';
 import { CSV_BOM, donationCsvRows, toCsv } from './csv';
 import { formatCalendarDate, formatDate, formatDateTime, isValidTimeZone } from './dates';
 import { formatMoney as formatMoneyIn, isKnownCurrency } from './money';
@@ -1493,15 +1493,19 @@ async function main(): Promise<void> {
   // Kiosks heartbeat every ~10s; treat one as offline after ~3 missed beats (+ a little slack for
   // jitter) so a fallen/unplugged tablet shows offline in the admin panel within ~35s, not minutes.
   // ONLINE_MS is module-level (top of file) so the WhatsApp `kiosks` command uses the same window.
-  const deviceView = (d: Device) => ({
-    ...d,
-    online: !!d.lastSeen && Date.now() - Date.parse(d.lastSeen) < ONLINE_MS,
-    remoteScreen: said.get(d.id)?.remoteScreen ?? '',
-    playProtect: said.get(d.id)?.playProtect ?? '',
-    isDeviceOwner: said.get(d.id)?.isDeviceOwner ?? null,
-    fullControl: said.get(d.id)?.fullControl ?? '',
-    update: updates.state(d.id),
-  });
+  const deviceView = (d: Device) => {
+    const online = !!d.lastSeen && Date.now() - Date.parse(d.lastSeen) < ONLINE_MS;
+    return {
+      ...d,
+      online,
+      readerStatus: readerStatusNow(d.readerStatus, online),
+      remoteScreen: said.get(d.id)?.remoteScreen ?? '',
+      playProtect: said.get(d.id)?.playProtect ?? '',
+      isDeviceOwner: said.get(d.id)?.isDeviceOwner ?? null,
+      fullControl: said.get(d.id)?.fullControl ?? '',
+      update: updates.state(d.id),
+    };
+  };
   /** What each running kiosk last said about itself. In memory: it says it all again within seconds.
    *  Missing values = an older kiosk app. */
   const said = new Map<string, Pick<z.infer<typeof HeartbeatBody>, 'remoteScreen' | 'playProtect' | 'isDeviceOwner' | 'fullControl' | 'remoteTyping'>>();

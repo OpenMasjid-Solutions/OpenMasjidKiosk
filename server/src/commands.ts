@@ -31,6 +31,7 @@
  * in a comment.
  */
 import crypto from 'node:crypto';
+import { readerStatusNow } from './topology';
 import { DEFAULT_CLOCK, formatTime, isValidTimeZone, sameDay, startOfDay, ymdIn, type ClockSettings } from './dates';
 
 /** Reply promptly — the platform gives up at 10s and a volunteer is watching a chat window. */
@@ -429,7 +430,7 @@ export function buildCommands(deps: CommandDeps): KioskCommand[] {
           const seen = Date.parse(d.lastSeen);
           const online = Number.isFinite(seen) && now - seen < onlineWithinMs;
           const state = online ? 'online' : `OFFLINE (last seen ${agoShort(d.lastSeen, now)})`;
-          return `${d.name || 'Kiosk'} — ${state}, ${readerWords(d.readerStatus)}, v${d.appVersion || '?'}`;
+          return `${d.name || 'Kiosk'} — ${state}, ${readerWords(readerStatusNow(d.readerStatus, online))}, v${d.appVersion || '?'}`;
         });
         // Lead with the count that matters, so the answer is useful even if the list is long.
         const bad = devices.filter((d) => {
