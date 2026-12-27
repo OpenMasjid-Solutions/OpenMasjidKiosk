@@ -23,20 +23,59 @@ export interface Route {
   /** The appeal being edited (or "new"), else ''. The editor is a page of its own that opens in its own
    *  browser tab, so its address has to survive a fresh load. */
   campaignId: string;
+  /** The kiosk to show (#kiosks/<id>), else ''. */
+  kioskId: string;
+  /** The part of the page to show (#settings/payments), else ''. */
+  section: string;
 }
+
+const NOWHERE: Route = { tab: 'dashboard', monthly: false, campaignId: '', kioskId: '', section: '' };
+
+/** decodeURIComponent, with '' for a cut-off link ("%") instead of a crash. */
+const decoded = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return '';
+  }
+};
 
 /** Anything unknown is the dashboard. */
 export function panelRoute(hash: string): Route {
   const h = hash.replace(/^#/, '');
   const editing = /^campaign\/(.+)$/.exec(h);
-  if (editing) {
-    try {
-      return { tab: 'appeals', monthly: false, campaignId: decodeURIComponent(editing[1]) };
-    } catch {
-      return { tab: 'appeals', monthly: false, campaignId: '' }; // a cut-off link ("%"): the list, not a crash
-    }
-  }
-  const [id, sub] = (MOVED.get(h) ?? h).split('/');
+  if (editing) return { ...NOWHERE, tab: 'appeals', campaignId: decoded(editing[1]) };
+  const [id, sub = ''] = (MOVED.get(h) ?? h).split('/');
   const tab = TAB_IDS.includes(id) ? (id as Tab) : 'dashboard';
-  return { tab, monthly: tab === 'donations' && sub === 'monthly', campaignId: '' };
+  // Pairing over the internet is on Kiosks here, while every other app has it in Settings.
+  if (tab === 'settings' && sub === 'remote') return { ...NOWHERE, tab: 'kiosks', section: 'remote' };
+  return {
+    ...NOWHERE,
+    tab,
+    monthly: tab === 'donations' && sub === 'monthly',
+    kioskId: tab === 'kiosks' ? decoded(sub) : '',
+    section: tab === 'settings' ? sub : '',
+  };
+}
+
+/** What a jump link asks to have ready. It is only ever pointed at: a person still presses the button. */
+export type Ready = '' | 'flash' | 'pair';
+
+/**
+ * A jump link from OpenMasjidOS or another app: "/?go=kiosks&item=<id>&open=flash". Links use the query
+ * because "#omos=" has the hash. The panel then moves to the same page's "#…" address, which is
+ * `address` here, so a refresh or a bookmark can't open anything twice. null when it isn't one.
+ */
+export function jumpLink(search: string): { address: string; route: Route; ready: Ready } | null {
+  const q = new URLSearchParams(search);
+  const go = q.get('go');
+  if (go === null) return null;
+  const item = q.get('item') ?? '';
+  const open = q.get('open');
+  for (const k of ['go', 'item', 'open']) q.delete(k);
+  let hash = /^[\w/-]+$/.test(go) ? `#${go}` : '#dashboard';
+  if (item && go === 'kiosks') hash = `#kiosks/${encodeURIComponent(item)}`;
+  if (item && go === 'appeals') hash = `#campaign/${encodeURIComponent(item)}`;
+  const ready = go !== 'kiosks' ? '' : open === 'pair' ? 'pair' : open === 'flash' && item ? 'flash' : '';
+  return { address: (q.size ? `?${q}` : '') + hash, route: panelRoute(hash), ready };
 }

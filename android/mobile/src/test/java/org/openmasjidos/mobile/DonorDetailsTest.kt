@@ -103,7 +103,7 @@ class DonorDetailsTest {
         for (amount in listOf(25_000L, 25_001L)) {
             vm.resetCollect()
             vm.takePayment(amount)
-            assertEquals(Collect.Details(amount), vm.collect.value)
+            assertEquals(Collect.Details(amount, CONFIG.campaigns[0]), vm.collect.value)
         }
     }
 
@@ -136,6 +136,15 @@ class DonorDetailsTest {
         reader(ReaderConn.Connected)
         vm.submitDetails("Aisha", "a@b.co")
         assertWentAhead()
+    }
+
+    @Test fun `a fund that goes away while the details are typed keeps the gift`() {
+        vm.takePayment(25_000)
+        onStore { saveConfig(CONFIG.copy(version = 2, campaigns = listOf(CONFIG.campaigns[1]))) }
+        waitUntil("the new config") { vm.campaigns.value.size == 1 }
+        assertEquals("on", (vm.collect.value as Collect.Details).campaign.id)
+        vm.submitDetails("Aisha", "a@")
+        assertEquals("on", (vm.collect.value as Collect.Details).campaign.id)
     }
 
     @Test fun `details sent from any other step start nothing`() {

@@ -67,6 +67,7 @@ import {
 } from './contrast';
 import { factor, formatMoney, symbolFor, toMajorStr, toMinor } from './money';
 import { ResultLine, safeImageUrl, Skeleton, Toggle, useClock } from './ui';
+import { InheritedField } from './inherited';
 import { OsText } from './osLink';
 import { MismatchText, TuitionStatusLine, useTuitionLink } from './tuition';
 import { okToLeave, setUnsaved } from './unsaved';
@@ -412,10 +413,9 @@ function GlobalSettingsCard() {
         )
       ) : (
         <>
-          <div className="field">
-            <label className="label" htmlFor="g-masjid">Masjid name</label>
+          <InheritedField id="g-masjid" label="Masjid name" value={masjidName} inherited={loaded.inheritedMasjidName} onChange={setMasjidName}>
             <input id="g-masjid" className="input" value={masjidName} maxLength={160} placeholder="Al-Noor Masjid" onChange={(e) => setMasjidName(e.target.value)} />
-          </div>
+          </InheritedField>
 
           <div className="field">
             <label className="label" htmlFor="g-footer">Bottom tagline</label>

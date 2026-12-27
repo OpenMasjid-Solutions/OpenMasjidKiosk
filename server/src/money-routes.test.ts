@@ -16,6 +16,7 @@ let port = 0;
 let admin: { cookie: string };
 let deviceId = '';
 let appeal = '';
+let hidden = '';
 const gifts: string[] = []; // donations of $100, one per refund test
 
 /** A tuition payment whose family we know, charged or about to be. */
@@ -33,6 +34,7 @@ before(async () => {
       store.setFabricStripeChoice('acct');
       deviceId = store.createDevice({ name: 'Foyer', platform: 'android', tokenHash: store.hashDeviceToken(TOKEN) }).id;
       appeal = store.createCampaign({ title: 'General fund', monthlyEnabled: true, presetsMinor: [1000, 2000, 5000, 10_000, 20_000, 50_000] } as never).id;
+      hidden = store.createCampaign({ title: 'Last year', live: false } as never).id;
       for (let i = 0; i < 6; i++) {
         const pi = `pi_gift${i}`;
         intent(pi, { status: 'succeeded' });
@@ -117,6 +119,25 @@ test('a refund made in the Stripe dashboard is recorded, not repeated', slow, as
   assert.equal(givenBack(5), 5000);
   // It shows as given back now, so there is $50 left to refund if that is what they want.
   assert.equal(recorded(await refund(5, { attempt: 'attempt-0002' })), 10_000);
+});
+
+// ── Which appeal ──
+test('a gift for an appeal we don’t know, or a hidden one, is refused before Stripe hears of it', slow, async () => {
+  for (const campaignId of ['cmp_gone', 'don_7', hidden]) {
+    for (const manual of [false, true]) {
+      const r = await call(port, 'POST', '/api/kiosk/payment-intents', KIOSK, { amountMinor: 2000, campaignId, manual });
+      assert.equal(r.status, 400, `${campaignId}: ${r.text}`);
+      assert.equal(r.json.error, 'That appeal isn’t available.');
+    }
+  }
+  assert.deepEqual(stripe.calls, []);
+});
+
+test('a tablet too old to name an appeal still gives to the main one', slow, async () => {
+  for (const named of [{}, { campaignId: '' }, { campaignId: ' ' }]) {
+    const r = await call(port, 'POST', '/api/kiosk/payment-intents', KIOSK, { amountMinor: 2000, ...named });
+    assert.equal(r.status, 200, r.text);
+  }
 });
 
 // ── Monthly ──

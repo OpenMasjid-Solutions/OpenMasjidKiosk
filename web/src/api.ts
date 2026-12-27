@@ -355,7 +355,7 @@ export interface MasjidAddress {
   country: string;
 }
 
-/** The masjid details the platform injects no profile for — this app collects them itself. `logo`
+/** The masjid details typed into this app. `logo`
  *  + the contact fields are optional and only used on the emailed donation receipt. The clock
  *  settings are what every date on screen, on a receipt and in the CSV is formatted with — the
  *  masjid's, never the viewer's device (app UI spec §10). */
@@ -371,6 +371,9 @@ export interface Masjid {
   clock24h: boolean;
   /** −3..3 days, for a masjid whose Hijri date follows a local sighting. */
   hijriOffset: number;
+  /** What OpenMasjidOS says, or null. The fields above are only ever what was typed here ('' = nothing),
+   *  so a form can show this without saving it as ours. */
+  inherited: { name: string; address: string; email: string; phone: string; website: string; timeZone: string; currency: string } | null;
 }
 
 /** Non-secret facts about a set of Stripe keys. `publishableKey` is safe to expose; the
@@ -763,7 +766,9 @@ export type CampaignType = 'donation' | 'zakat' | 'tuition';
 export interface GivingSettings {
   giving: GivingConfig;
   currency: string;
+  /** Typed here; '' = the inherited one is used. */
   masjidName: string;
+  inheritedMasjidName: string;
 }
 
 /** Fields the designer can save (all optional — send only what changed). */

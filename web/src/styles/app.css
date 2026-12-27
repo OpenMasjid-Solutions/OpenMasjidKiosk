@@ -105,6 +105,9 @@ html[dir="rtl"] { --align-start: right; --align-end: left; text-align: right; }
   box-shadow: inset 0 0 240px 80px var(--scene-vignette);
 }
 
+/* The plain background is the page's own colour, and nothing drawn on it. */
+[data-wallpaper="none"] .scene { display: none; }
+
 /* ── Shell + top bar ──────────────────────────────────────────────────────── */
 .shell { min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; }
 .topbar {
@@ -581,6 +584,11 @@ html[dir="rtl"] { --align-start: right; --align-end: left; text-align: right; }
 
 /* One kiosk in the fleet list. */
 .device-row { padding: 0.9rem 1rem; display: flex; flex-direction: column; gap: 0.7rem; }
+/* What a jump link opened. Its outline says "this one", so focus needs no second ring. */
+.device-row--found { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.jump-target:focus:not(.device-row--found) { outline: none; }
+.inherited { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.6rem; }
+.inherited__value { font-weight: 600; overflow-wrap: anywhere; }
 .device-row__head { display: flex; align-items: flex-start; gap: 0.6rem; }
 .device-row__head .status-dot { margin-block-start: 0.5rem; }
 .device-row__id { min-width: 0; display: flex; flex-direction: column; gap: 0.15rem; }

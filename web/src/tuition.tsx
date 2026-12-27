@@ -5,6 +5,7 @@
 // appeals list, the dashboard and Settings. One set of words, so they never disagree.
 import { useEffect, useState } from 'react';
 import { getTuitionLink, type TuitionLink } from './api';
+import { appUrl, OutLink } from './osLink';
 import { ResultLine } from './ui';
 
 /** Asked when it is first needed, and again each time the admin comes back to this tab, which is when
@@ -44,6 +45,8 @@ export function tuitionStatus(l: TuitionLink): string {
   }
 }
 
+const studentsPayments = () => appUrl('students', '/?go=settings/payments');
+
 const NEXT: Record<TuitionLink['state'], string> = {
   ready: '',
   off: 'Kiosks hide this appeal until tuition is switched on there.',
@@ -59,6 +62,7 @@ export function TuitionStatusLine({ link }: { link: TuitionLink }) {
     <ResultLine ok={ok} live={false}>
       OpenMasjid Students: {tuitionStatus(link)}
       {ok ? '' : `. ${NEXT[link.state]}`}
+      {link.state === 'off' && <> <OutLink href={studentsPayments()}>Open its payment settings</OutLink></>}
     </ResultLine>
   );
 }
@@ -70,7 +74,7 @@ export function MismatchText({ link }: { link: TuitionLink }) {
       <b>Tuition is going to a different Stripe account.</b> Kiosks take it with{' '}
       {link.accountLabel ? <>“<bdi>{link.accountLabel}</bdi>”</> : 'the card reader’s account'}, but OpenMasjid Students uses{' '}
       {link.studentsAccountLabel ? <>“<bdi>{link.studentsAccountLabel}</bdi>”</> : 'another one'}. Choose the same account in
-      both: here in <a href="#settings">Settings</a>, or in OpenMasjid Students.
+      both: here in <a href="#settings">Settings</a>, or in <OutLink href={studentsPayments()}>OpenMasjid Students</OutLink>.
     </>
   );
 }

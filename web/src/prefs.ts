@@ -20,7 +20,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { withBase } from './base';
 import { ACCENT_PROPS, accentVars, DEFAULT_ACCENT, isAccentId } from './accents';
-import { isRtlLang, isWallpaperId } from './appearance';
+import { appearancePatch, isRtlLang, isWallpaperId, normTheme, type OmosAppearance } from './appearance';
 
 export interface Prefs {
   theme: 'system' | 'dark' | 'light';
@@ -88,40 +88,11 @@ export function applyDir(lang: string): void {
   document.documentElement.setAttribute('dir', dir);
 }
 
-const THEME_VALUES = ['system', 'dark', 'light'] as const;
-function normTheme(v: unknown): Prefs['theme'] {
-  return (THEME_VALUES as readonly string[]).includes(String(v)) ? (v as Prefs['theme']) : 'system';
-}
-
-/** Appearance handed over by OpenMasjidOS. `logo` is read by App.tsx from the relay directly. */
-interface OmosAppearance {
-  theme?: unknown;
-  wallpaper?: unknown;
-  wallpaperImage?: unknown;
-  accent?: unknown;
-  lang?: unknown;
-}
-
-function appearancePatch(p: OmosAppearance): Partial<Prefs> {
-  const out: Partial<Prefs> = {};
-  if (p.theme != null) out.theme = normTheme(p.theme);
-  if (isWallpaperId(p.wallpaper)) out.wallpaper = p.wallpaper;
-  // An unknown accent is the DEFAULT accent, not "leave whatever we had" — the dashboard is saying
-  // what it looks like now, and it never sends one we would have to guess about.
-  if (p.accent != null) out.accent = isAccentId(p.accent) ? p.accent : DEFAULT_ACCENT;
-  if (typeof p.lang === 'string' && /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(p.lang)) out.lang = p.lang;
-  // wallpaperImage is stored AS-IS — the OpenMasjidOS admin types a full image URL, exactly as in the
-  // other apps; no proxy. The Scene sanitizes it before use (safeImageUrl: http(s)/data:image only,
-  // nothing that could break out of url("…")).
-  if (typeof p.wallpaperImage === 'string') out.wallpaperImage = p.wallpaperImage;
-  return out;
-}
-
 /** Read the `#omos=…` fragment (base64url JSON of UTF-8), then take it — and only it — out of the
  *  address bar. The rest of the hash is this panel's router (#settings, #campaign/<id>), so it
  *  stays: a dashboard deep link like `#settings&omos=…` must still land on Settings. */
 function readOmosFragment(): OmosAppearance | null {
-  const m = /[#&]omos=([A-Za-z0-9_-]+)/.exec(location.hash);
+  const m = /[#&]omos=([A-Za-z0-9_-]*)/.exec(location.hash); // a damaged one still has to go
   if (!m) return null;
   let parsed: OmosAppearance | null = null;
   try {
@@ -209,6 +180,12 @@ export const prefsStore = {
       state = { ...state, ...appearancePatch(omos), followOmos: true };
       persist();
     }
+    // A link into a tab that is already open brings a new fragment and no page load. This listener is
+    // added before the panel's own, so its router never sees the "omos=" part.
+    window.addEventListener('hashchange', () => {
+      const next = readOmosFragment();
+      if (next) prefsStore.patch({ ...appearancePatch(next), followOmos: true });
+    });
     applyTheme(state.theme);
     applyWallpaper(state.wallpaper);
     applyAccent(state.accent);

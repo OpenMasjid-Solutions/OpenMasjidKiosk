@@ -198,8 +198,8 @@ export async function listLocations(secretKey: string): Promise<TerminalLocation
   return res.data.map(toView);
 }
 
-/** Create a Terminal Location (named after the masjid; address entered by the admin — the
- *  platform injects no profile). country is required by Stripe. */
+/** Create a Terminal Location (named after the masjid; address entered by the admin:
+ *  OpenMasjidOS has it only as one line of text). country is required by Stripe. */
 export async function createLocation(secretKey: string, displayName: string, address: TerminalAddressInput): Promise<TerminalLocationView> {
   const loc = await client(secretKey).terminal.locations.create({
     display_name: displayName,

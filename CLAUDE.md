@@ -376,9 +376,9 @@ Follow BUILDING_AN_APP.md §7 exactly; Donations is the working example.
 Use the official **Stripe Terminal Android SDK** on the tablet and the **`stripe`** Node SDK on the server (pinned versions, fixed API version). The M2 is a Bluetooth-LE reader that on Android also supports **USB** — support **both**, selectable in the app's reader settings.
 
 - **Connection tokens:** the app's `ConnectionTokenProvider` calls `POST /api/kiosk/connection-token` (device token auth); the server mints it via Stripe with the secret key. This is the only credential the tablet ever gets, and it's short-lived by design.
-- **Location:** Terminal readers must connect with a `locationId`. On first Payments setup the server ensures a Terminal **Location** exists (named after the masjid, address entered by the admin — remember: the platform injects no profile) and hands its id to kiosks. Admin can pick an existing Location instead.
+- **Location:** Terminal readers must connect with a `locationId`. On first Payments setup the server ensures a Terminal **Location** exists (named after the masjid, address entered by the admin; OpenMasjidOS's free-text address is only shown beside the boxes, never sent) and hands its id to kiosks. Admin can pick an existing Location instead.
 - **One-time donation flow:**
-  1. Kiosk → `POST /api/kiosk/payment-intents` `{amountMinor, campaignId?, monthly?, manual?, coverFees?, donorName?, donorEmail?, idempotencyKey?}` — the real `PaymentIntentBody` schema in `index.ts`. **There is no `oneTime` field** (this line used to claim one): one-time is simply `monthly` absent, and because zod strips unknown keys, a client written from the old sketch that sent `{oneTime: false}` got a one-time donation *silently* — the donor charged once, no Subscription, and no error to notice. The server validates the amount against **that campaign's** presets/custom bounds (`isAllowedAmountForCampaign` — never trust client amounts, integer minor units only), computes cover-fees itself, and refuses a `tuition` campaign outright so a crafted tablet can't mint a tuition charge as a plain donation.
+  1. Kiosk → `POST /api/kiosk/payment-intents` `{amountMinor, campaignId?, monthly?, manual?, coverFees?, donorName?, donorEmail?, idempotencyKey?}` — the real `PaymentIntentBody` schema in `index.ts`. **There is no `oneTime` field** (this line used to claim one): one-time is simply `monthly` absent, and because zod strips unknown keys, a client written from the old sketch that sent `{oneTime: false}` got a one-time donation *silently* — the donor charged once, no Subscription, and no error to notice. The server validates the amount against **that campaign's** presets/custom bounds (`isAllowedAmountForCampaign` — never trust client amounts, integer minor units only), computes cover-fees itself, and refuses a `tuition` campaign outright so a crafted tablet can't mint a tuition charge as a plain donation. **Only a missing or blank `campaignId` means the main appeal**; one it doesn't know, or a hidden one, is a 400, and the tablet (`Local.giftCampaign`) and phone (`Collect.Details.campaign`) hold the chosen appeal until the gift ends. Never fall back to another appeal for a donor.
   2. Server creates the PaymentIntent on the **campaign's** Stripe account (its own, or the primary) with `payment_method_types: ['card_present']` and `capture_method: 'manual'`, and returns the client secret. **Keyed entry is a second path** — `manual: true` → `createCardPaymentIntent`, `payment_method_types: ['card']`, also `capture_method: 'manual'` (so the server captures it in `/complete` exactly as it does a reader payment, and a lost `/complete` leaves only an authorisation Stripe releases), the card typed into Stripe.js inside `ManualCardWebView` (`assets/kioskpay.html`), never a browser, because a device-owner Lock Task kiosk allow-lists only our package. The tablet falls back to it automatically when no reader is connected.
   3. App: `retrievePaymentIntent` → `collectPaymentMethod` (reader prompts tap/insert/swipe) → `confirmPaymentIntent`.
   4. App → `POST /api/kiosk/payment-intents/:id/complete`; **server retrieves the PI from Stripe**, captures it if `requires_capture`, verifies `succeeded`, records the donation, fires the notification, and returns the outcome the kiosk displays. Failures/cancellations are recorded as such and shown kindly ("Card didn't read — let's try again"). **No answer is not a failure.** `/complete` answers 503 when it couldn't ask Stripe; the tablet and the phone write the payment id down *before* asking (`KioskRepository.finishDonation`), tell the donor not to pay again, and keep asking (`retryUnfinished`) until there is a definite answer. The server deliberately does not sweep up and capture every `requires_capture` intent: it could charge a donor who was told "no charge" and paid again. **Once the card is read it is too late to cancel** (`PaymentController.confirming`): `cancelGiving`, `selectCampaign` and `paymentsBlocked()` must all respect it.
@@ -456,6 +456,11 @@ The tab is the URL hash and people bookmark it. `web/src/routes.ts` says what ea
 ones included (`#devices`, `#giving`, `#campaigns`, `#analytics`, `#recurring`); `panel-routes.test.ts` pins
 them. **On screen a campaign is an "appeal"** and recurring is "monthly", as in every OpenMasjid app; code,
 API, database and the saved `{campaign}` variable keep their names.
+
+**Jump links into the panel** are `/?go=<page>&item=<id>&open=<what>` (`jumpLink` in `routes.ts`), in the query
+because `#omos=` has the hash. The panel swaps them for the same page's `#` address once signed in. **They only
+show and focus, never act**: `open=flash` points at Identify, `open=pair` at Add a kiosk, and a person presses it.
+Links out to another app are `appUrl()`: OpenMasjidOS's `/open/<app>?to=…`.
 
 **Links to OpenMasjidOS** go through `osLink.tsx`: `<OsText>` turns "OpenMasjidOS → Settings → Payments" (Email,
 WhatsApp, Remote access) in any sentence into a link, and plain words when standalone. `/api/app` gives its
@@ -950,7 +955,8 @@ before the first frame. Its three tables are generated at build time from `web/s
 `web/src/appearance.ts` by `vite.config.ts` — never hand-copy them (`prepaint.test.ts` runs the real
 script). `web/src/prefs.ts` then owns the live look and polls our same-origin relay of
 `/api/public/appearance`; the relay rewrites the platform's `logo` to our own `GET /api/public/logo`
-(a fixed-URL, size-capped, raster-only proxy). The fragment is attacker-craftable: every value is
+(a fixed-URL, size-capped, raster-only proxy). A real answer that names no wallpaper means `none`, one flat
+color; our relay's `{}` means it couldn't ask, and changes nothing (`appearancePatch`). The fragment is attacker-craftable: every value is
 checked against a fixed list (`isAccentId` is an own-property check — `ACCENTS['toString']` exists).
 
 **The five accents carry their ink (§3), and light theme needs one more step.** `accents.ts` holds
@@ -996,6 +1002,12 @@ masjid details (`timeZone`, `clock24h`, `hijriOffset`; locale `en-<country>`). N
 `toLocaleString()` with the browser's locale, never `dateStyle` + `timeZoneName` (that combination
 throws — it is why every receipt used to print a raw ISO string). A zone-less `YYYY-MM-DD` goes
 through `formatCalendarDate`, never `new Date()`.
+
+**Masjid details from OpenMasjidOS** (`GET /api/fabric/masjid`, `parseMasjidProfile`). The last good copy is kept
+apart (`os_masjid`) and only fills name, email, phone and website left blank here: `getMasjid()` is the filled one,
+`getOwnMasjid()` what was typed. A form must show an inherited value without saving it (`InheritedField`), or it
+stops following. Address, time zone and currency are never inherited on a running install; the currency is copied
+once, on a brand-new one (`adoptCurrencyOnFirstSetup`).
 
 **Money (§10).** `formatMoney` on all three surfaces uses `Intl.NumberFormat` (`java.text.NumberFormat`
 on Android) in the masjid locale with STRIPE'S decimals, never ICU's (ICU gives PKR 0 decimals). A row is formatted in its own currency.

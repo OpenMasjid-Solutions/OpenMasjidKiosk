@@ -19,6 +19,7 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useMemo,
   useState,
   type FormEvent,
   type ReactNode,
@@ -53,11 +54,13 @@ import {
   type Session,
 } from './api';
 import { withBase, stripBase } from './base';
+import type { KioskJump } from './devices';
+import { bringIntoView } from './jump';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock } from './locale';
 import { pairLink } from './osAddress';
 import { osUrl, setDashboardUrl } from './osLink';
 import { resolveTheme, useOmosAppearanceSync, useOmosLogo, usePrefs, useReadableTheme } from './prefs';
-import { panelRoute, type Tab } from './routes';
+import { jumpLink, panelRoute, type Ready, type Route, type Tab } from './routes';
 import { ServerAddress } from './serverAddress';
 import { tuitionStatus, useTuitionLink } from './tuition';
 import { Brand, Clock, Crescent, ProfileMenu, ResultLine, Scene, Skeleton } from './ui';
@@ -334,7 +337,15 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
   const embedded = !!app?.embedded;
   // Where we are lives in the URL hash, so the profile menu's "Settings" (→ #settings), the brand
   // mark (→ #dashboard), refresh/back and an old bookmark all land in the right place.
-  const [{ tab, monthly, campaignId }, setRoute] = useState(() => panelRoute(location.hash));
+  // A jump link ("?go=…") is turned into the same page's own address once someone is signed in.
+  const [jump] = useState(() => jumpLink(location.search));
+  const [{ route, ready }, setPlace] = useState<{ route: Route; ready: Ready }>(() => jump ?? { route: panelRoute(location.hash), ready: '' });
+  const setRoute = (to: Route) => setPlace({ route: to, ready: '' });
+  const { tab, monthly, campaignId } = route;
+  useEffect(() => {
+    if (jump) history.replaceState(history.state, '', location.pathname + jump.address);
+  }, [jump]);
+  const kioskJump = useMemo(() => ({ kioskId: route.kioskId, remote: route.section === 'remote', ready }), [route, ready]);
   const [kiosks, setKiosks] = useState(0);
   useEffect(() => {
     const onHash = (e: HashChangeEvent) => {
@@ -355,7 +366,7 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
 
   // The masjid's clock, loaded as soon as someone is signed in — every date on every tab waits on it
   // (components re-render through useClock when it lands). The zone is empty only until the first
-  // sign-in, and then this computer's zone is SAVED as the masjid's, once: visibly, on Settings →
+  // sign-in, and then OpenMasjidOS's zone, else this computer's, is SAVED as ours, once: visibly, on Settings →
   // Payments → Masjid details, where it can be changed. From then on the browser has no say, so a
   // trustee checking in from abroad sees the masjid's times, not their hotel's. If any of this
   // fails, the defaults stand and dates still render — just in this device's zone, as before.
@@ -364,8 +375,8 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
       try {
         const m = await getMasjid();
         applyMasjidClock(m);
-        const zone = deviceTimeZone();
-        if (!m.timeZone && !zoneSuggested && isValidTimeZone(zone)) {
+        const zone = [m.inherited?.timeZone ?? '', deviceTimeZone()].find(isValidTimeZone);
+        if (!m.timeZone && !zoneSuggested && zone) {
           zoneSuggested = true;
           applyMasjidClock(await saveMasjid({ timeZone: zone }));
         }
@@ -429,10 +440,10 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
         <SectionBoundary key={campaignId ? `campaign/${campaignId}` : `${tab}${monthly}`}>
           {campaignId && <CampaignEditorPage key={campaignId} campaignId={campaignId} />}
           {tab === 'dashboard' && <DashboardSection onSetup={openSetup} onKiosks={setKiosks} />}
-          {tab === 'kiosks' && <DevicesTab />}
+          {tab === 'kiosks' && <DevicesTab jump={kioskJump} />}
           {!campaignId && tab === 'appeals' && <CampaignsSection />}
           {tab === 'donations' && (monthly ? <PlansSection /> : <DonationsSection />)}
-          {tab === 'settings' && <SettingsTab app={app} session={session} embedded={embedded} />}
+          {tab === 'settings' && <SettingsTab app={app} session={session} embedded={embedded} route={route} />}
         </SectionBoundary>
       </main>
       <Dock tab={tab} go={go} />
@@ -443,10 +454,10 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
 // ── Kiosks tab ───────────────────────────────────────────────────────────────
 const openSetup = () => navigate('/new');
 
-function DevicesTab() {
+function DevicesTab({ jump }: { jump: KioskJump }) {
   return (
     <>
-      <DevicesSection />
+      <DevicesSection jump={jump} />
       <p className="hint devices-note">
         First time?{' '}
         <a href={withBase('/new')} onClick={(e) => { e.preventDefault(); openSetup(); }}>
@@ -468,7 +479,8 @@ function DevicesTab() {
  * as its first row, and its test follows every route the admin set up — so two panels with the same
  * heading and two test buttons of different reach became one of each.
  */
-function SettingsTab({ app, session, embedded }: { app: AppInfo | null; session: Session; embedded: boolean }) {
+function SettingsTab({ app, session, embedded, route }: { app: AppInfo | null; session: Session; embedded: boolean; route: Route }) {
+  useEffect(() => (route.section ? bringIntoView(() => document.getElementById(`settings-${route.section}`)) : undefined), [route]);
   const platform = session.sso.enabled
     ? session.sso.reachable
       ? 'Connected'
@@ -478,11 +490,13 @@ function SettingsTab({ app, session, embedded }: { app: AppInfo | null; session:
 
   return (
     <>
-      <SectionBoundary>
-        <PaymentsSection />
-      </SectionBoundary>
+      <div id="settings-payments" className="jump-target" tabIndex={-1} role="group" aria-label="Payments">
+        <SectionBoundary>
+          <PaymentsSection />
+        </SectionBoundary>
+      </div>
 
-      <section className="glass panel">
+      <section id="settings-advanced" className="glass panel jump-target" tabIndex={-1} aria-label="Account and platform">
         <div className="card-head">
           <ShieldCheck size={18} className="panel-ico" aria-hidden="true" />
           <div className="card-head__main">
@@ -512,13 +526,17 @@ function SettingsTab({ app, session, embedded }: { app: AppInfo | null; session:
         </div>
       </section>
 
-      <SectionBoundary>
-        <NotificationsSection />
-      </SectionBoundary>
+      <div id="settings-whatsapp" className="jump-target" tabIndex={-1} role="group" aria-label="Notifications">
+        <SectionBoundary>
+          <NotificationsSection />
+        </SectionBoundary>
+      </div>
 
-      <SectionBoundary>
-        <EmailReceiptSection />
-      </SectionBoundary>
+      <div id="settings-email" className="jump-target" tabIndex={-1} role="group" aria-label="Email receipts">
+        <SectionBoundary>
+          <EmailReceiptSection />
+        </SectionBoundary>
+      </div>
 
       <section className="glass panel">
         <div className="card-head">

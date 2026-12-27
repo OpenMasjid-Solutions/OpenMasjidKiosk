@@ -112,6 +112,43 @@ class DonorInfoThresholdTest {
         assertWentAhead(giving.step)
     }
 
+    private val shown get() = settle().let { vm.ui.value.activeCampaign!! }
+
+    /** The admin hides the appeal, and this kiosk hears about it. */
+    private fun lose(id: String, from: KioskConfig) {
+        val next = from.copy(version = 2, campaigns = from.campaigns.filter { it.id != id })
+        onStore { saveConfig(next) }
+        waitUntil("the new config") { vm.ui.value.config == next }
+    }
+
+    @Test fun `an appeal that goes away mid-gift stays the donor's until they are done`() {
+        val two = CONFIG.copy(namePolicy = "required", campaigns = CONFIG.campaigns + Campaign(id = "other", title = "Other", forceCoverFees = true))
+        start(two)
+        vm.selectCampaign("other")
+        vm.chooseAmount(5_000)
+        assertEquals(GivingStep.Details, giving.step)
+        lose("other", two)
+        assertEquals("other", shown.id)
+        // And the rules that follow are that appeal's, not the main one's.
+        vm.setCoverFees(false)
+        assertTrue(giving.coverFees)
+        vm.setDonorName("Aisha")
+        vm.submitDetails()
+        assertWentAhead(giving.step)
+        assertEquals("other", shown.id)
+        vm.cancelGiving()
+        assertEquals("the next donor gets what is there", "c", shown.id)
+    }
+
+    @Test fun `with nobody giving, a hidden appeal goes at once`() {
+        val two = CONFIG.copy(campaigns = CONFIG.campaigns + Campaign(id = "other", title = "Other"))
+        start(two)
+        vm.selectCampaign("other")
+        assertEquals("other", shown.id)
+        lose("other", two)
+        assertEquals("c", shown.id)
+    }
+
     @Test fun `giving by card after the large-gift suggestion still asks`() {
         start(CONFIG.copy(largeAmountThresholdMinor = 20_000, largeAmountNote = "Try a bank transfer"))
         assertEquals(GivingStep.LargeAmount, choose(25_000))

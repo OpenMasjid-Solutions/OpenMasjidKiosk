@@ -9,10 +9,10 @@
  * masjid's" (the app UI spec, §10): a trustee checking the donations log on holiday must not see
  * every gift shifted by their hotel's time zone, and "today's takings" must mean the masjid's today.
  * So every date on screen is formatted from these settings, which live with the masjid details on
- * the server (Settings → Payments → Masjid details) — the platform holds no masjid profile to ask.
+ * the server (Settings → Payments → Masjid details).
  *
  * The one place the browser is still consulted is as a STAND-IN while the setting is empty, which is
- * only ever the first sign-in: App.tsx then saves this computer's zone as the masjid's, visibly, on
+ * only ever the first sign-in: App.tsx then saves OpenMasjidOS's zone, or else this computer's, as the masjid's, visibly, on
  * the settings form, where it can be changed. From then on the browser has no say.
  *
  * REACT-FREE, like money.ts: the server's test run imports these modules directly. The React hook

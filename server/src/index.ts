@@ -19,7 +19,7 @@ import { config, ssoConfigured } from './config';
 import { makeLog } from './logger';
 import { MAX_ALERT_RECIPIENTS, Store, grossUpForFees, type Device, type DonationRecord, type EmailReceipt, type PlanRecord, type TuitionOutboxRow } from './store';
 import { COOKIE, cookieOptions, hashPassword, hashPin, makeDeviceToken, makePairingCode, makeToken, verifyPassword, verifyToken, SSO_SESSION_MS } from './auth';
-import { notify, probePlatform, platformUser, fetchAppearance, fetchPlatformLogo, relayedAppearance, fetchFabricStripe, fetchFabricStripeAccounts, clearFabricStripeCache, fetchFabricSite, cachedFabricSite, fabricEmail, fabricAlert, fabricWhatsApp, fabricWhatsAppGroup, fabricWhatsAppGroups, fabricWhatsAppSuspect, fabricWhatsAppStatus, fabricWhatsAppOutcome, clearWhatsAppCache, emailStatus, emailCanSend, type WhatsAppSuspectWindow } from './fabric';
+import { notify, probePlatform, platformUser, fetchAppearance, fetchPlatformLogo, relayedAppearance, fetchMasjidProfile, fetchFabricStripe, fetchFabricStripeAccounts, clearFabricStripeCache, fetchFabricSite, cachedFabricSite, fabricEmail, fabricAlert, fabricWhatsApp, fabricWhatsAppGroup, fabricWhatsAppGroups, fabricWhatsAppSuspect, fabricWhatsAppStatus, fabricWhatsAppOutcome, clearWhatsAppCache, emailStatus, emailCanSend, type WhatsAppSuspectWindow } from './fabric';
 import {
   ALERT_IDS,
   ALERT_META,
@@ -690,6 +690,28 @@ async function main(): Promise<void> {
     return { accounts: list ?? [], problem };
   };
 
+  /** Ask OpenMasjidOS for the masjid's details, at most once a minute. No answer changes nothing. */
+  let profileAt = 0;
+  let profileAsk: Promise<void> | null = null;
+  const refreshMasjidProfile = (): Promise<void> => {
+    if (!ssoConfigured() || Date.now() - profileAt < 60_000) return profileAsk ?? Promise.resolve();
+    profileAt = Date.now();
+    profileAsk = fetchMasjidProfile().then((p) => {
+      profileAsk = null;
+      if (!p) return;
+      store.setOsMasjid(p);
+      if (store.adoptCurrencyOnFirstSetup(p.currency)) log.info(`new install: currency set to ${p.currency}, from OpenMasjidOS`);
+    });
+    return profileAsk;
+  };
+
+  /** The masjid's details for the panel's forms: what was typed here, with OpenMasjidOS's beside it, so
+   *  a form can show an inherited value without ever saving it as ours. */
+  const masjidForPanel = async () => {
+    await refreshMasjidProfile();
+    return { ...store.getOwnMasjid(), inherited: store.getOsMasjid() };
+  };
+
   /** Non-secret Payments status for the admin screen (publishable keys + booleans only). */
   const paymentsStatus = async () => {
     const embedded = ssoConfigured();
@@ -697,6 +719,7 @@ async function main(): Promise<void> {
     const chosenId = store.getFabricStripeChoice();
     const chosen = embedded ? await fetchFabricStripe(chosenId) : null;
     const resolved = await resolveAccount();
+    const masjid = await masjidForPanel(); // before the currency, which a first answer may set
     return {
       embedded,
       fabric: { available: accounts.length > 0, accounts, problem, chosenId, status: chosen ? publicStripeStatus(chosen) : null },
@@ -704,7 +727,7 @@ async function main(): Promise<void> {
       resolved: resolved ? { source: resolved.source, label: resolved.label, ...publicStripeStatus(resolved.keys) } : null,
       currency: store.getCurrency(),
       location: store.getLocation(),
-      masjid: store.getMasjid(),
+      masjid,
       testMode: resolved ? stripeMode(resolved.keys) === 'test' : false,
     };
   };
@@ -765,7 +788,7 @@ async function main(): Promise<void> {
     return { data: { ...(await paymentsStatus()), rescaled } };
   });
 
-  // Masjid name + address — used to name/address the Terminal Location (platform injects none).
+  // Masjid name + address — used to name/address the Terminal Location.
   const AddressBody = z.object({
     line1: z.string().max(200).optional(),
     line2: z.string().max(200).optional(),
@@ -774,7 +797,7 @@ async function main(): Promise<void> {
     postalCode: z.string().max(40).optional(),
     country: z.string().max(2).optional(),
   });
-  app.get('/api/admin/masjid', { preHandler: requireAdmin }, async () => ({ data: store.getMasjid() }));
+  app.get('/api/admin/masjid', { preHandler: requireAdmin }, async () => ({ data: await masjidForPanel() }));
   app.put('/api/admin/masjid', { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = z
       .object({
@@ -803,7 +826,8 @@ async function main(): Promise<void> {
     if (!parsed.success) {
       return reply.code(400).send({ error: issueSentence(parsed.error, MASJID_FIELD_WORDS, 'We couldn’t save those details. Check each field and try again.') });
     }
-    return { data: store.setMasjid(parsed.data) };
+    store.setMasjid(parsed.data);
+    return { data: await masjidForPanel() };
   });
 
   // ── Emailed donation receipt (via the OpenMasjidOS Fabric email provider) ────
@@ -1709,9 +1733,11 @@ async function main(): Promise<void> {
   // ── Giving-screen designer (amounts/messages the kiosk shows) ────────────────
   // Everything here is pushed live: setGiving and setMasjid bump the config version, so paired
   // kiosks pick it up on their next heartbeat and re-render. Amounts are integer minor units.
-  app.get('/api/admin/giving', { preHandler: requireAdmin }, async () => ({
-    data: { giving: store.getGiving(), currency: store.getCurrency(), masjidName: store.getMasjid().name },
-  }));
+  const givingForPanel = async () => {
+    const { name, inherited } = await masjidForPanel();
+    return { giving: store.getGiving(), currency: store.getCurrency(), masjidName: name, inheritedMasjidName: inherited?.name ?? '' };
+  };
+  app.get('/api/admin/giving', { preHandler: requireAdmin }, async () => ({ data: await givingForPanel() }));
 
   const GivingBody = z
     .object({
@@ -1742,7 +1768,7 @@ async function main(): Promise<void> {
     const { masjidName, ...giving } = parsed.data;
     store.setGiving(giving); // sanitizes (≤6 presets, sane bounds, known policies) + bumps configVersion
     if (masjidName !== undefined) store.setMasjid({ name: masjidName.trim() }); // bumps the config when it changes
-    return { data: { giving: store.getGiving(), currency: store.getCurrency(), masjidName: store.getMasjid().name } };
+    return { data: await givingForPanel() };
   });
 
   // ── Campaigns (giving appeals shown as kiosk tabs) ───────────────────────────
@@ -3125,7 +3151,7 @@ ${body}
 
   const PaymentIntentBody = z.object({
     amountMinor: z.number().int().positive(),
-    // Which campaign (appeal) this donation is for. Omitted/invalid → the main campaign.
+    // Which campaign (appeal) this donation is for. Omitted → the main campaign (an old tablet).
     campaignId: z.string().max(120).optional(),
     donorName: z.string().trim().max(120).optional(),
     donorEmail: z.string().trim().max(200).optional(),
@@ -3154,9 +3180,11 @@ ${body}
     const donorEmail = (parsed.data.donorEmail ?? '').trim();
     const monthly = parsed.data.monthly === true;
     const manual = parsed.data.manual === true;
-    // Resolve the campaign (fall back to the main campaign for an old tablet or an unknown id).
-    const campaign = (parsed.data.campaignId ? store.getCampaign(parsed.data.campaignId) : null) ?? store.getMainCampaign();
-    if (!campaign) return reply.code(400).send({ error: 'Giving isn’t set up yet.' });
+    // Only a tablet too old to name an appeal gets the main one. A name we don't know is refused: the
+    // donor chose something else, and their gift must never go to an appeal they didn't choose.
+    const wanted = (parsed.data.campaignId ?? '').trim();
+    const campaign = wanted ? store.getCampaign(wanted) : store.getMainCampaign();
+    if (!campaign) return reply.code(400).send({ error: wanted ? 'That appeal isn’t available.' : 'Giving isn’t set up yet.' });
     if (!campaign.live && !campaign.isMain) return reply.code(400).send({ error: 'That appeal isn’t available.' });
     // A tuition appeal is NOT paid through the donation flow — it has its own Student ID → balance →
     // record-to-Students path (/api/kiosk/tuition/*). Reject it here so a crafted tablet can't mint a
@@ -4166,6 +4194,8 @@ ${body}
   // Fabric is absent or remote access is off, this stays "" and we behave exactly as a LAN app.
   await fetchFabricSite().catch(() => {});
   setInterval(() => { void fetchFabricSite(); }, 60_000).unref();
+  void refreshMasjidProfile();
+  setInterval(() => { void refreshMasjidProfile(); }, 10 * 60_000).unref();
   // Resolve any WhatsApp still reading `queued`. Cheap (at most one read per alert id) and only
   // useful when the Fabric is there at all.
   if (ssoConfigured()) {

@@ -23,7 +23,9 @@
  * identifiers (env vars, header, cookie, endpoints) are the shared contract — do not rename.
  */
 import { config } from './config';
+import { isValidTimeZone } from './dates';
 import { makeLog } from './logger';
+import { isKnownCurrency } from './money';
 
 const log = makeLog('fabric');
 
@@ -813,6 +815,56 @@ export async function fetchPlatformLogo(): Promise<{ contentType: string; body: 
     return null;
   } finally {
     clearTimeout(t);
+  }
+}
+
+// ── The masjid's own details, set once in OpenMasjidOS (Settings → Masjid profile) ──
+/** `GET /api/fabric/masjid`, as far as Kiosk uses it. '' = not set there. */
+export interface OsMasjid {
+  name: string;
+  /** One free-text address. Stripe wants separate boxes, so it is only ever shown, never sent. */
+  address: string;
+  email: string;
+  phone: string;
+  website: string;
+  timeZone: string;
+  /** Uppercase, or ''. */
+  currency: string;
+}
+
+/** The answer above, checked and capped. null for anything that isn't version 1 of it. */
+export function parseMasjidProfile(j: unknown): OsMasjid | null {
+  if (!j || typeof j !== 'object' || (j as { v?: unknown }).v !== 1) return null;
+  const o = j as Record<string, unknown>;
+  const text = (k: string, max: number) =>
+    typeof o[k] === 'string' ? (o[k] as string).replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max) : '';
+  const timeZone = text('timezone', 64);
+  const currency = text('currency', 8);
+  return {
+    name: text('name', 160),
+    address: text('address', 400),
+    email: text('email', 200),
+    phone: text('phone', 60),
+    website: text('website', 200),
+    timeZone: isValidTimeZone(timeZone) ? timeZone : '',
+    currency: isKnownCurrency(currency) ? currency.toUpperCase() : '',
+  };
+}
+
+/** null = nothing learned (standalone, an older OpenMasjidOS, or no answer): keep what we had. */
+export async function fetchMasjidProfile(): Promise<OsMasjid | null> {
+  if (!config.omosBaseUrl || !config.omosAppSecret) return null;
+  warnIfCleartextSecret();
+  try {
+    const res = await fetch(`${config.omosBaseUrl}/api/fabric/masjid`, {
+      headers: { 'x-openmasjid-app-secret': config.omosAppSecret },
+      signal: AbortSignal.timeout(4000),
+      redirect: 'error',
+    });
+    return res.ok ? parseMasjidProfile(await res.json()) : null;
+  } catch (err) {
+    log.debug(`masjid profile fetch failed: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
   }
 }
 

@@ -40,6 +40,7 @@ import {
   type WhatsAppPacing,
 } from './alerts';
 import type { Cred } from './auth';
+import type { OsMasjid } from './fabric';
 import { isValidTimeZone, localeForCountry, startOfDay, startOfMonth, type ClockSettings } from './dates';
 import { currencyDecimals, minorStep } from './stripe';
 
@@ -103,10 +104,9 @@ export interface MasjidInfo {
   /**
    * The masjid's clock — what every date a person reads is formatted in: the panel, receipts, the CSV,
    * WhatsApp replies, and "today's takings" (app UI spec §10: the masjid's time zone and 12/24-hour
-   * choice, never the device's, and never the container's, which is UTC). The platform holds no
-   * masjid profile, so the admin sets these here (Settings → Masjid details). An IANA zone, or ''
-   * until it is first set — the panel fills it from the admin's own computer on first sign-in, where
-   * it stays visible and changeable.
+   * choice, never the device's, and never the container's, which is UTC). An IANA zone, or '' until it
+   * is first set: on first sign-in the panel fills it from OpenMasjidOS, else from the admin's own
+   * computer. From then on it is Kiosk's, and never follows OpenMasjidOS by itself.
    */
   timeZone: string;
   clock24h: boolean;
@@ -1045,10 +1045,45 @@ export class Store {
     this.bumpConfigVersion(); // kiosks refetch config (locationId) when this changes
   }
 
-  /** Masjid name + address — used to name/address the Terminal Location and on receipts. Also holds
-   *  optional logo + contact details shown on the emailed receipt. The platform injects no profile,
-   *  so the admin enters these in-app. Missing fields (an older stored value) default to empty. */
+  /** The masjid's details as everything but their own forms should use them: what was typed here, and
+   *  OpenMasjidOS's name, email, phone and website where nothing was. Its address, time zone and currency
+   *  are never filled in this way: Stripe, past records and "today" depend on those. */
   getMasjid(): MasjidInfo {
+    const own = this.getOwnMasjid();
+    const os = this.getOsMasjid();
+    if (!os) return own;
+    return { ...own, name: own.name || os.name, email: own.email || os.email, phone: own.phone || os.phone, website: own.website || os.website };
+  }
+
+  /** The last good masjid profile from OpenMasjidOS. Kept apart from what was typed here, so it can never
+   *  overwrite it, and saved, so receipts keep their name through a restart while OpenMasjidOS is down. */
+  getOsMasjid(): OsMasjid | null {
+    return this.getJson<OsMasjid | null>('os_masjid', null);
+  }
+  setOsMasjid(profile: OsMasjid): void {
+    const next = JSON.stringify(profile);
+    if (next === this.getRaw('os_masjid')) return;
+    const name = this.getMasjid().name;
+    this.setRaw('os_masjid', next);
+    if (this.getMasjid().name !== name) this.bumpConfigVersion(); // the name is in the kiosks' config
+  }
+
+  /** Start a brand-new install in the masjid's own currency. Only while nothing has been set up: once a
+   *  currency is saved, or a kiosk, payment or Stripe choice exists, only an admin changes it. */
+  adoptCurrencyOnFirstSetup(currency: string): boolean {
+    const used = ['currency', 'giving', 'fabric_stripe_account', 'local_stripe', 'terminal_location'].some((k) => this.getRaw(k)) || !!this.getOwnMasjid().name;
+    const { n } = this.db
+      .prepare('SELECT (SELECT COUNT(*) FROM devices) + (SELECT COUNT(*) FROM donations) + (SELECT COUNT(*) FROM tuition_outbox) + (SELECT COUNT(*) FROM campaigns WHERE is_main = 0) AS n')
+      .get() as { n: number };
+    if (!currency || used || n > 0) return false;
+    const before = this.getCurrency();
+    this.rescaleAmountsForCurrency(before, this.setCurrency(currency));
+    return true;
+  }
+
+  /** What was typed into Kiosk itself: masjid name + address (which name the Terminal Location), the
+   *  logo and contact details for the emailed receipt, and the clock. '' = never typed here. */
+  getOwnMasjid(): MasjidInfo {
     const s = this.getJson<Partial<MasjidInfo>>('masjid', {});
     return {
       name: s.name ?? '',
@@ -1081,7 +1116,7 @@ export class Store {
     clock24h?: boolean;
     hijriOffset?: number;
   }): MasjidInfo {
-    const cur = this.getMasjid();
+    const cur = this.getOwnMasjid();
     const nextZone = patch.timeZone === undefined ? cur.timeZone : patch.timeZone === '' || isValidTimeZone(patch.timeZone) ? patch.timeZone : cur.timeZone;
     const merged: MasjidInfo = {
       name: patch.name ?? cur.name,

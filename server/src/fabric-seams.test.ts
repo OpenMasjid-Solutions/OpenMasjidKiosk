@@ -134,6 +134,8 @@ test('links to OpenMasjidOS keep the name the admin came by, and the right root 
   assert.equal(osAddress(lan, '/settings/payments', at('masjid.local'), ''), 'http://masjid.local:8080/settings/payments');
   assert.equal(osAddress('http://omos.example.org', '/', at('10.0.0.2'), ''), 'http://omos.example.org/');
   assert.equal(osAddress('', '/settings/remote', at('omos.example.org'), '/kiosk'), 'https://omos.example.org/settings/remote');
+  const students = '/open/students?to=%2F%3Fgo%3Dsettings%2Fpayments';
+  assert.equal(osAddress(lan, students, at('masjid.local'), ''), `http://masjid.local:8080${students}`, 'a page of another app');
   assert.equal(osAddress('', '/', at('10.0.0.2'), ''), '', 'standalone: nowhere to go');
 });
 

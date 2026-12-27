@@ -64,8 +64,9 @@ sealed interface Screen {
 sealed interface Collect {
     /** Entering an amount. */
     data object Idle : Collect
-    /** This gift needs the donor's name and email before a card is taken. */
-    data class Details(val amountMinor: Long, val error: String? = null) : Collect
+    /** This gift needs the donor's name and email before a card is taken. It stays with [campaign], even if
+     *  a new config changes or drops that fund meanwhile. */
+    data class Details(val amountMinor: Long, val campaign: Campaign, val error: String? = null) : Collect
     /** Server is minting the PaymentIntent. */
     data object Preparing : Collect
     /** Reader is armed; the donor taps. [prompt] is the reader's own instruction, if it gave one. */
@@ -226,11 +227,14 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             _collect.value = Collect.Failed("Connect a card reader first.")
             return
         }
-        if (shownCampaign(campaigns.value, _chosenCampaign.value)?.requiresDonorInfo(amountMinor) == true) {
-            _collect.value = Collect.Details(amountMinor)
+        // The fund on screen, by name. Left blank, the server uses the main campaign — which may be one this
+        // phone doesn't show (tuition, or another Stripe account).
+        val campaign = shownCampaign(campaigns.value, _chosenCampaign.value)
+        if (campaign?.requiresDonorInfo(amountMinor) == true) {
+            _collect.value = Collect.Details(amountMinor, campaign)
             return
         }
-        charge(amountMinor, null, null)
+        charge(amountMinor, campaign?.id, null, null)
     }
 
     /** Continue from the details step: both are required there, and the server checks them again. */
@@ -243,16 +247,13 @@ class MobileViewModel(app: Application) : AndroidViewModel(app) {
             else -> null
         }
         if (error != null) _collect.value = details.copy(error = error)
-        else charge(details.amountMinor, name.trim(), email.trim())
+        else charge(details.amountMinor, details.campaign.id, name.trim(), email.trim())
     }
 
     /** The payment being taken, so [cancelCollect] can stop it. */
     private var chargeJob: Job? = null
 
-    private fun charge(amountMinor: Long, donorName: String?, donorEmail: String?) {
-        // The fund on screen, by name. Left blank, the server falls back to the main campaign — which may
-        // be one this phone doesn't show (tuition, or another Stripe account).
-        val campaignId = shownCampaign(campaigns.value, _chosenCampaign.value)?.id
+    private fun charge(amountMinor: Long, campaignId: String?, donorName: String?, donorEmail: String?) {
         _collect.value = Collect.Preparing
         chargeJob?.cancel()
         chargeJob = viewModelScope.launch {

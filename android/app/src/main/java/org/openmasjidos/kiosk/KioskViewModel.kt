@@ -397,6 +397,9 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         val giving: GivingState = GivingState(),
         /** The selected campaign tab ('' = fall back to the main campaign). */
         val selectedCampaignId: String = "",
+        /** The appeal of the gift under way, exactly as the donor chose it. A config that arrives meanwhile
+         *  may have changed or dropped it, and their money must not move to another one. */
+        val giftCampaign: Campaign? = null,
         /** When a non-main tab is idling, when its return-to-main countdown started (null = off). */
         val autoReturnStartedMs: Long? = null,
         /** When a donation is under way, when its return-to-menu countdown started (null = off). */
@@ -419,7 +422,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<UiState> = combine(repo.pairing, repo.config, local, ReaderManager.state, PairLink.offered) { pairing, config, l, reader, offered ->
         // Campaigns shown as tabs (main first — the server already orders them that way).
         val campaigns = config?.campaigns.orEmpty()
-        val active = campaigns.firstOrNull { it.id == l.selectedCampaignId } ?: config?.mainCampaign
+        val active = activeCampaign(config, l)
         UiState(
             phase = if (pairing == null) Phase.Unpaired else Phase.Paired,
             config = config,
@@ -690,7 +693,15 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
      *  absorbs the processing fee — which is almost all of them. */
     private var feeGate: CompletableDeferred<Boolean>? = null
 
-    private fun updateGiving(f: (GivingState) -> GivingState) = local.update { it.copy(giving = f(it.giving)) }
+    private fun updateGiving(f: (GivingState) -> GivingState) {
+        val config = ui.value.config
+        local.update { l ->
+            val giving = f(l.giving)
+            // Held from the first touch until the screen is as the next donor finds it.
+            val resting = giving.untouched && !giving.monthly && !giving.coverFees
+            l.copy(giving = giving, giftCampaign = if (resting) null else activeCampaign(config, l))
+        }
+    }
 
     /** Until when (SystemClock.elapsedRealtime) taps start nothing — see [holdTaps]. */
     private var tapsHeldUntilMs = 0L
@@ -731,11 +742,11 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
     /** The touch-proof ceiling on the tuition balance screen — see [armTuitionHardReset]. */
     private var tuitionHardResetJob: Job? = null
 
-    /** The active campaign (the selected tab, or the main campaign). */
-    private fun activeCampaign(): Campaign? {
-        val cfg = ui.value.config ?: return null
-        return cfg.campaignById(local.value.selectedCampaignId) ?: cfg.mainCampaign
-    }
+    /** The active campaign: the gift under way's own, else the selected tab, else the main campaign. */
+    private fun activeCampaign(): Campaign? = activeCampaign(ui.value.config, local.value)
+
+    private fun activeCampaign(config: KioskConfig?, l: Local): Campaign? =
+        l.giftCampaign ?: config?.campaignById(l.selectedCampaignId) ?: config?.mainCampaign
 
     /** Download a campaign background/logo (cached). Returns null → the UI uses the default look. */
     suspend fun image(url: String) = repo.image(url)
@@ -750,7 +761,7 @@ class KioskViewModel(app: Application) : AndroidViewModel(app) {
         givingJob?.cancel()
         PaymentController.cancelCollect()
         ReaderManager.clearPrompt()
-        local.update { it.copy(selectedCampaignId = id, giving = GivingState()) }
+        local.update { it.copy(selectedCampaignId = id, giving = GivingState(), giftCampaign = null) }
         rescheduleAutoReturn()
     }
 

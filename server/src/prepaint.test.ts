@@ -17,7 +17,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { ACCENTS, accentVars } from '../../web/src/accents';
-import { RTL_LANGS, WALLPAPER_IDS } from '../../web/src/appearance';
+import { appearancePatch, RTL_LANGS, WALLPAPER_IDS } from '../../web/src/appearance';
 
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const viteConfig = readFileSync(new URL('../../web/vite.config.ts', import.meta.url), 'utf8');
@@ -101,6 +101,23 @@ test('without a fragment it restores what this browser saved', () => {
   assert.equal(r.attrs['data-wallpaper'], 'forest');
   assert.equal(r.attrs.dir, 'rtl');
   assert.equal(r.style['--color-primary'], ACCENTS.violet.primary);
+});
+
+test('a plain dashboard is plain from the first frame, and forgets the old wallpaper', () => {
+  const saved = { wallpaper: 'forest', wallpaperImage: 'https://example.org/a.jpg' };
+  for (const look of [{ theme: 'dark', wallpaper: 'none', wallpaperImage: '' }, { theme: 'dark', accent: 'cyan' }]) {
+    assert.equal(run({ hash: `#omos=${b64url(look)}`, saved }).attrs['data-wallpaper'], 'none');
+  }
+  assert.equal(run({ saved: { wallpaper: 'none' } }).attrs['data-wallpaper'], 'none');
+});
+
+test('OpenMasjidOS’s look: no wallpaper clears an old picture, and no answer changes nothing', () => {
+  const plain = { wallpaper: 'none', wallpaperImage: '' };
+  assert.deepEqual(appearancePatch({}), {});
+  assert.deepEqual(appearancePatch({ theme: 'dark', wallpaper: 'none', wallpaperImage: '' }), { theme: 'dark', ...plain });
+  assert.deepEqual(appearancePatch({ theme: 'light' }), { theme: 'light', ...plain });
+  assert.deepEqual(appearancePatch({ wallpaper: 'ocean', wallpaperImage: '' }), { wallpaper: 'ocean', wallpaperImage: '' }, 'an older one keeps its wallpaper');
+  assert.deepEqual(appearancePatch({ wallpaper: 'made-up' }), {});
 });
 
 test('“system” is resolved before it is written', () => {

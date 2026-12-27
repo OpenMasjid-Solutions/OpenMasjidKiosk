@@ -439,3 +439,6 @@ h1, h2, h3, h4, p, a, span, small, label, button, input, select, textarea, pre,
     scroll-behavior: auto !important;
   }
 }
+
+/* No wallpaper: `--scene-base` alone (app.css hides the scene), so text on it needs no shadow. */
+[data-wallpaper="none"] { --text-shadow-scene: none; }

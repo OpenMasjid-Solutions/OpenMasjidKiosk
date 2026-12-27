@@ -76,6 +76,17 @@ detail of every change — it is distilled into a major-changes-only entry when 
   and no tuition.
 - **New: a room for each kiosk.** Kiosks → press the kiosk's name → **Room (optional)**. It shows on the kiosk's
   card and on the topology page. Donors never see it.
+- **Fixed: a gift could go to the main appeal instead of the one the donor chose**, if that appeal was hidden or
+  removed while they were giving. The tablet and the phone now keep the chosen appeal until the gift ends, and
+  the server refuses a gift for an appeal it doesn't know. Nothing is charged then.
+- **New: links from OpenMasjidOS and the other apps open the right page here**: a section, a part of Settings, one
+  appeal or one kiosk. A link only shows you the place. It never makes a kiosk flash or creates a pairing code:
+  you still press the button.
+- **New: the plain background.** When OpenMasjidOS has no wallpaper, the panel is one flat color too, in light and dark.
+- **New: your masjid's details come from OpenMasjidOS.** Name, email, phone and website left blank here are filled
+  from its Masjid profile and marked **From OpenMasjidOS**; **Change** types your own, and yours always wins.
+  A brand-new install also starts with its time zone and currency. On an install already in use, the currency,
+  time zone and card reader's location never change by themselves. It needs an OpenMasjidOS that has the profile.
 
 ### 0.15.0-dev.4
 **Update the tablets and volunteers' phones after installing this build.**

@@ -53,6 +53,7 @@
 
         var WALLPAPERS = /*__WALLPAPER_IDS__*/[];
         var w = pick('wallpaper');
+        if (o && !o.wallpaper && !o.wallpaperImage && (o.theme != null || o.accent != null)) w = 'none'; // as appearance.ts
         if (WALLPAPERS.indexOf(w) >= 0) d.setAttribute('data-wallpaper', w);
 
         // The accent's fill AND its ink, together — never one without the other (accents.ts).

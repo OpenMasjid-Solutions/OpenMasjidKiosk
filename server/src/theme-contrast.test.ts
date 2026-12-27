@@ -109,6 +109,21 @@ test('on-scene text clears WCAG AA on every wallpaper, in both themes', () => {
   assert.deepEqual(failures, [], `on-scene text falls below ${AA}:1 —\n  ${failures.join('\n  ')}`);
 });
 
+test('text straight on the plain background clears AA in both themes', () => {
+  assert.match(css, /\[data-wallpaper="none"\]\s*\{\s*--text-shadow-scene:\s*none;/);
+  assert.match(appCss, /\[data-wallpaper="none"\] \.scene\s*\{\s*display:\s*none;/);
+  const scenes = [...css.matchAll(/\n\[data-theme="light"\] \{[^}]*--ink-scene:[^}]*\}/g)];
+  const lightScene = scenes[scenes.length - 1]?.[0] ?? '';
+  const darkScene = /\{[^}]*--ink-scene: #F4F7FB;[^}]*\}/.exec(css)?.[0] ?? '';
+  for (const [theme, b, scene] of [['dark', dark(), darkScene], ['light', light(), lightScene]] as const) {
+    const bg = tokenIn(b, 'scene-base');
+    for (const ink of [tokenIn(scene, 'ink-scene'), tokenIn(scene, 'ink-scene-muted'), tokenIn(b, 'color-primary')]) {
+      const r = contrast(ink, bg);
+      assert.ok(r >= AA, `${theme}: ${ink} on ${bg} is ${r.toFixed(2)}:1`);
+    }
+  }
+});
+
 test('panel text clears AA on the glass in both themes', () => {
   // The glass is translucent, so the worst realistic case is the card's own surface color. This is
   // the text people read most; it must not be traded away to make the scene work.

@@ -69,9 +69,11 @@ import { BASE, withBase } from './base';
 import { versionNewer } from './changelog';
 import { DEFAULT_CAMPAIGN_ACCENT } from './contrast';
 import { formatDate, formatDateTime, relativeTime } from './dates';
+import { bringIntoView } from './jump';
 import { Modal } from './modal';
 import { OsText } from './osLink';
 import { RemoteScreenModal } from './remoteScreen';
+import type { Ready } from './routes';
 import { CopyableAddress, ServerAddress } from './serverAddress';
 import { figures, ResultLine, Skeleton, Toggle, useClock } from './ui';
 
@@ -214,10 +216,19 @@ function eventWords(event: string, level: DeviceLog['level']): string {
 }
 
 // ── Add a kiosk ────────────────────────────────────────────────────────────────
-function AddKiosk() {
+function AddKiosk({ jump }: { jump: KioskJump }) {
   const [mode, setMode] = useState<'local' | 'remote'>('local');
+  // From a jump link. The button is only given focus: making a code is for whoever presses it.
+  useEffect(() => {
+    if (!jump.remote && jump.ready !== 'pair') return;
+    setMode(jump.remote ? 'remote' : 'local');
+    return bringIntoView(
+      () => document.getElementById('add-kiosk'),
+      (el) => (jump.remote ? el : el.querySelector<HTMLElement>('[data-add-kiosk]') ?? el),
+    );
+  }, [jump]);
   return (
-    <section className="glass panel">
+    <section className="glass panel jump-target" id="add-kiosk" tabIndex={-1} aria-label="Add a kiosk">
       <div className="card-head">
         <Smartphone size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
@@ -298,7 +309,7 @@ function LocalAdopt() {
       {pair ? (
         <PairCodeDisplay pair={pair} onNew={() => void generate()} busy={busy} />
       ) : (
-        <button className="btn btn--primary" onClick={() => void generate()} aria-disabled={busy}>
+        <button data-add-kiosk className="btn btn--primary" onClick={() => void generate()} aria-disabled={busy}>
           {busy ? (
             <>
               <Loader2 size={16} className="spin" aria-hidden="true" /> Preparing…
@@ -532,6 +543,7 @@ function PairCodeDisplay({ pair, onNew, busy }: { pair: PairCode; onNew: () => v
 // ── Your kiosks (the fleet) ─────────────────────────────────────────────────────
 function DeviceList({
   devices,
+  foundId,
   campaigns,
   serverVersion,
   remoteAllowed,
@@ -539,6 +551,8 @@ function DeviceList({
   onRemoved,
 }: {
   devices: Device[];
+  /** The kiosk a jump link named. */
+  foundId: string;
   campaigns: Campaign[];
   serverVersion: string;
   remoteAllowed: boolean;
@@ -562,6 +576,7 @@ function DeviceList({
         <DeviceRow
           key={d.id}
           device={d}
+          found={d.id === foundId}
           campaigns={campaigns}
           serverVersion={serverVersion}
           remoteAllowed={remoteAllowed}
@@ -575,6 +590,7 @@ function DeviceList({
 
 function DeviceRow({
   device,
+  found,
   campaigns,
   serverVersion,
   remoteAllowed,
@@ -582,6 +598,7 @@ function DeviceRow({
   onRemoved,
 }: {
   device: Device;
+  found: boolean;
   campaigns: Campaign[];
   serverVersion: string;
   remoteAllowed: boolean;
@@ -718,7 +735,13 @@ function DeviceRow({
   };
 
   return (
-    <div className="device-row glass-inset">
+    <div
+      className={`device-row glass-inset jump-target${found ? ' device-row--found' : ''}`}
+      id={`kiosk-${device.id}`}
+      tabIndex={-1}
+      role="group"
+      aria-label={device.name || 'Unnamed kiosk'}
+    >
       <div className="device-row__head">
         <span className={`status-dot${device.online ? '' : ' status-dot--idle'}`} aria-hidden="true" />
         <div className="device-row__id">
@@ -870,6 +893,7 @@ function DeviceRow({
 
       <div className="device-actions">
         <button
+          data-identify
           className="btn btn--ghost btn--sm"
           onClick={() => void identify()}
           disabled={!device.online}
@@ -1342,7 +1366,15 @@ function RemoteScreenCard({ allowed, onChange }: { allowed: RemoteAllowed; onCha
 }
 
 // ── The Kiosks screen ──────────────────────────────────────────────────────────
-export function DevicesSection() {
+/** What a link asked this page to show. A new object each time one is followed. */
+export interface KioskJump {
+  kioskId: string;
+  /** The "another site" half of Add a kiosk. */
+  remote: boolean;
+  ready: Ready;
+}
+
+export function DevicesSection({ jump }: { jump: KioskJump }) {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [serverVersion, setServerVersion] = useState('');
@@ -1401,6 +1433,16 @@ export function DevicesSection() {
     return () => clearInterval(iv);
   }, [load]);
 
+  const loaded = devices !== null;
+  useEffect(() => {
+    if (!loaded || !jump.kioskId) return;
+    return bringIntoView(
+      () => document.getElementById(`kiosk-${jump.kioskId}`),
+      (row) => (jump.ready === 'flash' && row.querySelector<HTMLElement>('[data-identify]:enabled')) || row,
+    );
+  }, [loaded, jump]);
+  const wanted = devices?.find((d) => d.id === jump.kioskId);
+
   // A removed kiosk's row — and the button that removed it — vanish on the refresh, so focus goes to
   // the list's heading, with the outcome said right under it.
   const onRemoved = useCallback(
@@ -1413,7 +1455,7 @@ export function DevicesSection() {
 
   return (
     <>
-      <AddKiosk />
+      <AddKiosk jump={jump} />
 
       <section className="glass panel" aria-busy={devices === null && !err}>
         <div className="card-head">
@@ -1435,6 +1477,13 @@ export function DevicesSection() {
           </ResultLine>
         )}
 
+        {loaded && jump.kioskId && !wanted && !removed && <ResultLine ok={false}>That kiosk isn’t here any more.</ResultLine>}
+        {jump.ready === 'flash' && wanted && (
+          <p className="hint" role="status" style={{ marginBlockEnd: '0.6rem' }}>
+            {wanted.online ? <>Press <b>Identify</b> to make {wanted.name || 'this kiosk'} flash.</> : <>{wanted.name || 'This kiosk'} is offline, so it can’t flash just now.</>}
+          </p>
+        )}
+
         {devices === null ? (
           err ? (
             <p className="hint">We couldn't load your kiosks just now — trying again shortly.</p>
@@ -1446,6 +1495,7 @@ export function DevicesSection() {
             {err && <p className="hint">Couldn't refresh just now — showing the last known status.</p>}
             <DeviceList
               devices={devices}
+              foundId={jump.kioskId}
               campaigns={campaigns}
               serverVersion={serverVersion}
               remoteAllowed={remoteAllowed.remoteScreenAllowed}

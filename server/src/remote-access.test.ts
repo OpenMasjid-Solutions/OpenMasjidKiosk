@@ -37,6 +37,17 @@ before(async () => {
 
 after(shutDown);
 
+test('a jump link keeps its query, on the LAN and behind the base path', { timeout: 30_000 }, async () => {
+  for (const [p, headers] of [['/?go=kiosks&item=k1&open=flash', {}], ['/kiosk/?go=kiosks&item=k1&open=flash', TUNNEL]] as const) {
+    const r = await call(port, 'GET', p, headers);
+    assert.equal(r.status, 200, `${p}: ${r.status} ${r.headers.location ?? ''}`);
+    assert.match(r.text, /<title>Kiosk/);
+  }
+  // Without the slash it may be sent on, but never without what was asked for.
+  const bare = await call(port, 'GET', '/kiosk?go=kiosks', TUNNEL);
+  if (bare.status !== 200) assert.match(String(bare.headers.location), /\?go=kiosks$/);
+});
+
 test('on the LAN nothing changes: password login, the admin API, and the SSO upgrade', { timeout: 30_000 }, async () => {
   const login = await call(port, 'POST', '/api/login', {}, { password: PASSWORD });
   assert.equal(login.status, 200);

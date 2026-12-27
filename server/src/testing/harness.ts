@@ -90,6 +90,8 @@ export const platform = {
   accounts: [] as { id: string; label: string }[] | null,
   /** The masjid's logo, when one is set. */
   logo: null as Buffer | null,
+  /** The masjid's own details; null = an OpenMasjidOS too old to have them. */
+  masjid: null as Record<string, unknown> | null,
   /** Every email it was asked to send. */
   emails: [] as { to: string; html: string }[],
   /** Every alert it was asked to pass on. */
@@ -112,6 +114,7 @@ const omos = http.createServer((req, res) => {
     return send(200, ok ? { authenticated: true, username: 'hasan' } : { authenticated: false });
   }
   if (url === '/api/public/appearance') return send(200, {});
+  if (url === '/api/fabric/masjid' && platform.masjid) return authed ? send(200, platform.masjid) : send(403, {});
   if (url === '/api/fabric/stripe/accounts') return platform.accounts ? send(200, { accounts: platform.accounts }) : send(502, {});
   if (url === '/api/public/logo' && platform.logo) {
     res.writeHead(200, { 'content-type': 'image/png' });

@@ -45,6 +45,7 @@ import {
 } from './api';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock, type ClockSettings } from './locale';
 import { formatDateTime, formatTime, hijriDate } from './dates';
+import { InheritedField } from './inherited';
 import { OsText } from './osLink';
 import { ResultLine, Skeleton, useClock } from './ui';
 
@@ -386,6 +387,9 @@ function Currency({ status, onStatus }: { status: PaymentsStatus; onStatus: (s: 
           ))}
         </select>
       </div>
+      {status.masjid.inherited?.currency && status.masjid.inherited.currency.toLowerCase() !== cur && (
+        <p className="hint">OpenMasjidOS says your masjid uses {status.masjid.inherited.currency}. Kiosk stays on {cur.toUpperCase()} until you change it here.</p>
+      )}
       {rescaledTo && <ResultLine ok>Your suggested amounts were converted to {rescaledTo} so they still mean the same.</ResultLine>}
       <FailureLine failure={err} />
     </div>
@@ -456,6 +460,11 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
   const draft: ClockSettings = { timeZone: tz, clock24h, hijriOffset, locale: localeForCountry(addr.country) };
   const hijriToday = hijriDate(now, draft);
 
+  const os = status.masjid.inherited;
+  const editName = (v: string) => {
+    setName(v);
+    setDone(false);
+  };
   const set = (k: keyof MasjidAddress, v: string) => {
     setAddr((a) => ({ ...a, [k]: v }));
     setDone(false);
@@ -498,21 +507,17 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
       </div>
       <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
         Your masjid’s name and address register your card reader’s location with Stripe. The clock settings below decide how every date is shown.
+        {os && <OsText text=" Anything you leave blank comes from OpenMasjidOS → Settings → Masjid profile." />}
       </p>
 
-      <div className="field">
-        <label className="label" htmlFor="mj-name">Masjid name</label>
-        <input
-          id="mj-name"
-          className="input"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setDone(false);
-          }}
-          autoComplete="organization"
-        />
-      </div>
+      <InheritedField id="mj-name" label="Masjid name" value={name} inherited={os?.name} onChange={editName}>
+        <input id="mj-name" className="input" value={name} onChange={(e) => editName(e.target.value)} autoComplete="organization" />
+      </InheritedField>
+      {os?.address && !addr.line1 && (
+        <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
+          OpenMasjidOS has <bdi>{os.address}</bdi>. Stripe needs it in separate boxes, so type it here.
+        </p>
+      )}
       <div className="field">
         <label className="label" htmlFor="mj-l1">Address line 1</label>
         <input id="mj-l1" className="input" value={addr.line1} onChange={(e) => set('line1', e.target.value)} autoComplete="address-line1" />
@@ -583,22 +588,26 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
             <option key={z} value={z}>{zoneLabel(z)}</option>
           ))}
         </select>
-        {here && here !== tz && (
+        {[
+          { zone: os?.timeZone ?? '', words: 'Use OpenMasjidOS’s time zone' },
+          { zone: here === os?.timeZone ? '' : here, words: 'Use this computer’s time zone' },
+        ].map(({ zone, words }) => zone && zone !== tz && (
           <button
+            key={words}
             type="button"
             className="btn btn--ghost btn--sm"
             style={{ alignSelf: 'flex-start' }}
             onClick={() => {
-              setTz(here);
+              setTz(zone);
               setDone(false);
               // This button disappears once its zone is chosen, which would drop focus to the page;
               // the picker now showing that zone is where a keyboard user expects to be.
               tzRef.current?.focus();
             }}
           >
-            Use this computer’s time zone ({zoneLabel(here)})
+            {words} ({zoneLabel(zone)})
           </button>
-        )}
+        ))}
         <p className="hint" id="mj-tz-hint">
           Every date on this panel, on donors’ receipts and in the donations CSV is shown in this time zone — the masjid’s own, not the time zone of whichever computer you’re using.
         </p>

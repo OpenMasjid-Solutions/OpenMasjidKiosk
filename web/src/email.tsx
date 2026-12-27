@@ -33,6 +33,7 @@ import { withBase } from './base';
 import { readableOn } from './contrast';
 import { formatDateTime } from './dates';
 import { factor, formatMoney } from './money';
+import { InheritedField } from './inherited';
 import { OsText } from './osLink';
 import { useOmosLogo } from './prefs';
 import { ResultLine, Skeleton, Toggle, useClock } from './ui';
@@ -197,7 +198,7 @@ export function EmailReceiptSection() {
         setCPhone(m.phone);
         setCWebsite(m.website);
         // The masjid's own contact address is the likeliest place an admin wants the sample.
-        setSampleTo((cur) => cur || m.email);
+        setSampleTo((cur) => cur || m.email || m.inherited?.email || '');
         if (g?.currency) setCurrencyCode(g.currency);
       })
       .catch((e) => alive && setLoadErr(failed(e, 'Couldn’t load the receipt settings.')))
@@ -338,7 +339,11 @@ export function EmailReceiptSection() {
 
   const embedded = cfg.embedded;
   const status = statusLine(embedded, cfg.emailStatus ?? 'unknown', cfg.enabled);
-  const masjidName = masjid?.name || 'Your masjid';
+  // What the receipt will carry: ours, else OpenMasjidOS's (store.ts getMasjid).
+  const os = masjid?.inherited;
+  const masjidName = masjid?.name || os?.name || 'Your masjid';
+  const contact = [cEmail || os?.email, cPhone || os?.phone].filter(Boolean).join(' · ');
+  const website = cWebsite || os?.website || '';
   const previewAccent = isHex(accent) ? accent : ACCENT_DEFAULT;
   // The accent as TEXT (heading, website link) is darkened just enough to read on the white card,
   // exactly as server/src/email.ts inks the real email; the accent itself stays visible, untouched, as
@@ -528,19 +533,16 @@ export function EmailReceiptSection() {
               </span>
             </div>
 
-            <div className="field">
-              <label className="label" htmlFor="er-cemail">Contact email <span className="faint">(optional)</span></label>
+            <InheritedField id="er-cemail" label={<>Contact email <span className="faint">(optional)</span></>} value={cEmail} inherited={os?.email} onChange={setCEmail}>
               <input id="er-cemail" className="input" type="email" dir="ltr" value={cEmail} maxLength={200} placeholder="info@yourmasjid.org" onChange={(e) => setCEmail(e.target.value)} />
-            </div>
+            </InheritedField>
             <div className="row row--top" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
-              <div className="field" style={{ flex: 1, minWidth: '10rem' }}>
-                <label className="label" htmlFor="er-cphone">Contact phone <span className="faint">(optional)</span></label>
+              <InheritedField id="er-cphone" label={<>Contact phone <span className="faint">(optional)</span></>} value={cPhone} inherited={os?.phone} onChange={setCPhone} style={{ flex: 1, minWidth: '10rem' }}>
                 <input id="er-cphone" className="input" type="tel" dir="ltr" value={cPhone} maxLength={60} onChange={(e) => setCPhone(e.target.value)} />
-              </div>
-              <div className="field" style={{ flex: 1, minWidth: '10rem' }}>
-                <label className="label" htmlFor="er-cweb">Website <span className="faint">(optional)</span></label>
+              </InheritedField>
+              <InheritedField id="er-cweb" label={<>Website <span className="faint">(optional)</span></>} value={cWebsite} inherited={os?.website} onChange={setCWebsite} style={{ flex: 1, minWidth: '10rem' }}>
                 <input id="er-cweb" className="input" dir="ltr" inputMode="url" value={cWebsite} maxLength={200} placeholder="https://yourmasjid.org" onChange={(e) => setCWebsite(e.target.value)} />
-              </div>
+              </InheritedField>
             </div>
           </div>
 
@@ -567,8 +569,8 @@ export function EmailReceiptSection() {
               </table>
               <div className="er-receipt__foot">
                 Questions about this donation? Contact {masjidName}
-                {(cEmail || cPhone) && <> — {[cEmail, cPhone].filter(Boolean).join(' · ')}</>}.
-                {cWebsite && <div style={{ marginBlockStart: 4 }}><span style={{ color: accentInk }}>{cWebsite.replace(/^https?:\/\//, '')}</span></div>}
+                {contact && <> — {contact}</>}.
+                {website && <div style={{ marginBlockStart: 4 }}><span style={{ color: accentInk }}>{website.replace(/^https?:\/\//, '')}</span></div>}
               </div>
             </div>
             <span className="hint" style={{ marginBlockStart: '0.4rem' }}>Sample values shown. The real receipt uses the donation’s amount, date, card and fund.</span>

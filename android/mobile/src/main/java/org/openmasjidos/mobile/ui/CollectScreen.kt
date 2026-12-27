@@ -87,7 +87,7 @@ fun CollectScreen(
 
         is Collect.Details -> DonorDetails(
             amountMinor = state.amountMinor,
-            thresholdMinor = campaign?.donorInfoThresholdMinor ?: 0,
+            thresholdMinor = state.campaign.donorInfoThresholdMinor,
             currency = currency,
             error = state.error,
             onSubmit = onSubmitDetails,

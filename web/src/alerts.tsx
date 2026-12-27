@@ -1044,7 +1044,7 @@ export function NotificationsSection() {
                 <tr className="mx-relay">
                   <th scope="row" className="mx-who">
                     <span className="mx-who__name">OpenMasjidOS</span>
-                    <span className="mx-who__sub">Passes it on however you set that up in OpenMasjidOS</span>
+                    <span className="mx-who__sub"><OsText text="Passes it on however you set that up in OpenMasjidOS → Alerts" /></span>
                   </th>
                   {view.alerts.map((a) => (
                     <td key={a.id} className="mx-cell">
