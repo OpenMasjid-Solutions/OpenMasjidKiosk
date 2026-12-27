@@ -539,6 +539,8 @@ export const testPayments = () => request<TestPaymentsResult>('/api/admin/paymen
 export interface Device {
   id: string;
   name: string;
+  /** Where it is in the building; '' when the admin hasn't said. */
+  room: string;
   platform: string;
   createdAt: string;
   lastSeen: string;
@@ -681,8 +683,8 @@ export const getRemoteInfo = () => request<RemoteInfo>('/api/admin/remote');
 export const setRemoteAdoption = (allowAdoption: boolean) =>
   request<{ allowAdoption: boolean }>('/api/admin/remote', { method: 'PUT', body: JSON.stringify({ allowAdoption }) });
 
-export const renameDevice = (id: string, name: string) =>
-  request<Device>(`/api/admin/devices/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ name }) });
+export const renameDevice = (id: string, name: string, room: string) =>
+  request<Device>(`/api/admin/devices/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify({ name, room }) });
 
 /** Set a kiosk's forced screen orientation (delivered to the tablet on its next check-in). */
 export const setDeviceOrientation = (id: string, orientation: DeviceOrientation) =>

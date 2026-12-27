@@ -68,6 +68,14 @@ detail of every change — it is distilled into a major-changes-only entry when 
   the panel.
 - **Changed: an appeal's Cover image box is gone.** No screen ever showed it.
 - **Changed: the tablet and phone apps say Kiosks**, as the panel does.
+- **New: your kiosks on the OpenMasjidOS topology page.** An OpenMasjidOS that has the page can show each kiosk
+  and its card reader: online or not, the room, the app version, and the reader's battery. It gets nothing about
+  donations or donors, no PIN and no pairing code, and the address it asks can't be reached from the internet.
+- **New: giving at the kiosks on the OpenMasjidOS dashboard.** Its "Money coming in" chart can show what the kiosks
+  took by hour or day, today and this month, after refunds. Only totals are sent: no donor, no single donation
+  and no tuition.
+- **New: a room for each kiosk.** Kiosks → press the kiosk's name → **Room (optional)**. It shows on the kiosk's
+  card and on the topology page. Donors never see it.
 
 ### 0.15.0-dev.4
 **Update the tablets and volunteers' phones after installing this build.**

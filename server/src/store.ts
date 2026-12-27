@@ -473,10 +473,16 @@ export interface AuditEntry {
 /** How many audit rows to keep. Generous on purpose — this is financial history, not log noise. */
 const AUDIT_KEEP = 20_000;
 
+/** Buckets in each range of the giving chart: hours for 24h, days for the rest. */
+export const GIVING_RANGES = { '24h': 24, '7d': 7, '30d': 30 } as const;
+export type GivingRange = keyof typeof GIVING_RANGES;
+
 /** A paired kiosk (tablet). `token_hash` (not the token) is stored. */
 export interface Device {
   id: string;
   name: string;
+  /** Where it is in the building, if the admin said. '' = not set. */
+  room: string;
   platform: string;
   createdAt: string;
   lastSeen: string;
@@ -572,7 +578,8 @@ export class Store {
         identify INTEGER NOT NULL DEFAULT 0,
         revoked INTEGER NOT NULL DEFAULT 0,
         orientation TEXT NOT NULL DEFAULT 'auto',
-        nfc_side TEXT NOT NULL DEFAULT 'off'
+        nfc_side TEXT NOT NULL DEFAULT 'off',
+        room TEXT NOT NULL DEFAULT ''
       );
       CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_token ON devices(token_hash);
 
@@ -785,6 +792,7 @@ export class Store {
       const dcols = (this.db.prepare('PRAGMA table_info(devices)').all() as { name: string }[]).map((c) => c.name);
       if (!dcols.includes('orientation')) this.db.exec("ALTER TABLE devices ADD COLUMN orientation TEXT NOT NULL DEFAULT 'auto'");
       if (!dcols.includes('nfc_side')) this.db.exec("ALTER TABLE devices ADD COLUMN nfc_side TEXT NOT NULL DEFAULT 'off'");
+      if (!dcols.includes('room')) this.db.exec("ALTER TABLE devices ADD COLUMN room TEXT NOT NULL DEFAULT ''");
     }
     // The per-child split of a tuition charge (students/billing v2) and the ticked bill lines (0.43.0).
     // Absent on installs that predate them; an in-flight outbox row without either simply lets Students
@@ -2374,6 +2382,37 @@ export class Store {
     };
   }
 
+  /** Totals for the "Money coming in" chart on the OpenMasjidOS dashboard: today, this month, and one
+   *  bucket per hour or day up to now, by the masjid's clock. Same rules as donationTotals (net of
+   *  refunds, current currency, a refunded gift still counted). Tuition has its own table, so it is
+   *  never in here. */
+  givingStats(range: GivingRange, now: Date = new Date()): { todayMinor: number; monthMinor: number; series: { at: string; totalMinor: number; count: number }[] } {
+    const clock = this.getClock();
+    const HOUR = 3_600_000;
+    const today = startOfDay(now, clock).getTime();
+    // Hours start where the masjid's do: half past, in UTC, for a masjid in India.
+    let start = range === '24h' ? now.getTime() - ((now.getTime() - today) % HOUR) : today;
+    const starts: string[] = [];
+    for (let i = 0; i < GIVING_RANGES[range]; i++) {
+      starts.unshift(new Date(start).toISOString());
+      // Twelve hours before midnight is always the day before, even when the clocks change.
+      start = range === '24h' ? start - HOUR : startOfDay(new Date(start - 12 * HOUR), clock).getTime();
+    }
+    const bucket = this.db.prepare(
+      `SELECT COALESCE(SUM(amount_minor - refunded_minor), 0) AS s, COUNT(*) AS n FROM donations
+       WHERE status = 'succeeded' AND currency = ? AND created_at >= ? AND created_at < ?`,
+    );
+    const totals = this.donationTotals(now);
+    return {
+      todayMinor: totals.today,
+      monthMinor: totals.thisMonth,
+      series: starts.map((at, i) => {
+        const r = bucket.get(this.getCurrency(), at, starts[i + 1] ?? '9999') as { s: number; n: number };
+        return { at, totalMinor: Number(r.s), count: Number(r.n) };
+      }),
+    };
+  }
+
   /** The versioned config a paired kiosk pulls: the PIN, currency, location, masjid name and the
    *  locale amounts are written in, the global giving settings (name/email prompts, default
    *  thank-you, cover-fee estimate), and the ordered list of live CAMPAIGNS (main first) it shows as
@@ -2501,6 +2540,7 @@ export class Store {
     return {
       id: String(r.id),
       name: String(r.name),
+      room: String(r.room),
       platform: String(r.platform),
       createdAt: String(r.created_at),
       lastSeen: String(r.last_seen),
@@ -2567,6 +2607,12 @@ export class Store {
 
   renameDevice(id: string, name: string): Device | null {
     this.db.prepare('UPDATE devices SET name = ? WHERE id = ?').run(name.slice(0, 80), id);
+    return this.getDevice(id);
+  }
+
+  /** Which room it is in ('' clears it). The tablet never shows this, so the config version stays put. */
+  setDeviceRoom(id: string, room: string): Device | null {
+    this.db.prepare('UPDATE devices SET room = ? WHERE id = ?').run(room.slice(0, 80), id);
     return this.getDevice(id);
   }
 
