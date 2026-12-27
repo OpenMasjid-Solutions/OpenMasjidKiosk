@@ -351,7 +351,7 @@ async function main(): Promise<void> {
   app.get('/healthz', async () => ({ ok: true }));
 
   // ── Admin commands from WhatsApp (platform → us) ────────────────────────────
-  // One of the two routes the platform calls on us (the topology snapshot below is the other);
+  // One of the routes the platform calls on us (the topology snapshot and giving stats are below);
   // everything in fabric.ts is us calling it. An admin messages the masjid's own WhatsApp number, the
   // platform decides who may run what and renders the menu from our manifest, and we are asked to
   // execute one command we declared.
@@ -431,14 +431,32 @@ async function main(): Promise<void> {
   // Our kiosks and card readers, for the OpenMasjidOS topology page. Refused over the tunnel like all of
   // /fabric. Same two headers as the commands above, so another app OpenMasjidOS passes calls on for
   // can't read kiosk names and rooms. No secret of our own (standalone) refuses everybody.
-  app.post('/fabric/topology/snapshot', async (req, reply) => {
-    const auth = authorizeCommandCall(
+  const fromPlatform = (req: import('fastify').FastifyRequest): boolean =>
+    authorizeCommandCall(
       typeof req.headers['x-openmasjid-app-secret'] === 'string' ? req.headers['x-openmasjid-app-secret'] : undefined,
       typeof req.headers['x-openmasjid-caller-app'] === 'string' ? req.headers['x-openmasjid-caller-app'] : undefined,
       config.omosAppSecret,
-    );
-    if (!auth.ok) return reply.code(401).send({ error: 'Not authorized.' });
+    ).ok;
+  app.post('/fabric/topology/snapshot', async (req, reply) => {
+    if (!fromPlatform(req)) return reply.code(401).send({ error: 'Not authorized.' });
     return buildTopology(store.listDevices(), readerAlert, Date.now(), ONLINE_MS);
+  });
+
+  // ── Giving stats (platform → us) ────────────────────────────────────────────
+  // Totals for the "Money coming in" chart on the OpenMasjidOS dashboard. Guarded like the snapshot.
+  // Totals ONLY: never a donor, a single gift, a kiosk or tuition.
+  const GivingStatsBody = z.object({ v: z.literal(1).default(1), range: z.enum(['24h', '7d', '30d']).default('7d') });
+  app.post('/fabric/giving/stats', async (req, reply) => {
+    if (!fromPlatform(req)) return reply.code(401).send({ error: 'Not authorized.' });
+    const parsed = GivingStatsBody.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'Unknown range.' });
+    const account = await resolveAccount();
+    return {
+      v: 1,
+      currency: store.getCurrency().toLowerCase(),
+      testMode: !!account && stripeMode(account.keys) === 'test',
+      ...store.givingStats(parsed.data.range),
+    };
   });
 
   // ── Public bootstrap the web app reads on load (no secrets) ─────────────────

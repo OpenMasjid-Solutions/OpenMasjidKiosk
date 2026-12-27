@@ -473,6 +473,10 @@ export interface AuditEntry {
 /** How many audit rows to keep. Generous on purpose — this is financial history, not log noise. */
 const AUDIT_KEEP = 20_000;
 
+/** Buckets in each range of the giving chart: hours for 24h, days for the rest. */
+export const GIVING_RANGES = { '24h': 24, '7d': 7, '30d': 30 } as const;
+export type GivingRange = keyof typeof GIVING_RANGES;
+
 /** A paired kiosk (tablet). `token_hash` (not the token) is stored. */
 export interface Device {
   id: string;
@@ -2366,6 +2370,37 @@ export class Store {
       count,
       average: count ? Math.round(Number(all.s) / count) : 0,
       byDevice: rows.map((r) => ({ deviceId: r.deviceId || 'unknown', deviceName: r.deviceName || 'Kiosk', amountMinor: Number(r.amountMinor), count: Number(r.count) })),
+    };
+  }
+
+  /** Totals for the "Money coming in" chart on the OpenMasjidOS dashboard: today, this month, and one
+   *  bucket per hour or day up to now, by the masjid's clock. Same rules as donationTotals (net of
+   *  refunds, current currency, a refunded gift still counted). Tuition has its own table, so it is
+   *  never in here. */
+  givingStats(range: GivingRange, now: Date = new Date()): { todayMinor: number; monthMinor: number; series: { at: string; totalMinor: number; count: number }[] } {
+    const clock = this.getClock();
+    const HOUR = 3_600_000;
+    const today = startOfDay(now, clock).getTime();
+    // Hours start where the masjid's do: half past, in UTC, for a masjid in India.
+    let start = range === '24h' ? now.getTime() - ((now.getTime() - today) % HOUR) : today;
+    const starts: string[] = [];
+    for (let i = 0; i < GIVING_RANGES[range]; i++) {
+      starts.unshift(new Date(start).toISOString());
+      // Twelve hours before midnight is always the day before, even when the clocks change.
+      start = range === '24h' ? start - HOUR : startOfDay(new Date(start - 12 * HOUR), clock).getTime();
+    }
+    const bucket = this.db.prepare(
+      `SELECT COALESCE(SUM(amount_minor - refunded_minor), 0) AS s, COUNT(*) AS n FROM donations
+       WHERE status = 'succeeded' AND currency = ? AND created_at >= ? AND created_at < ?`,
+    );
+    const totals = this.donationTotals(now);
+    return {
+      todayMinor: totals.today,
+      monthMinor: totals.thisMonth,
+      series: starts.map((at, i) => {
+        const r = bucket.get(this.getCurrency(), at, starts[i + 1] ?? '9999') as { s: number; n: number };
+        return { at, totalMinor: Number(r.s), count: Number(r.n) };
+      }),
     };
   }
 

@@ -135,10 +135,13 @@ tunnel: true
 # tablet never holds the secret. See docs/STUDENTS_INTEGRATION.md.
 #
 # We also PROVIDE `topology`: our kiosks and card readers, for the OpenMasjidOS topology page
-# (POST /fabric/topology/snapshot, server/src/topology.ts). Names, rooms and status only.
+# (POST /fabric/topology/snapshot, server/src/topology.ts). Names, rooms and status only. And
+# `giving-stats`: totals for its "Money coming in" chart (POST /fabric/giving/stats). Never a donor,
+# a single gift or tuition. Both answer OpenMasjidOS itself, never another app.
 fabric:
   provides:
     - capability: topology
+    - capability: giving-stats
   consumes:
     - students/billing
 

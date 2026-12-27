@@ -466,7 +466,7 @@ inside the image — opens from the account menu.
 **`manifest.yaml`**
 - `id: kiosk` · `category: donations` · `license: AGPL-3.0-only` · one port (`container: 8080`).
 - **No `settings:` block, ever.** Install stays one-click; the Stripe account is picked in-app.
-- Fabric flags currently declared: `sso`, `https` (mandatory — we take card payments), `stripe`, `notifications`, `email`, `whatsapp`, `domain`, `tunnel`, plus an `alerts:` list, a `commands:` list (§18), `fabric.consumes: [students/billing]` and `fabric.provides: topology` (`topology.ts`: kiosks and card readers for the OpenMasjidOS topology page. Copy fields out by name, never spread a device row: no donation data, PIN, pairing code, token or tablet battery may reach it). Adding a flag is opting into a platform capability and must be matched by real handling in `server/src/fabric.ts`.
+- Fabric flags currently declared: `sso`, `https` (mandatory — we take card payments), `stripe`, `notifications`, `email`, `whatsapp`, `domain`, `tunnel`, plus an `alerts:` list, a `commands:` list (§18), `fabric.consumes: [students/billing]` and `fabric.provides: topology` (`topology.ts`: kiosks and card readers for the OpenMasjidOS topology page. Copy fields out by name, never spread a device row: no donation data, PIN, pairing code, token or tablet battery may reach it) and `giving-stats` (`POST /fabric/giving/stats`: totals for its dashboard chart, never a donor, a single gift or tuition). Both answer `omos:platform` only. Adding a flag is opting into a platform capability and must be matched by real handling in `server/src/fabric.ts`.
 - `version:` is the release being worked toward, in the shape rule 6b requires, and must equal the compose image tag exactly.
 
 **`docker-compose.yml`**
