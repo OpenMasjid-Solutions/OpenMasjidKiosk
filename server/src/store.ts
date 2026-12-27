@@ -41,6 +41,7 @@ import {
 } from './alerts';
 import type { Cred } from './auth';
 import type { OsMasjid } from './fabric';
+import type { AppealList, SharedAppeal } from './shared-appeals';
 import { isValidTimeZone, localeForCountry, startOfDay, startOfMonth, type ClockSettings } from './dates';
 import { currencyDecimals, minorStep } from './stripe';
 
@@ -264,7 +265,42 @@ export interface Campaign {
   isMain: boolean;
   sortOrder: number;
   createdAt: string;
+  /** Only on an appeal that comes from OpenMasjid Donations. */
+  shared?: SharedInfo;
 }
+
+/** What the panel needs beside a shared appeal, whose fields above are already Donations' and ours put
+ *  together. */
+export interface SharedInfo {
+  /** Its id in Donations. */
+  appealId: string;
+  /** Why it isn't on the kiosks: hidden there, a Stripe account an admin must choose here first, or no
+   *  amount a donor could give. '' = it is. */
+  hold: '' | 'hidden' | 'account' | 'amounts';
+  /** Set here, so '' = Donations' is used. */
+  own: Pick<Campaign, 'thankYouMessage' | 'backgroundImage' | 'logo'>;
+  /** Donations' own. */
+  theirs: Pick<Campaign, 'thankYouMessage' | 'backgroundImage' | 'logo'>;
+}
+
+/** What Kiosk keeps for itself about a shared appeal. */
+const TABLET_ONLY = ['primaryColor', 'accentColor', 'backgroundImage', 'logo', 'theme', 'deviceIds', 'donorInfoThresholdMinor', 'thankYouMessage', 'stripeAccountId'] as const;
+type TabletOnly = Pick<Campaign, (typeof TABLET_ONLY)[number]>;
+export const isTabletOnly = (field: string): boolean => (TABLET_ONLY as readonly string[]).includes(field);
+
+export interface AppealsSync {
+  /** The last usable answer, and the last one we took over. ISO, or ''. */
+  answeredAt: string;
+  updatedAt: string;
+  /** Why the last answer wasn't taken over; the list we had goes on. */
+  problem: '' | 'silent' | 'old' | 'currency';
+  theirCurrency: string;
+  theirTestMode: boolean | null;
+}
+const NEVER_SYNCED: AppealsSync = { answeredAt: '', updatedAt: '', problem: '', theirCurrency: '', theirTestMode: null };
+
+/** Which of Donations' accounts an admin's choice of ours was made for. */
+const accountKey = (a: SharedAppeal['account']): string => `${a.source}:${a.vaultId}`;
 
 /** Defaults for a freshly-created campaign (seeded from the global giving defaults). Its amounts are
  *  in the same 2-decimal scale as GIVING_DEFAULTS and are scaled the same way before use
@@ -650,6 +686,19 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS idx_campaigns_sort ON campaigns(sort_order, created_at);
 
+      -- Appeals from OpenMasjid Donations, apart from our own above so neither can change the other.
+      -- appeal is theirs as last received, own is what was set for it here, images maps a picture's
+      -- address there to our copy ('' = they can't send it). A row is never deleted: an appeal that comes
+      -- back finds its settings again.
+      CREATE TABLE IF NOT EXISTS shared_appeals (
+        id TEXT PRIMARY KEY,
+        state TEXT NOT NULL,
+        appeal TEXT NOT NULL,
+        own TEXT NOT NULL DEFAULT '{}',
+        images TEXT NOT NULL DEFAULT '{}',
+        sort_order INTEGER NOT NULL DEFAULT 0
+      );
+
       CREATE TABLE IF NOT EXISTS pi_accounts (
         pi TEXT PRIMARY KEY,
         account TEXT NOT NULL,
@@ -956,7 +1005,13 @@ export class Store {
       Array.from(new Set((Array.isArray(list) ? list : []).map((n) => scale(Number(n))).filter((n) => Number.isFinite(n) && n > 0)));
     let changed = false;
     const tx = this.db.transaction(() => {
-      for (const c of this.listCampaigns()) {
+      // Donations' amounts are never converted. The one amount we keep for its appeals is ours.
+      for (const r of this.sharedRows()) {
+        if (!r.own.donorInfoThresholdMinor) continue;
+        this.writeOwn(r.id, { ...r.own, donorInfoThresholdMinor: scale(r.own.donorInfoThresholdMinor) });
+        changed = true;
+      }
+      for (const c of this.ownCampaigns()) {
         const next: Campaign = {
           ...c,
           presetsMinor: scaleList(c.presetsMinor),
@@ -1071,7 +1126,7 @@ export class Store {
   /** Start a brand-new install in the masjid's own currency. Only while nothing has been set up: once a
    *  currency is saved, or a kiosk, payment or Stripe choice exists, only an admin changes it. */
   adoptCurrencyOnFirstSetup(currency: string): boolean {
-    const used = ['currency', 'giving', 'fabric_stripe_account', 'local_stripe', 'terminal_location'].some((k) => this.getRaw(k)) || !!this.getOwnMasjid().name;
+    const used = ['currency', 'giving', 'fabric_stripe_account', 'local_stripe', 'terminal_location', 'appeals_source'].some((k) => this.getRaw(k)) || !!this.getOwnMasjid().name;
     const { n } = this.db
       .prepare('SELECT (SELECT COUNT(*) FROM devices) + (SELECT COUNT(*) FROM donations) + (SELECT COUNT(*) FROM tuition_outbox) + (SELECT COUNT(*) FROM campaigns WHERE is_main = 0) AS n')
       .get() as { n: number };
@@ -1766,34 +1821,249 @@ export class Store {
       });
   }
 
-  /** All campaigns, MAIN first, then by sort order (created_at breaks ties). */
+  /** The appeals the kiosks and payments go by, MAIN first: Kiosk's own, or Donations' (and then our
+   *  tuition appeals too, which Donations never sends). */
   listCampaigns(): Campaign[] {
+    return this.getAppealsSource() === 'donations' ? this.sharedCampaigns() : this.ownCampaigns();
+  }
+
+  getCampaign(id: string): Campaign | null {
+    return this.listCampaigns().find((c) => c.id === id) ?? null;
+  }
+
+  getMainCampaign(): Campaign | null {
+    return this.listCampaigns().find((c) => c.isMain) ?? null;
+  }
+
+  // ── Appeals from OpenMasjid Donations (shared-appeals.ts) ───────────────────
+  getAppealsSource(): 'local' | 'donations' {
+    return this.getRaw('appeals_source') === 'donations' ? 'donations' : 'local';
+  }
+  setAppealsSource(source: 'local' | 'donations'): void {
+    this.setRaw('appeals_source', source);
+    this.bumpConfigVersion();
+  }
+
+  /** The Stripe account the card reader uses, as last resolved ('local' = keys typed in here). A shared
+   *  appeal is held back while Donations pays it into another one. */
+  setPrimaryAccount(id: string): void {
+    if (id === this.getRaw('primary_account')) return;
+    this.setRaw('primary_account', id);
+    if (this.getAppealsSource() === 'donations') this.bumpConfigVersion();
+  }
+
+  private sharedRows(): { id: string; state: string; appeal: SharedAppeal; own: Partial<TabletOnly> & { accountFor?: string }; images: Record<string, string> }[] {
+    return (this.db.prepare('SELECT * FROM shared_appeals ORDER BY sort_order ASC').all() as Record<string, string>[]).map((r) => ({
+      id: r.id,
+      state: r.state,
+      appeal: JSON.parse(r.appeal),
+      own: JSON.parse(r.own),
+      images: JSON.parse(r.images),
+    }));
+  }
+  private writeOwn(id: string, own: object): void {
+    this.db.prepare('UPDATE shared_appeals SET own = ? WHERE id = ?').run(JSON.stringify(own), id);
+  }
+
+  /** A shared appeal as every other part of the app knows one. */
+  private rowToShared(r: ReturnType<Store['sharedRows']>[number], sortOrder: number): Campaign {
+    const { accountFor, ...own } = r.own;
+    const { giving, thankYou, account, images } = r.appeal;
+    const theirs = {
+      thankYouMessage: [thankYou.heading, thankYou.message].map((s) => s.trim()).filter(Boolean).join('\n').slice(0, 500),
+      backgroundImage: r.images[images.background] ?? '',
+      logo: r.images[images.logo] ?? '',
+    };
+    const c = this.sanitizeCampaign({
+      ...this.campaignDefaults(),
+      id: r.id,
+      title: r.appeal.title,
+      type: r.appeal.type,
+      description: r.appeal.description,
+      presetsMinor: giving.presetAmountsMinor,
+      allowCustom: giving.allowCustom,
+      customMinMinor: giving.minAmountMinor,
+      customMaxMinor: giving.maxAmountMinor, // 0 = no maximum there, and becomes our own limit
+      monthlyEnabled: r.appeal.allowMonthly,
+      coverFees: giving.coverFees,
+      ...own,
+      isMain: false,
+      sortOrder,
+      createdAt: '',
+    });
+    const payable = c.presetsMinor.length > 0 || c.allowCustom;
+    // 'default' is Donations' ordinary account, which is ours too as far as either app can say.
+    const accountOk =
+      account.source === 'default' ||
+      (account.source === 'vault' && account.vaultId !== '' && account.vaultId === (c.stripeAccountId || this.getRaw('primary_account'))) ||
+      accountFor === accountKey(account);
+    const hold = r.state !== 'live' ? 'hidden' : !accountOk ? 'account' : !payable ? 'amounts' : '';
+    return {
+      ...c,
+      thankYouMessage: c.thankYouMessage || theirs.thankYouMessage,
+      backgroundImage: c.backgroundImage || theirs.backgroundImage,
+      logo: c.logo || theirs.logo,
+      live: hold === '',
+      shared: { appealId: r.appeal.id, hold, own: { thankYouMessage: c.thankYouMessage, backgroundImage: c.backgroundImage, logo: c.logo }, theirs },
+    };
+  }
+
+  /** How Donations' appeals would look here, before anything is switched on. */
+  previewShared(list: AppealList): Campaign[] {
+    const known = new Map(this.sharedRows().map((r) => [r.id, r]));
+    return list.live.map((appeal, i) => {
+      const id = `don_${appeal.id}`;
+      return this.rowToShared({ id, state: 'live', appeal, own: known.get(id)?.own ?? {}, images: known.get(id)?.images ?? {} }, i);
+    });
+  }
+
+  private sharedCampaigns(): Campaign[] {
+    const own = this.ownCampaigns();
+    const list = [
+      ...this.sharedRows().filter((r) => r.state !== 'gone').map((r, i) => this.rowToShared(r, i)),
+      // The main appeal of our own list shows everywhere, hidden or not, and still does.
+      ...own.filter((c) => c.type === 'tuition').map((c) => (c.isMain ? { ...c, isMain: false, live: true, deviceIds: [] } : c)),
+    ];
+    const chosen = this.getRaw('shared_main');
+    const shown = list.filter((c) => c.live && c.shared);
+    // With the chosen one gone the next takes over, first one meant for every kiosk. Then our own main.
+    const main =
+      list.find((c) => c.id === chosen && c.live) ?? shown.find((c) => !c.deviceIds.length) ?? shown[0] ?? own.find((c) => c.isMain);
+    return main ? [{ ...main, isMain: true }, ...list.filter((c) => c.id !== main.id)] : list;
+  }
+
+  /** The main appeal an admin chose, when it can't be shown any more: its name, for asking them again. */
+  lostMainTitle(): string {
+    const id = this.getRaw('shared_main');
+    if (!id || this.getAppealsSource() !== 'donations' || this.getMainCampaign()?.id === id) return '';
+    return this.sharedRows().find((r) => r.id === id)?.appeal.title ?? this.ownCampaigns().find((c) => c.id === id)?.title ?? 'Your main appeal';
+  }
+
+  /** The ids, in Donations, of the appeals the kiosks are showing. */
+  sharedInUse(): string[] {
+    return this.listCampaigns().flatMap((c) => (c.shared && c.live ? [c.shared.appealId] : []));
+  }
+
+  private sync: AppealsSync | null = null;
+  getAppealsSync(): AppealsSync {
+    return (this.sync ??= this.getJson<AppealsSync>('appeals_sync', NEVER_SYNCED));
+  }
+  private setAppealsSync(patch: Partial<AppealsSync>): void {
+    this.sync = { ...this.getAppealsSync(), ...patch };
+    // It is asked every minute; times alone are saved every ten, to spare an SD card.
+    const saved = this.getJson<AppealsSync>('appeals_sync', NEVER_SYNCED);
+    const untimed = (s: AppealsSync) => JSON.stringify({ ...s, answeredAt: '', updatedAt: '' });
+    if (untimed(saved) !== untimed(this.sync) || Date.now() - (Date.parse(saved.answeredAt) || 0) > 600_000) this.setRaw('appeals_sync', JSON.stringify(this.sync));
+  }
+  appealsNotUpdated(problem: 'silent' | 'old'): void {
+    this.setAppealsSync(problem === 'silent' ? { problem } : { problem, answeredAt: new Date().toISOString() });
+  }
+
+  /** Take over Donations' list. One in another currency is refused whole: its amounts would be charged as
+   *  ours. Returns whether it was taken over. */
+  receiveSharedAppeals(list: AppealList): boolean {
+    const now = new Date().toISOString();
+    const said = { answeredAt: now, theirCurrency: list.currency, theirTestMode: list.testMode };
+    if (list.currency !== this.getCurrency()) {
+      this.setAppealsSync({ ...said, problem: 'currency' });
+      return false;
+    }
+    const shown = () => JSON.stringify(this.listCampaigns());
+    const before = shown();
+    this.db.transaction(() => {
+      const known = new Map(this.sharedRows().map((r) => [r.id, r]));
+      const seen = new Set<string>();
+      list.live.forEach((a, i) => {
+        seen.add(`don_${a.id}`);
+        this.db
+          .prepare(
+            `INSERT INTO shared_appeals (id, state, appeal, sort_order) VALUES (?, 'live', ?, ?)
+             ON CONFLICT(id) DO UPDATE SET state = 'live', appeal = excluded.appeal, sort_order = excluded.sort_order`,
+          )
+          .run(`don_${a.id}`, JSON.stringify(a), i);
+      });
+      // A hidden one arrives as a name only, so the rest of what we have is kept for when it is back.
+      for (const h of list.hidden) {
+        const id = `don_${h.id}`;
+        const old = known.get(id);
+        seen.add(id);
+        if (old) this.db.prepare("UPDATE shared_appeals SET state = 'hidden', appeal = ? WHERE id = ?").run(JSON.stringify({ ...old.appeal, title: h.title }), id);
+      }
+      if (!list.truncated) for (const id of known.keys()) if (!seen.has(id)) this.db.prepare("UPDATE shared_appeals SET state = 'gone' WHERE id = ?").run(id);
+    })();
+    this.setAppealsSync({ ...said, problem: '', updatedAt: now });
+    if (shown() !== before) this.bumpConfigVersion();
+    return true;
+  }
+
+  /** Pictures in the list we have no answer about yet, by their address in Donations. */
+  sharedImagesMissing(): string[] {
+    const missing = this.sharedRows()
+      .filter((r) => r.state === 'live')
+      .flatMap((r) => [r.appeal.images.background, r.appeal.images.logo].filter((p) => /^\/uploads\/[\w.-]+$/.test(p) && r.images[p] === undefined));
+    return [...new Set(missing)];
+  }
+  setSharedImage(remote: string, local: string): void {
+    for (const r of this.sharedRows()) {
+      const { background, logo } = r.appeal.images;
+      if (background !== remote && logo !== remote) continue;
+      const images = { ...r.images, [remote]: local };
+      this.db.prepare('UPDATE shared_appeals SET images = ? WHERE id = ?').run(JSON.stringify(images), r.id);
+    }
+    if (local) this.bumpConfigVersion();
+  }
+
+  /** Change what Kiosk keeps for itself about a shared appeal; everything else in `patch` is ignored.
+   *  Naming a Stripe account, the reader's own ('') included, is what releases one that is held back. */
+  updateSharedAppeal(id: string, patch: Partial<Campaign>): Campaign | null {
+    const r = this.sharedRows().find((x) => x.id === id && x.state !== 'gone');
+    if (!r) return null;
+    const next = this.sanitizeCampaign({ ...this.campaignDefaults(), ...r.own, ...clean(patch as Record<string, unknown>) } as Campaign);
+    const accountFor = patch.stripeAccountId === undefined ? r.own.accountFor : accountKey(r.appeal.account);
+    this.writeOwn(id, { ...Object.fromEntries(TABLET_ONLY.map((k) => [k, next[k]])), accountFor });
+    this.bumpConfigVersion();
+    return this.getCampaign(id);
+  }
+
+  /** Copy the look, the kiosks, the thank-you and the name-and-email rule of one of our own appeals onto
+   *  a shared one. Not its Stripe account: that has to be chosen. */
+  copyToShared(ownId: string, sharedId: string): void {
+    const c = this.ownCampaigns().find((x) => x.id === ownId);
+    if (!c) return;
+    const { stripeAccountId: _, ...look } = Object.fromEntries(TABLET_ONLY.map((k) => [k, c[k]])) as TabletOnly;
+    void _;
+    // A main appeal shows on every kiosk, whatever list it still carries.
+    this.updateSharedAppeal(sharedId, { ...look, deviceIds: c.isMain ? [] : c.deviceIds });
+  }
+
+  /** Every Stripe account an appeal here has ever been pointed at, whichever list is in use. */
+  appealAccountIds(): string[] {
+    return [...this.ownCampaigns(), ...this.sharedRows().map((r) => r.own)].flatMap((c) => c.stripeAccountId || []);
+  }
+
+  /** Kiosk's own appeals, MAIN first, then by sort order (created_at breaks ties). */
+  ownCampaigns(): Campaign[] {
     return (
       this.db.prepare('SELECT * FROM campaigns ORDER BY is_main DESC, sort_order ASC, created_at ASC').all() as Record<string, unknown>[]
     ).map((r) => this.rowToCampaign(r));
   }
 
-  getCampaign(id: string): Campaign | null {
+  private ownCampaign(id: string): Campaign | null {
     const r = this.db.prepare('SELECT * FROM campaigns WHERE id = ?').get(id) as Record<string, unknown> | undefined;
-    return r ? this.rowToCampaign(r) : null;
-  }
-
-  getMainCampaign(): Campaign | null {
-    const r = this.db.prepare('SELECT * FROM campaigns WHERE is_main = 1 LIMIT 1').get() as Record<string, unknown> | undefined;
     return r ? this.rowToCampaign(r) : null;
   }
 
   /** Ensure exactly one main campaign exists. On first run (no campaigns) seed one from the
    *  global giving defaults so an existing install keeps its single giving screen seamlessly. */
   ensureMainCampaign(): Campaign {
-    const existing = this.getMainCampaign();
+    const existing = this.ownCampaigns().find((c) => c.isMain);
     if (existing) return existing;
     const any = this.db.prepare('SELECT COUNT(*) AS n FROM campaigns').get() as { n: number };
     if (any.n > 0) {
       // Campaigns exist but none is main (shouldn't happen) — promote the first.
-      const first = this.listCampaigns()[0];
+      const first = this.ownCampaigns()[0];
       this.db.prepare('UPDATE campaigns SET is_main = 1 WHERE id = ?').run(first.id);
-      return this.getCampaign(first.id)!;
+      return this.ownCampaign(first.id)!;
     }
     const g = this.getGiving();
     const seeded: Campaign = this.sanitizeCampaign({
@@ -1831,7 +2101,7 @@ export class Store {
   }
 
   updateCampaign(id: string, patch: Partial<Campaign>): Campaign | null {
-    const cur = this.getCampaign(id);
+    const cur = this.ownCampaign(id);
     if (!cur) return null;
     // id / isMain / sortOrder / createdAt are not editable via a field patch.
     const { id: _i, isMain: _m, sortOrder: _s, createdAt: _c, ...editable } = patch;
@@ -1847,7 +2117,7 @@ export class Store {
 
   /** Delete a campaign. The main campaign can never be deleted (returns false). */
   deleteCampaign(id: string): boolean {
-    const c = this.getCampaign(id);
+    const c = this.ownCampaign(id);
     if (!c || c.isMain) return false;
     this.db.prepare('DELETE FROM campaigns WHERE id = ?').run(id);
     this.bumpConfigVersion();
@@ -1866,8 +2136,13 @@ export class Store {
   /** Make `id` the main campaign (the always-shown first tab). The previous main becomes a normal
    *  live campaign. */
   setMainCampaign(id: string): boolean {
-    const c = this.getCampaign(id);
-    if (!c) return false;
+    if (this.getAppealsSource() === 'donations') {
+      if (!this.getCampaign(id)?.live) return false;
+      this.setRaw('shared_main', id);
+      this.bumpConfigVersion();
+      return true;
+    }
+    if (!this.ownCampaign(id)) return false;
     const tx = this.db.transaction(() => {
       this.db.prepare('UPDATE campaigns SET is_main = 0').run();
       this.db.prepare('UPDATE campaigns SET is_main = 1, live = 1 WHERE id = ?').run(id);
@@ -2457,8 +2732,9 @@ export class Store {
    *  id so it can be computed; '' treats every campaign as reader-capable. */
   getKioskConfig(primaryAccountId = '', deviceId = ''): { version: number; config: Record<string, unknown> } {
     const g = this.getGiving();
-    const main = this.getMainCampaign();
-    const campaigns = this.listCampaigns()
+    const all = this.listCampaigns();
+    const main = all.find((c) => c.isMain);
+    const campaigns = all
       .filter((c) => c.live || c.isMain) // main is always shown; others only when live
       // Device targeting: the main campaign is always shown; others show on ALL kiosks (empty
       // deviceIds) or only on the kiosks they list. A blank deviceId (no device context) sees the
@@ -2658,7 +2934,13 @@ export class Store {
   revokeDevice(id: string): void {
     this.db.prepare('UPDATE devices SET revoked = 1 WHERE id = ?').run(id);
     let changed = false;
-    for (const c of this.listCampaigns()) {
+    for (const r of this.sharedRows()) {
+      if (r.own.deviceIds?.includes(id)) {
+        this.writeOwn(r.id, { ...r.own, deviceIds: r.own.deviceIds.filter((x) => x !== id) });
+        changed = true;
+      }
+    }
+    for (const c of this.ownCampaigns()) {
       if (c.deviceIds.includes(id)) {
         this.writeCampaign(this.sanitizeCampaign({ ...c, deviceIds: c.deviceIds.filter((x) => x !== id) }));
         changed = true;

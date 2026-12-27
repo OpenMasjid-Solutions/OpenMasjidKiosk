@@ -17,7 +17,7 @@ import fastifyMultipart from '@fastify/multipart';
 import { z } from 'zod';
 import { config, ssoConfigured } from './config';
 import { makeLog } from './logger';
-import { MAX_ALERT_RECIPIENTS, Store, grossUpForFees, type Device, type DonationRecord, type EmailReceipt, type PlanRecord, type TuitionOutboxRow } from './store';
+import { MAX_ALERT_RECIPIENTS, Store, grossUpForFees, isTabletOnly, type Device, type DonationRecord, type EmailReceipt, type PlanRecord, type TuitionOutboxRow } from './store';
 import { COOKIE, cookieOptions, hashPassword, hashPin, makeDeviceToken, makePairingCode, makeToken, verifyPassword, verifyToken, SSO_SESSION_MS } from './auth';
 import { notify, probePlatform, platformUser, fetchAppearance, fetchPlatformLogo, relayedAppearance, fetchMasjidProfile, fetchFabricStripe, fetchFabricStripeAccounts, clearFabricStripeCache, fetchFabricSite, cachedFabricSite, fabricEmail, fabricAlert, fabricWhatsApp, fabricWhatsAppGroup, fabricWhatsAppGroups, fabricWhatsAppSuspect, fabricWhatsAppStatus, fabricWhatsAppOutcome, clearWhatsAppCache, emailStatus, emailCanSend, type WhatsAppSuspectWindow } from './fabric';
 import {
@@ -49,6 +49,7 @@ import { END_WORDS, REMOTE_ACTIONS, RemoteScreens, TABLET_STATES } from './remot
 import { authorizeCommandCall, buildCommands, findCommand, runCommand, tidyReply, validFollowUpToken } from './commands';
 import { TabletUpdates, UPDATE_STEPS, versionNewer } from './tablet-updates';
 import { blockedOverTunnel } from './tunnel';
+import { fetchAppealList, syncAppeals, type AppealAnswer } from './shared-appeals';
 import { READER_OFFLINE_DEBOUNCE_MS, buildTopology, type ReaderWatch } from './topology';
 import { CSV_BOM, donationCsvRows, toCsv } from './csv';
 import { formatCalendarDate, formatDate, formatDateTime, isValidTimeZone } from './dates';
@@ -644,7 +645,13 @@ async function main(): Promise<void> {
   // Resolve the effective Stripe account: the OpenMasjidOS-vaulted Fabric account when it's
   // actually configured (real pk+sk), else the locally-entered keys. The secret key stays in
   // memory only — never sent to the browser/tablet, never persisted.
-  const resolveAccount = async (): Promise<{ keys: StripeKeys; source: 'fabric' | 'local'; id: string; label: string } | null> => {
+  const resolveAccount = async (): Promise<ResolvedAccount | null> => {
+    const acct = await primaryAccount();
+    // Remembered, because a shared appeal is held back while Donations pays it into another account.
+    if (acct) store.setPrimaryAccount(acct.id);
+    return acct;
+  };
+  const primaryAccount = async (): Promise<ResolvedAccount | null> => {
     if (ssoConfigured()) {
       const choice = store.getFabricStripeChoice();
       const fab = await fetchFabricStripe(choice);
@@ -783,8 +790,19 @@ async function main(): Promise<void> {
       .safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'That isn’t a currency we can use. Choose one from the list.' });
     const before = store.getCurrency();
+    // Donations' amounts are in its currency and are never converted, so both apps must change together.
+    const shared = store.getAppealsSource() === 'donations' && parsed.data.currency.toUpperCase() !== before;
+    const answer = shared ? await fetchAppealList(store.sharedInUse(), parsed.data.currency, await inTestMode()) : null;
+    if (answer && !(answer.ok && answer.list.currency === parsed.data.currency.toUpperCase())) {
+      return reply.code(409).send({
+        error: answer.ok
+          ? `The appeals come from OpenMasjid Donations, which takes ${answer.list.currency}. Change its currency first, or use Kiosk’s own appeals.`
+          : `The appeals come from OpenMasjid Donations, so its currency has to be checked first. ${whyNoList(answer)}`,
+      });
+    }
     const now = store.setCurrency(parsed.data.currency);
     const rescaled = store.rescaleAmountsForCurrency(before, now);
+    if (answer?.ok) store.receiveSharedAppeals(answer.list);
     return { data: { ...(await paymentsStatus()), rescaled } };
   });
 
@@ -1805,6 +1823,74 @@ async function main(): Promise<void> {
     })
     .strict();
 
+  // ── Appeals from OpenMasjid Donations (shared-appeals.ts) ───────────────────
+  /** Whether we take test payments; null while no Stripe account can be read. */
+  const inTestMode = async (): Promise<boolean | null> => {
+    const acct = await resolveAccount();
+    return acct ? stripeMode(acct.keys) === 'test' : null;
+  };
+  const whyNoList = (a: Extract<AppealAnswer, { ok: false }>): string => {
+    if (a.problem === 'old') return 'Update OpenMasjid Donations first.';
+    if (a.code === 'target_not_installed') return 'OpenMasjid Donations isn’t installed on this server.';
+    if (a.code === 'not_granted') return 'OpenMasjidOS doesn’t let Kiosk read OpenMasjid Donations yet. Update Kiosk in OpenMasjidOS, then try again.';
+    return 'OpenMasjid Donations didn’t answer. Check that it is running and up to date, then try again.';
+  };
+  /** Donations' list if the kiosks could use it, or why not. */
+  const usableAppeals = async () => {
+    const answer = await fetchAppealList(store.sharedInUse(), store.getCurrency(), await inTestMode());
+    if (!answer.ok) return { refusal: whyNoList(answer) };
+    const { list } = answer;
+    if (list.currency !== store.getCurrency()) {
+      return { refusal: `OpenMasjid Donations takes ${list.currency} and Kiosk takes ${store.getCurrency()}. Use the same currency in both first.` };
+    }
+    return list.live.length ? { list } : { refusal: 'OpenMasjid Donations has no appeals to show yet.' };
+  };
+  let syncing: Promise<void> | null = null;
+  const syncShared = (): Promise<void> =>
+    (syncing ??= (async () => {
+      if (store.getAppealsSource() === 'donations') await syncAppeals(store, uploadsDir, await inTestMode());
+    })()
+      .catch((err) => log.warn(`appeals sync: ${err instanceof Error ? err.message : 'error'}`))
+      .finally(() => (syncing = null)));
+
+  app.post('/api/admin/appeals/preview', { preHandler: requireAdmin }, async (_req, reply) => {
+    const { list, refusal } = await usableAppeals();
+    if (!list) return reply.code(409).send({ error: refusal });
+    return { data: { appeals: store.previewShared(list), own: store.ownCampaigns(), theirTestMode: list.testMode, testMode: await inTestMode() } };
+  });
+
+  const AppealsSourceBody = z.object({
+    source: z.enum(['local', 'donations']),
+    mainId: z.string().max(120).optional(),
+    /** Shared appeal → the one of ours whose look, kiosks and thank-you it takes over. */
+    copy: z.record(z.string().max(120), z.string().max(120)).optional(),
+  });
+  app.put('/api/admin/appeals/source', { preHandler: requireAdmin }, async (req, reply) => {
+    const parsed = AppealsSourceBody.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'Choose which appeals the kiosks should use.' });
+    const { source, mainId, copy } = parsed.data;
+    if (source === 'donations') {
+      const { list, refusal } = await usableAppeals();
+      if (!list) return reply.code(409).send({ error: refusal });
+      store.receiveSharedAppeals(list);
+      for (const [sharedId, ownId] of Object.entries(copy ?? {})) store.copyToShared(ownId, sharedId);
+      store.setAppealsSource('donations');
+      if (mainId) store.setMainCampaign(mainId);
+      void syncShared(); // the pictures, and telling Donations which ones we show
+    } else {
+      store.setAppealsSource('local');
+      // We show none of them now. After a pass under way, whose own list would arrive later and undo it.
+      void (syncing ?? Promise.resolve()).then(inTestMode).then((test) => fetchAppealList([], store.getCurrency(), test));
+    }
+    await audit(req, 'appeals.source', '', source === 'donations' ? 'Kiosks use appeals from OpenMasjid Donations' : 'Kiosks use Kiosk’s own appeals');
+    return { data: { ok: true } };
+  });
+
+  app.post('/api/admin/appeals/sync', { preHandler: requireAdmin }, async () => {
+    await syncShared();
+    return { data: { sync: store.getAppealsSync() } };
+  });
+
   // The Stripe accounts a campaign can settle to (for the per-campaign picker), plus which one is
   // the primary (reader) account — a campaign on a different account is taken by keyed entry.
   const campaignAccounts = async () => {
@@ -1865,6 +1951,16 @@ async function main(): Promise<void> {
   app.get('/api/admin/campaigns', { preHandler: requireAdmin }, async () => ({
     data: {
       campaigns: store.listCampaigns(),
+      appeals: {
+        source: store.getAppealsSource(),
+        available: ssoConfigured(),
+        ...(store.getAppealsSource() === 'donations' && {
+          sync: store.getAppealsSync(),
+          testMode: await inTestMode(),
+          lostMain: store.lostMainTitle(),
+          own: store.ownCampaigns(), // to copy a look from
+        }),
+      },
       currency: store.getCurrency(),
       // The kiosk-wide bottom tagline, so the campaign preview can mirror what the tablet shows.
       footerText: store.getGiving().footerText,
@@ -1878,6 +1974,9 @@ async function main(): Promise<void> {
     const parsed = CampaignBody.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: issueSentence(parsed.error, CAMPAIGN_FIELD_WORDS, 'We couldn’t save the campaign. Reload the page and try again.') });
     if (!parsed.data.title || !parsed.data.title.trim()) return reply.code(400).send({ error: 'Please give the campaign a title.' });
+    if (store.getAppealsSource() === 'donations' && parsed.data.type !== 'tuition') {
+      return reply.code(409).send({ error: 'The appeals come from OpenMasjid Donations. Add this one there.' });
+    }
     const refusal = parsed.data.type === 'tuition' ? await tuitionRefusal() : '';
     if (refusal) return reply.code(409).send({ error: refusal });
     return { data: { campaign: store.createCampaign(parsed.data) } };
@@ -1887,7 +1986,16 @@ async function main(): Promise<void> {
     const parsed = CampaignBody.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: issueSentence(parsed.error, CAMPAIGN_FIELD_WORDS, 'We couldn’t save the campaign. Reload the page and try again.') });
     const id = (req.params as { id: string }).id;
-    const refusal = parsed.data.type === 'tuition' && store.getCampaign(id)?.type !== 'tuition' ? await tuitionRefusal() : '';
+    const cur = store.getCampaign(id);
+    if (!cur) return reply.code(404).send({ error: 'Campaign not found.' });
+    if (cur.shared) {
+      if (!Object.keys(parsed.data).every(isTabletOnly)) return reply.code(409).send({ error: 'This appeal comes from OpenMasjid Donations. Change that there.' });
+      return { data: { campaign: store.updateSharedAppeal(id, parsed.data) } };
+    }
+    if (store.getAppealsSource() === 'donations' && cur.type === 'tuition' && (parsed.data.type ?? 'tuition') !== 'tuition') {
+      return reply.code(409).send({ error: 'The other appeals come from OpenMasjid Donations, so this one has to stay a tuition appeal.' });
+    }
+    const refusal = parsed.data.type === 'tuition' && cur.type !== 'tuition' ? await tuitionRefusal() : '';
     if (refusal) return reply.code(409).send({ error: refusal });
     const c = store.updateCampaign(id, parsed.data);
     if (!c) return reply.code(404).send({ error: 'Campaign not found.' });
@@ -1895,7 +2003,9 @@ async function main(): Promise<void> {
   });
 
   app.delete('/api/admin/campaigns/:id', { preHandler: requireAdmin }, async (req, reply) => {
-    const ok = store.deleteCampaign((req.params as { id: string }).id);
+    const { id } = req.params as { id: string };
+    if (store.getCampaign(id)?.shared) return reply.code(409).send({ error: 'This appeal comes from OpenMasjid Donations. Hide or delete it there.' });
+    const ok = store.deleteCampaign(id);
     if (!ok) return reply.code(400).send({ error: 'The main campaign can’t be deleted. Make another campaign the main one first.' });
     return { data: { ok: true } };
   });
@@ -1903,13 +2013,14 @@ async function main(): Promise<void> {
   app.post('/api/admin/campaigns/reorder', { preHandler: requireAdmin }, async (req, reply) => {
     const parsed = z.object({ ids: z.array(z.string().max(120)).max(50) }).safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'Please provide the campaign order.' });
+    if (store.getAppealsSource() === 'donations') return reply.code(409).send({ error: 'The appeals are in the order OpenMasjid Donations has them. Change it there.' });
     store.reorderCampaigns(parsed.data.ids);
     return { data: { campaigns: store.listCampaigns() } };
   });
 
   app.post('/api/admin/campaigns/:id/main', { preHandler: requireAdmin }, async (req, reply) => {
     const ok = store.setMainCampaign((req.params as { id: string }).id);
-    if (!ok) return reply.code(404).send({ error: 'Campaign not found.' });
+    if (!ok) return reply.code(404).send({ error: 'That appeal isn’t on the kiosks, so it can’t be the main one.' });
     return { data: { campaigns: store.listCampaigns() } };
   });
 
@@ -1975,7 +2086,7 @@ async function main(): Promise<void> {
    *  recorded. Deduped by resolved account id — '' and 'local' can be the very same keys. */
   const planAccounts = async (): Promise<ResolvedAccount[]> => {
     const wanted = new Set<string>(['']);
-    for (const c of store.listCampaigns()) if (c.stripeAccountId) wanted.add(c.stripeAccountId);
+    for (const id of store.appealAccountIds()) wanted.add(id);
     for (const a of store.listPlanAccountIds()) wanted.add(a);
     const out: ResolvedAccount[] = [];
     const seen = new Set<string>();
@@ -3200,6 +3311,8 @@ ${body}
     // Resolve the campaign's Stripe account (its own, or the primary/reader account when unset).
     const acct = await resolveAccountById(campaign.stripeAccountId);
     if (!acct) return reply.code(400).send({ error: 'This appeal’s Stripe account isn’t available.' });
+    // Asked again: resolving the account may just have shown that it is not the one Donations pays into.
+    if (campaign.shared && !store.getCampaign(campaign.id)?.live) return reply.code(400).send({ error: 'That appeal isn’t available.' });
     // NOTE: a cross-account campaign is no longer refused the reader here. A tablet that supports it
     // re-registers the reader against THIS campaign's Stripe account before collecting (see
     // ReaderManager.registerFor), so the old "primary account only" rule would now block something
@@ -4206,6 +4319,12 @@ ${body}
     // Hourly is enough now that windows survive recovery for a week; the 15-minute cadence only
     // existed to race an admin re-linking the phone.
     setInterval(() => { void pollWhatsAppSuspect().catch(() => {}); }, 60 * 60_000).unref();
+  }
+
+  // Appeals from OpenMasjid Donations: does nothing until an admin has switched to them.
+  if (ssoConfigured()) {
+    void syncShared();
+    setInterval(() => { void syncShared(); }, 60_000).unref();
   }
 
   // Tuition (students/billing): keep availability warm so the tile shows/hides correctly, and drain the

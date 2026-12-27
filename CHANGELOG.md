@@ -10,6 +10,18 @@ detail of every change — it is distilled into a major-changes-only entry when 
 ### Next build
 **Update the tablets and volunteers' phones after installing this build.**
 
+- **New: use the appeals you already have in OpenMasjid Donations.** Off until you switch it on: Appeals →
+  **Use appeals from OpenMasjid Donations** shows them first, and lets you copy the colors, images, kiosks and
+  thank-you of an appeal you made here. Names, words, amounts and fees are then changed in OpenMasjid
+  Donations and reach the kiosks within about a minute. The main appeal, kiosks, look, name-and-email rule and
+  Stripe account stay in Kiosk. **Use Kiosk's own appeals** brings your own list back exactly as it was. Past
+  donations and monthly plans don't change, and a tuition appeal made here stays. Needs an OpenMasjid
+  Donations that shares its amounts.
+  - The kiosks keep taking gifts if OpenMasjid Donations stops. They use the last list, and the page says since when.
+  - An appeal that OpenMasjid Donations pays into another Stripe account, or one Kiosk can't check, stays off
+    the kiosks until you choose its account here. If the two apps use different currencies the switch is
+    refused, and nothing is ever converted. A test/live difference is shown in red.
+  - If your main appeal is hidden there, the kiosks move to the next one and you are asked to choose.
 - **New (kiosk): full tablet control.** Kiosks → Remote screen → **Allow full tablet control**, off unless you
   switch it on. From **View screen** an admin can then open Android's settings, notifications, Quick Settings and
   every other app, and type into them (Android 13 and newer, with the panel open over https). It works from

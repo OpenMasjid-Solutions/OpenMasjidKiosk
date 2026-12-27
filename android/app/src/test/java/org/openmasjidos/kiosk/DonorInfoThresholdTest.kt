@@ -149,6 +149,18 @@ class DonorInfoThresholdTest {
         assertEquals("c", shown.id)
     }
 
+    @Test fun `switching to the appeals from OpenMasjid Donations mid-gift waits for the donor`() {
+        start(CONFIG.copy(namePolicy = "required"))
+        vm.chooseAmount(5_000)
+        assertEquals(GivingStep.Details, giving.step)
+        val theirs = CONFIG.copy(version = 2, mainCampaignId = "don_1", campaigns = listOf(Campaign(id = "don_1", title = "Theirs", isMain = true)))
+        onStore { saveConfig(theirs) }
+        waitUntil("the new config") { vm.ui.value.config == theirs }
+        assertEquals("c", shown.id)
+        vm.cancelGiving()
+        assertEquals("don_1", shown.id)
+    }
+
     @Test fun `giving by card after the large-gift suggestion still asks`() {
         start(CONFIG.copy(largeAmountThresholdMinor = 20_000, largeAmountNote = "Try a bank transfer"))
         assertEquals(GivingStep.LargeAmount, choose(25_000))

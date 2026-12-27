@@ -66,9 +66,10 @@ import {
   THEME_PRESETS,
 } from './contrast';
 import { factor, formatMoney, symbolFor, toMajorStr, toMinor } from './money';
-import { ResultLine, safeImageUrl, Skeleton, Toggle, useClock } from './ui';
+import { ResultLine, safeImageUrl, Skeleton, Toggle, useClock, useReturnFocus } from './ui';
 import { InheritedField } from './inherited';
-import { OsText } from './osLink';
+import { OsText, OutLink } from './osLink';
+import { donationsHref, EditedThere, SharedAppealsCard } from './sharedAppeals';
 import { MismatchText, TuitionStatusLine, useTuitionLink } from './tuition';
 import { okToLeave, setUnsaved } from './unsaved';
 
@@ -98,6 +99,9 @@ const IMAGE_URL_MAX = 500;
 
 /** A friendly starting set for a brand-new campaign (major units; the admin edits them). */
 const DEFAULT_NEW_PRESETS = ['5', '10', '25', '50', '100'];
+
+/** In the account box of an appeal that is held back until someone picks one. Never sent. */
+const CHOOSE = '?';
 
 /** The campaign editor's tabs — the settings are grouped so the window stays tidy at any size. */
 type CampaignTabId = 'design' | 'amounts' | 'type' | 'payments' | 'kiosks' | 'message';
@@ -216,9 +220,14 @@ export function CampaignsSection() {
     void runAction(id, () => reorderCampaigns(ids));
   };
 
+  // Donations keeps its own order and its own new appeals; only tuition is still made here.
+  const shared = data?.appeals.source === 'donations';
+
   return (
     <>
       <GlobalSettingsCard />
+
+      {data && <SharedAppealsCard data={data} reload={reload} />}
 
       <section className="glass panel" aria-busy={!data && !loadErr}>
         <div className="card-head">
@@ -235,10 +244,15 @@ export function CampaignsSection() {
               target="_blank"
               onClick={(e) => openCampaignEditor(e, campaignEditorHref('new'))}
             >
-              <Plus size={15} aria-hidden="true" /> New appeal
+              <Plus size={15} aria-hidden="true" /> {shared ? 'Tuition appeal' : 'New appeal'}
             </a>
           )}
         </div>
+        {shared && (
+          <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
+            <OutLink href={donationsHref()}>Add an appeal in OpenMasjid Donations</OutLink>
+          </p>
+        )}
 
         {!data ? (
           loadErr ? (
@@ -268,6 +282,7 @@ export function CampaignsSection() {
                   key={c.id}
                   c={c}
                   busy={pending === c.id}
+                  fixedOrder={shared}
                   canUp={!c.isMain && nonMain.length > 1 && nonMain[0].id !== c.id}
                   canDown={!c.isMain && nonMain.length > 1 && nonMain[nonMain.length - 1].id !== c.id}
                   editHref={campaignEditorHref(c.id)}
@@ -605,6 +620,7 @@ function TabSizeField({ value, onChange }: { value: TabSize; onChange: (v: TabSi
 function CampaignRow({
   c,
   busy,
+  fixedOrder,
   canUp,
   canDown,
   editHref,
@@ -615,6 +631,7 @@ function CampaignRow({
 }: {
   c: Campaign;
   busy: boolean;
+  fixedOrder: boolean;
   canUp: boolean;
   canDown: boolean;
   /** Where the editor lives — a real link, so the browser can open it in a new tab (and the admin
@@ -666,13 +683,19 @@ function CampaignRow({
               <Star size={10} aria-hidden="true" /> Main
             </span>
           )}
-          {c.live ? <span className="status-pill status-pill--ok">Live</span> : <span className="status-pill">Hidden</span>}
+          {c.live ? (
+            <span className="status-pill status-pill--ok">Live</span>
+          ) : c.shared && c.shared.hold !== 'hidden' ? (
+            <span className="status-pill status-pill--warn">{c.shared.hold === 'account' ? 'Choose its Stripe account' : 'No amounts set'}</span>
+          ) : (
+            <span className="status-pill">{c.shared ? 'Hidden in OpenMasjid Donations' : 'Hidden'}</span>
+          )}
         </div>
         {c.description ? <span className="camp-desc">{c.description}</span> : null}
       </div>
 
       <div className="camp-actions">
-        {!c.isMain && (
+        {!c.isMain && !fixedOrder && (
           <span className="camp-reorder">
             <button
               ref={upRef}
@@ -696,7 +719,7 @@ function CampaignRow({
             </button>
           </span>
         )}
-        {!c.isMain && (
+        {!c.isMain && (!fixedOrder || c.live) && (
           <button
             ref={mainRef}
             className="btn btn--ghost btn--sm"
@@ -711,6 +734,7 @@ function CampaignRow({
           <Pencil size={14} aria-hidden="true" /> Edit
         </a>
         {!c.isMain &&
+          !c.shared &&
           (confirming ? (
             <>
               <button className="btn btn--sm device-danger" onClick={() => !busy && onDelete()} aria-disabled={busy}>
@@ -731,23 +755,6 @@ function CampaignRow({
   );
 }
 
-/**
- * The Delete button behind a Confirm/Cancel pair, focused again when the pair closes without deleting.
- *
- * The pair REPLACES the button that opened it, so backing out (Cancel, or a failed delete) would
- * otherwise leave focus on nothing and a keyboard user back at the top of the page. A successful delete
- * never gets here: the row, or the whole editor tab, is gone.
- */
-function useReturnFocus(open: boolean) {
-  const ref = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(open);
-  useEffect(() => {
-    if (wasOpen.current && !open) ref.current?.focus();
-    wasOpen.current = open;
-  }, [open]);
-  return ref;
-}
-
 // ── The campaign editor (a page with a live preview) ──────────────────────────────
 function CampaignEditor({
   campaign,
@@ -758,6 +765,7 @@ function CampaignEditor({
   primaryAccountId,
   hasLocal,
   footerText,
+  own,
   onClose,
   onSaved,
 }: {
@@ -769,15 +777,19 @@ function CampaignEditor({
   primaryAccountId: string;
   hasLocal: boolean;
   footerText: string;
+  /** Kiosk's own appeals, while the list comes from OpenMasjid Donations. */
+  own?: Campaign[];
   onClose: () => void;
   onSaved: () => void;
 }) {
   useClock(); // the amount boxes' symbol and the preview's amounts follow the masjid's locale
   const editing = !!campaign;
   const isMain = campaign?.isMain ?? false;
+  const shared = campaign?.shared;
+  const tuitionOnly = !!own && (!campaign || campaign.type === 'tuition');
 
   const [title, setTitle] = useState(campaign?.title ?? '');
-  const [type, setType] = useState<CampaignType>(campaign?.type ?? 'donation');
+  const [type, setType] = useState<CampaignType>(campaign?.type ?? (tuitionOnly ? 'tuition' : 'donation'));
   const [description, setDescription] = useState(campaign?.description ?? '');
   const [presets, setPresets] = useState<string[]>(campaign ? campaign.presetsMinor.map((m) => toMajorStr(m, currency)) : [...DEFAULT_NEW_PRESETS]);
   const [allowCustom, setAllowCustom] = useState(campaign?.allowCustom ?? true);
@@ -786,9 +798,9 @@ function CampaignEditor({
   const [primaryColor, setPrimaryColor] = useState(campaign?.primaryColor ?? '');
   const [accentColor, setAccentColor] = useState(campaign?.accentColor ?? '');
   const [theme, setTheme] = useState<CampaignTheme>(campaign?.theme ?? 'auto');
-  const [backgroundImage, setBackgroundImage] = useState(campaign?.backgroundImage ?? '');
-  const [logo, setLogo] = useState(campaign?.logo ?? '');
-  const [stripeAccountId, setStripeAccountId] = useState(campaign?.stripeAccountId ?? '');
+  const [backgroundImage, setBackgroundImage] = useState((shared?.own ?? campaign)?.backgroundImage ?? '');
+  const [logo, setLogo] = useState((shared?.own ?? campaign)?.logo ?? '');
+  const [stripeAccountId, setStripeAccountId] = useState(shared?.hold === 'account' ? CHOOSE : campaign?.stripeAccountId ?? '');
   // Prune any phantom ids (kiosks that were removed since this campaign was last saved) so the chip UI
   // reflects only real kiosks and can't get stuck in an inconsistent "targeted at a device that no
   // longer exists" state. The server also cleans these up when a device is revoked.
@@ -798,9 +810,9 @@ function CampaignEditor({
   const [monthlyEnabled, setMonthlyEnabled] = useState(campaign?.monthlyEnabled ?? true);
   const [donorInfoOn, setDonorInfoOn] = useState((campaign?.donorInfoThresholdMinor ?? 0) > 0);
   const [donorInfoAt, setDonorInfoAt] = useState(campaign?.donorInfoThresholdMinor ? toMajorStr(campaign.donorInfoThresholdMinor, currency) : '250');
-  const [thankYou, setThankYou] = useState(campaign?.thankYouMessage ?? '');
+  const [thankYou, setThankYou] = useState((shared?.own ?? campaign)?.thankYouMessage ?? '');
   const [live, setLive] = useState(campaign ? campaign.live : true);
-  const [tab, setTab] = useState<CampaignTabId>('design');
+  const [tab, setTab] = useState<CampaignTabId>(shared?.hold === 'account' ? 'payments' : 'design');
 
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(false);
@@ -816,6 +828,7 @@ function CampaignEditor({
     donorInfoOn, donorInfoAt, thankYou, live,
   ]);
   const opened = useRef(form);
+  const openedAccount = useRef(stripeAccountId).current;
   useEffect(() => setUnsaved(form !== opened.current), [form]);
   useEffect(() => () => setUnsaved(false), []);
 
@@ -887,7 +900,7 @@ function CampaignEditor({
   // account. The kiosk now re-registers the reader onto the campaign's account when someone donates to
   // it, so this is no longer a restriction — just a note that the first tap takes a moment.
   // `hasLocal` still lets the picker mean "the reader account".
-  const crossAccount = !!stripeAccountId && stripeAccountId !== primaryAccountId;
+  const crossAccount = !!stripeAccountId && stripeAccountId !== CHOOSE && stripeAccountId !== primaryAccountId;
   const showAccountPicker = accounts.length > 0 || hasLocal;
   const tuition = useTuitionLink(type === 'tuition');
 
@@ -902,7 +915,7 @@ function CampaignEditor({
     const presetsMinor = presets.map((p) => toMinor(p, currency)).filter((n) => n > 0);
     // Tuition campaigns have no preset amounts — the balance comes from OpenMasjid Students — so the
     // suggested-amount / custom-bound checks don't apply.
-    if (type !== 'tuition' && presetsMinor.length === 0) {
+    if (type !== 'tuition' && !shared && presetsMinor.length === 0) {
       setTab('amounts'); // surface the offending field even if the admin was on another tab
       setErr('Add at least one suggested amount.');
       return;
@@ -912,7 +925,7 @@ function CampaignEditor({
     // ¥100 and ¥1,000,000 for a yen one.
     const min = toMinor(customMin, currency) || factor(currency);
     const max = toMinor(customMax, currency) || 10_000 * factor(currency);
-    if (type !== 'tuition' && allowCustom && max < min) {
+    if (type !== 'tuition' && !shared && allowCustom && max < min) {
       setTab('amounts');
       setErr('The maximum custom amount must be at least the minimum.');
       return;
@@ -924,15 +937,22 @@ function CampaignEditor({
       setErr('Enter the amount that needs a name and email, or switch that option off.');
       return;
     }
-    const patch: CampaignPatch = {
-      title: t,
-      type,
-      description: description.trim(),
+    const look: CampaignPatch = {
       primaryColor,
       accentColor,
       theme,
       backgroundImage: backgroundImage.trim(),
       logo: logo.trim(),
+      donorInfoThresholdMinor,
+      thankYouMessage: thankYou,
+      deviceIds,
+    };
+    // A shared appeal's account is sent only when it was picked: naming one is what puts a held appeal on.
+    const patch: CampaignPatch = shared ? { ...look, ...(stripeAccountId !== openedAccount && { stripeAccountId }) } : {
+      ...look,
+      title: t,
+      type,
+      description: description.trim(),
       presetsMinor,
       allowCustom,
       customMinMinor: min,
@@ -942,9 +962,6 @@ function CampaignEditor({
       // re-derives this authoritatively (deriveFees) — this just keeps the client in sync.
       coverFees: type === 'donation' ? coverFees : forceCoverFees,
       forceCoverFees,
-      donorInfoThresholdMinor,
-      thankYouMessage: thankYou,
-      deviceIds,
       stripeAccountId,
       live: isMain ? true : live, // the main campaign is always shown
     };
@@ -958,6 +975,19 @@ function CampaignEditor({
       setErr(errorText(e));
       setBusy(false);
     }
+  };
+
+  const copyFrom = (o?: Campaign) => {
+    if (!o) return;
+    setPrimaryColor(o.primaryColor);
+    setAccentColor(o.accentColor);
+    setTheme(o.theme);
+    setBackgroundImage(o.backgroundImage);
+    setLogo(o.logo);
+    setThankYou(o.thankYouMessage);
+    setDeviceIds(o.isMain ? [] : o.deviceIds.filter((id) => devices.some((d) => d.id === id)));
+    setDonorInfoOn(o.donorInfoThresholdMinor > 0);
+    if (o.donorInfoThresholdMinor) setDonorInfoAt(toMajorStr(o.donorInfoThresholdMinor, currency));
   };
 
   const remove = async () => {
@@ -1014,23 +1044,24 @@ function CampaignEditor({
                   presetsMinor={previewPresets}
                   allowCustom={allowCustom}
                   monthlyEnabled={monthlyEnabled}
-                  thankYou={thankYou}
+                  thankYou={thankYou || (shared?.theirs.thankYouMessage ?? '')}
                   currency={currency}
                   primaryColor={primaryColor}
                   accentColor={accentColor}
                   theme={theme}
-                  backgroundImage={backgroundImage}
-                  logo={logo}
+                  backgroundImage={backgroundImage || (shared?.theirs.backgroundImage ?? '')}
+                  logo={logo || (shared?.theirs.logo ?? '')}
                   footerText={footerText}
                 />
               )}
             </aside>
 
             <div className="ce-form">
+              {shared && <EditedThere appealId={shared.appealId} />}
               <div className="field">
                 <label className="label" htmlFor="c-title">Title</label>
-                <input id="c-title" className="input" value={title} maxLength={TITLE_MAX} placeholder="e.g. General fund, Zakat, Building fund" onChange={(e) => setTitle(e.target.value)} autoFocus />
-                <span className={`char-count ${title.length > TITLE_MAX ? 'form-error' : 'hint'}`}><span className="num">{title.length}/{TITLE_MAX}</span> — this is the tab name, so keep it short.</span>
+                <input id="c-title" className="input" value={title} maxLength={TITLE_MAX} placeholder="e.g. General fund, Zakat, Building fund" onChange={(e) => setTitle(e.target.value)} readOnly={!!shared} autoFocus />
+                {!shared && <span className={`char-count ${title.length > TITLE_MAX ? 'form-error' : 'hint'}`}><span className="num">{title.length}/{TITLE_MAX}</span> — this is the tab name, so keep it short.</span>}
               </div>
 
               <div className="ce-tabs" role="tablist" aria-label="Appeal settings">
@@ -1058,6 +1089,16 @@ function CampaignEditor({
               <div className="ce-panel" role="tabpanel" id="ce-panel" aria-labelledby={`ce-tab-${tab}`}>
                 {tab === 'design' && (
                   <>
+                    {shared && !!own?.some((o) => o.type !== 'tuition') && (
+                      <div className="field">
+                        <label className="label" htmlFor="c-copy">Copy from one of your own appeals</label>
+                        <select id="c-copy" className="input" value="" onChange={(e) => copyFrom(own.find((o) => o.id === e.target.value))}>
+                          <option value="">Choose an appeal…</option>
+                          {own.filter((o) => o.type !== 'tuition').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
+                        </select>
+                        <p className="hint">Fills in its colors, images, kiosks, thank-you and name-and-email rule. Nothing changes until you save.</p>
+                      </div>
+                    )}
                     <div className="field">
                       <span className="label">Color theme <span className="faint">(presets)</span></span>
                       <div className="theme-presets">
@@ -1135,6 +1176,7 @@ function CampaignEditor({
                   </div>
                 ) : (
                   <>
+                    <fieldset className="ce-theirs" disabled={!!shared}>
                     <div className="field">
                       <span className="label">Suggested amounts <span className="faint">({currency})</span></span>
                       <div className="preset-grid" ref={presetGridRef}>
@@ -1176,6 +1218,7 @@ function CampaignEditor({
                       checked={monthlyEnabled}
                       onChange={setMonthlyEnabled}
                     />
+                    </fieldset>
 
                     <Toggle
                       label="Require donor details for larger gifts"
@@ -1204,10 +1247,10 @@ function CampaignEditor({
                 ))}
 
                 {tab === 'type' && (
-                  <>
+                  <fieldset className="ce-theirs" disabled={!!shared}>
                     <div className="field">
                       <label className="label" htmlFor="c-type">Type</label>
-                      <select id="c-type" className="input" value={type} onChange={(e) => setType(e.target.value as CampaignType)}>
+                      <select id="c-type" className="input" value={type} disabled={tuitionOnly} onChange={(e) => setType(e.target.value as CampaignType)}>
                         <option value="donation">Donation</option>
                         <option value="zakat">Zakat</option>
                         <option value="tuition">Tuition</option>
@@ -1258,7 +1301,7 @@ function CampaignEditor({
                         onChange={setCoverFees}
                       />
                     )}
-                  </>
+                  </fieldset>
                 )}
 
                 {tab === 'payments' && type === 'tuition' && (
@@ -1275,10 +1318,17 @@ function CampaignEditor({
 
                 {tab === 'payments' && type !== 'tuition' && (
                   <>
+                    {shared?.hold === 'account' && (
+                      <p className="note-danger shared-note">
+                        This appeal isn’t on your kiosks yet. In OpenMasjid Donations it is paid into a Stripe account that isn’t the one your card readers use, or that we can’t check.
+                        Choose where gifts at your kiosks should go, then save.
+                      </p>
+                    )}
                     {showAccountPicker ? (
                       <div className="field">
                         <label className="label" htmlFor="c-acct">Stripe account</label>
                         <select id="c-acct" className="input" value={stripeAccountId} onChange={(e) => setStripeAccountId(e.target.value)}>
+                          {openedAccount === CHOOSE && <option value={CHOOSE} disabled>Choose an account…</option>}
                           <option value="">Primary account — the card reader's (recommended)</option>
                           {accounts.map((a) => (
                             <option key={a.id} value={a.id}>
@@ -1380,30 +1430,30 @@ function CampaignEditor({
                   <>
                     <div className="field">
                       <label className="label" htmlFor="c-desc">Description <span className="faint">(optional)</span></label>
-                      <textarea id="c-desc" className="input" rows={3} maxLength={DESC_MAX} value={description} placeholder="A short line about this appeal." onChange={(e) => setDescription(e.target.value)} />
-                      <span className={`char-count ${description.length > DESC_MAX ? 'form-error' : 'hint'}`}><span className="num">{description.length}/{DESC_MAX}</span> — keep it brief so it fits the kiosk screen without being cut off.</span>
+                      <textarea id="c-desc" className="input" readOnly={!!shared} rows={3} maxLength={DESC_MAX} value={description} placeholder="A short line about this appeal." onChange={(e) => setDescription(e.target.value)} />
+                      {!shared && <span className={`char-count ${description.length > DESC_MAX ? 'form-error' : 'hint'}`}><span className="num">{description.length}/{DESC_MAX}</span> — keep it brief so it fits the kiosk screen without being cut off.</span>}
                     </div>
 
                     <div className="field">
                       <label className="label" htmlFor="c-thanks">Custom thank-you for this appeal <span className="faint">(optional)</span></label>
-                      <textarea id="c-thanks" className="input" rows={2} maxLength={500} value={thankYou} placeholder="Leave blank for the usual thank-you." onChange={(e) => setThankYou(e.target.value)} />
+                      <textarea id="c-thanks" className="input" rows={2} maxLength={500} value={thankYou} placeholder={shared?.theirs.thankYouMessage || 'Leave blank for the usual thank-you.'} onChange={(e) => setThankYou(e.target.value)} />
                     </div>
                   </>
                 )}
               </div>
 
-              <Toggle
+              {!shared && <Toggle
                 label="Live (visible to donors)"
                 hint={isMain ? 'Your main appeal is always shown, so this stays on.' : 'Hidden appeals stay off the kiosk until you turn them on.'}
                 checked={isMain ? true : live}
                 onChange={setLive}
                 disabled={isMain}
-              />
+              />}
 
               {err && <ResultLine ok={false}>{err}</ResultLine>}
 
               <div className="row-between" style={{ marginBlockStart: '0.6rem' }}>
-                {editing && !isMain ? (
+                {editing && !isMain && !shared ? (
                   confirmingDel ? (
                     <div className="row" style={{ gap: '0.4rem' }}>
                       <button className="btn btn--sm device-danger" onClick={() => void remove()} aria-disabled={del}>
@@ -1511,7 +1561,7 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
     );
   }
 
-  const campaign = isNew ? null : data.campaigns.find((c) => c.id === campaignId) ?? null;
+  const campaign = isNew ? null : data.campaigns.find((c) => c.id === campaignId || c.shared?.appealId === campaignId) ?? null; // Donations links here by its own id
   if (!isNew && !campaign) {
     return (
       <section className="panel glass">
@@ -1532,6 +1582,7 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
       primaryAccountId={data.primaryAccountId}
       hasLocal={data.hasLocal}
       footerText={data.footerText}
+      own={data.appeals.own}
       onClose={backToList}
       onSaved={backToList}
     />

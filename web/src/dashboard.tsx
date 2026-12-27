@@ -10,10 +10,11 @@
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CalendarDays, Coins, Megaphone, MonitorSmartphone, Plus, ReceiptText, Repeat, RotateCw, Smartphone } from 'lucide-react';
-import { errorText, getDevices, getDonations, getPayments, type Device, type Donation, type DonationsData } from './api';
+import { errorText, getCampaigns, getDevices, getDonations, getPayments, type CampaignsData, type Device, type Donation, type DonationsData } from './api';
 import { withBase } from './base';
 import { DonationModal, DonationRow, StatTile } from './donations';
 import { formatMoney } from './money';
+import { AppealsWarnings } from './sharedAppeals';
 import { MismatchText, useTuitionLink } from './tuition';
 import { ResultLine, Skeleton, useClock } from './ui';
 
@@ -29,6 +30,7 @@ export function DashboardSection({ onSetup, onKiosks }: {
   const [gifts, setGifts] = useState<DonationsData | null>(null);
   const [giftsErr, setGiftsErr] = useState('');
   const [pay, setPay] = useState<{ configured: boolean; testMode: boolean } | null>(null);
+  const [appeals, setAppeals] = useState<CampaignsData | null>(null);
   const [retrying, setRetrying] = useState(false);
   const [selected, setSelected] = useState<Donation | null>(null);
   const alive = useRef(true);
@@ -39,10 +41,14 @@ export function DashboardSection({ onSetup, onKiosks }: {
     };
   }, []);
 
+  // Only for what is wrong with appeals shared from OpenMasjid Donations, so a failure says nothing.
+  const loadAppeals = useCallback(() => getCampaigns().then((r) => alive.current && setAppeals(r), () => undefined), []);
+
   const load = useCallback(async () => {
     setDevErr('');
     setGiftsErr('');
     await Promise.allSettled([
+      loadAppeals(),
       getDevices().then(
         (r) => {
           if (!alive.current) return;
@@ -62,7 +68,7 @@ export function DashboardSection({ onSetup, onKiosks }: {
         () => undefined,
       ),
     ]);
-  }, [onKiosks]);
+  }, [onKiosks, loadAppeals]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -113,6 +119,8 @@ export function DashboardSection({ onSetup, onKiosks }: {
           <span><MismatchText link={tuition} /></span>
         </p>
       )}
+
+      {appeals && !noKiosks && <AppealsWarnings data={appeals} reload={loadAppeals} />}
 
       {noKiosks && (
         <section className="glass panel empty-state">

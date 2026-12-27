@@ -466,6 +466,12 @@ Links out to another app are `appUrl()`: OpenMasjidOS's `/open/<app>?to=…`.
 WhatsApp, Remote access) in any sentence into a link, and plain words when standalone. `/api/app` gives its
 network address on the LAN only; from outside it is the root of the page's own hostname.
 
+**Appeals from OpenMasjid Donations** (`shared-appeals.ts`, opt-in; `docs/ARCHITECTURE.md`). Rules, each with a test in
+`shared-appeals.test.ts`: never ask Donations anything during a payment; never write to `campaigns` for a shared
+appeal (own settings live in `shared_appeals.own`, `don_<id>`); never switch by itself or match by title; no answer or
+a bad one keeps the last list; never convert a currency; an appeal on another Stripe account waits for an admin to
+name one; tuition is never taken from Donations. Use `ownCampaigns()` only for Kiosk's own list, `listCampaigns()` for what is in use.
+
 **Tuition** always charges the primary (reader's) account, and OpenMasjid Students decides who pays the fee, so a
 tuition appeal has neither setting. When Students says it uses another vault account (`GET /api/admin/tuition`),
 warn loudly and refuse only a NEW tuition appeal; never stop one that exists, and treat "unknown" as fine.
@@ -487,7 +493,7 @@ inside the image — opens from the account menu.
 **`manifest.yaml`**
 - `id: kiosk` · `category: donations` · `license: AGPL-3.0-only` · one port (`container: 8080`).
 - **No `settings:` block, ever.** Install stays one-click; the Stripe account is picked in-app.
-- Fabric flags currently declared: `sso`, `https` (mandatory — we take card payments), `stripe`, `notifications`, `email`, `whatsapp`, `domain`, `tunnel`, plus an `alerts:` list, a `commands:` list (§18), `fabric.consumes: [students/billing]` and `fabric.provides: topology` (`topology.ts`: kiosks and card readers for the OpenMasjidOS topology page. Copy fields out by name, never spread a device row: no donation data, PIN, pairing code, token or tablet battery may reach it) and `giving-stats` (`POST /fabric/giving/stats`: totals for its dashboard chart, never a donor, a single gift or tuition). Both answer `omos:platform` only. Adding a flag is opting into a platform capability and must be matched by real handling in `server/src/fabric.ts`.
+- Fabric flags currently declared: `sso`, `https` (mandatory — we take card payments), `stripe`, `notifications`, `email`, `whatsapp`, `domain`, `tunnel`, plus an `alerts:` list, a `commands:` list (§18), `fabric.consumes: [students/billing, donations/appeals]` and `fabric.provides: topology` (`topology.ts`: kiosks and card readers for the OpenMasjidOS topology page. Copy fields out by name, never spread a device row: no donation data, PIN, pairing code, token or tablet battery may reach it) and `giving-stats` (`POST /fabric/giving/stats`: totals for its dashboard chart, never a donor, a single gift or tuition). Both answer `omos:platform` only. Adding a flag is opting into a platform capability and must be matched by real handling in `server/src/fabric.ts`.
 - `version:` is the release being worked toward, in the shape rule 6b requires, and must equal the compose image tag exactly.
 
 **`docker-compose.yml`**

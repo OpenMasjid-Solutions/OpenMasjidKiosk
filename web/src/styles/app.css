@@ -1031,6 +1031,17 @@ dialog.modal.modal--remote { width: min(64rem, 96vw); height: 92vh; gap: 0.6rem;
 .plan-act__title { font-weight: 600; font-size: 0.92rem; margin-block-end: 0.25rem; }
 .plan-act__row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .plan-end-btn:hover { color: var(--color-danger-ink); }
+/* Appeals from OpenMasjid Donations: the list to look over before switching, and what is changed there. */
+.shared-list { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 0.6rem; }
+.shared-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.4rem 1rem; padding: 0.8rem 1rem; }
+.shared-row .field { margin: 0; }
+.ce-theirs { border: 0; margin: 0; padding: 0; min-width: 0; }
+.ce-theirs:disabled .input, .ce-form .input[readonly] { color: var(--color-ink-muted); background: transparent; }
+.ce-theirs:disabled .preset-rm { display: none; }
+.shared-note { margin-block: 0.6rem; background: color-mix(in srgb, var(--color-danger) 8%, var(--color-surface-raised)); }
+.metrics > .shared-note { margin-block: 0; }
+.shared-note .btn { margin-block-start: 0.5rem; }
+
 /* The danger twin of .note-amber — for the confirm step before a standing order is ended outright. */
 .note-danger {
   color: var(--color-danger-ink);

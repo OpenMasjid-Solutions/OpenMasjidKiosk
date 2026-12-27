@@ -16,7 +16,7 @@ import { osUrl } from './osLink';
 import { useClock } from './primitives';
 import { useUnreadRelease, WhatsNewModal } from './whatsnew';
 
-export { figures, ResultLine, Skeleton, Toggle, useClock } from './primitives';
+export { figures, ResultLine, Skeleton, Toggle, useClock, useReturnFocus } from './primitives';
 
 /** A simple crescent + star mark (geometric motif — never sacred text in chrome). */
 export function Crescent({ size = 22 }: { size?: number }) {

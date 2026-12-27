@@ -11,7 +11,7 @@
  * hot reload, and the next module to join it would not have been harmless at all. ui.tsx re-exports
  * everything here, so existing imports keep working.
  */
-import { useId, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { CheckCircle2, Info, TriangleAlert } from 'lucide-react';
 import { getClock, subscribeClock, type ClockSettings } from './locale';
 
@@ -19,6 +19,23 @@ import { getClock, subscribeClock, type ClockSettings } from './locale';
  *  read this so it re-renders when the settings load or change. */
 export function useClock(): ClockSettings {
   return useSyncExternalStore(subscribeClock, getClock, getClock);
+}
+
+/**
+ * The button behind a Confirm/Cancel pair, focused again when the pair closes without acting.
+ *
+ * The pair REPLACES the button that opened it, so backing out (Cancel, or a failed delete) would
+ * otherwise leave focus on nothing and a keyboard user back at the top of the page. A successful delete
+ * never gets here: the row, or the whole editor tab, is gone.
+ */
+export function useReturnFocus(open: boolean) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (wasOpen.current && !open) ref.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  return ref;
 }
 
 /**

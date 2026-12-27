@@ -820,6 +820,35 @@ export interface Campaign {
   isMain: boolean;
   sortOrder: number;
   createdAt: string;
+  /** Only on an appeal that comes from OpenMasjid Donations. */
+  shared?: {
+    /** Its id there. */
+    appealId: string;
+    /** Why it isn't on the kiosks; '' = it is. */
+    hold: '' | 'hidden' | 'account' | 'amounts';
+    /** Set here, '' = Donations' is used. The fields above are the two put together. */
+    own: AppealOverrides;
+    theirs: AppealOverrides;
+  };
+}
+type AppealOverrides = Pick<Campaign, 'thankYouMessage' | 'backgroundImage' | 'logo'>;
+
+/** Where the kiosks' appeals come from. The optional fields are there while that is Donations. */
+export interface AppealsInfo {
+  source: 'local' | 'donations';
+  /** Under OpenMasjidOS, so there may be a Donations to share with. */
+  available: boolean;
+  sync?: { answeredAt: string; updatedAt: string; problem: '' | 'silent' | 'old' | 'currency'; theirCurrency: string; theirTestMode: boolean | null };
+  testMode?: boolean | null;
+  /** The main appeal an admin chose, when it can't be shown any more. */
+  lostMain?: string;
+  own?: Campaign[];
+}
+export interface AppealsPreview {
+  appeals: Campaign[];
+  own: Campaign[];
+  theirTestMode: boolean | null;
+  testMode: boolean | null;
 }
 
 /** The editable subset sent when creating/updating a campaign (title required on create). */
@@ -854,6 +883,7 @@ export type CampaignPatch = Partial<
  *  currency, and the Stripe accounts a campaign can settle to (empty when standalone). */
 export interface CampaignsData {
   campaigns: Campaign[];
+  appeals: AppealsInfo;
   currency: string;
   /** The paired kiosks a campaign can be targeted at ("show on which kiosk"). */
   devices: { id: string; name: string }[];
@@ -882,6 +912,11 @@ export interface TuitionLink {
   hasAppeal: boolean;
 }
 export const getTuitionLink = () => request<TuitionLink>('/api/admin/tuition');
+
+export const previewAppeals = () => request<AppealsPreview>('/api/admin/appeals/preview', { method: 'POST' });
+export const setAppealsSource = (body: { source: 'local' | 'donations'; mainId?: string; copy?: Record<string, string> }) =>
+  request<{ ok: true }>('/api/admin/appeals/source', { method: 'PUT', body: JSON.stringify(body) });
+export const syncAppeals = () => request<unknown>('/api/admin/appeals/sync', { method: 'POST' });
 
 export const getCampaigns = () => request<CampaignsData>('/api/admin/campaigns');
 

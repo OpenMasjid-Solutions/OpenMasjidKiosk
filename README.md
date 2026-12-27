@@ -486,7 +486,8 @@ A full audit lives in [`docs/audit/`](docs/audit/).
 Declares `sso`, `stripe`, `https`, `notifications`, `email`, `whatsapp` and `domain`/`tunnel`; eight
 `alerts` (`reader-offline`, `kiosk-offline`, `payment-failed`, `monthly-failed`, `monthly-cancelled`,
 `donation-refunded`, `tuition-unrecorded`, `test`); three read-only `commands` (`takings`, `kiosks`, `recent`); and
-consumes the `students/billing` capability. There are **no install settings** — everything is
+consumes the `students/billing` capability, and `donations/appeals` when an admin chooses to show the appeals kept in
+OpenMasjid Donations. There are **no install settings** — everything is
 configured in-app. Nothing platform-derived is ever written to disk, so a restore onto a new machine
 just works.
 

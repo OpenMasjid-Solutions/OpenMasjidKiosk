@@ -134,6 +134,9 @@ tunnel: true
 # broker call returns 403 not_granted. Our server calls it with our own OPENMASJID_APP_SECRET; the
 # tablet never holds the secret. See docs/STUDENTS_INTEGRATION.md.
 #
+# `donations/appeals`: an admin can show the appeals kept in OpenMasjid Donations on the kiosks instead of
+# Kiosk's own (server/src/shared-appeals.ts). Read-only, off until switched on, never asked for a payment.
+#
 # We also PROVIDE `topology`: our kiosks and card readers, for the OpenMasjidOS topology page
 # (POST /fabric/topology/snapshot, server/src/topology.ts). Names, rooms and status only. And
 # `giving-stats`: totals for its "Money coming in" chart (POST /fabric/giving/stats). Never a donor,
@@ -144,6 +147,7 @@ fabric:
     - capability: giving-stats
   consumes:
     - students/billing
+    - donations/appeals
 
 # NO `settings:` — install is truly one-click; the Stripe account is chosen in-app and
 # everything else (giving screen, devices, PIN) is configured in the admin panel.

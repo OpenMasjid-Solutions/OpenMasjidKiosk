@@ -90,9 +90,9 @@ test('a short drop does not show as offline; two minutes does', () => {
   assert.deepEqual(reader({ readerStatus: 'connecting' }), ['unknown', 'cannot-tell', null]);
 });
 
-test('manifest.yaml provides topology and giving-stats, and still consumes students/billing', () => {
+test('manifest.yaml provides topology and giving-stats, and consumes students/billing and donations/appeals', () => {
   const yaml = readFileSync(path.resolve(__dirname, '../../manifest.yaml'), 'utf8').replaceAll('\r\n', '\n');
-  assert.match(yaml, /\nfabric:\n {2}provides:\n {4}- capability: topology\n {4}- capability: giving-stats\n {2}consumes:\n {4}- students\/billing\n/);
+  assert.match(yaml, /\nfabric:\n {2}provides:\n {4}- capability: topology\n {4}- capability: giving-stats\n {2}consumes:\n {4}- students\/billing\n {4}- donations\/appeals\n/);
 });
 
 // ── The real route ───────────────────────────────────────────────────────────

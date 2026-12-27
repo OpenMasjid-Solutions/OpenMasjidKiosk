@@ -77,12 +77,13 @@ type BrokerUnavailable = { ok: false; unavailable: true; code: string };
 type BrokerAppError = { ok: false; unavailable: false; code: string; message: string };
 type BrokerResult = BrokerOk | BrokerUnavailable | BrokerAppError;
 
-async function brokerCall(method: string, body: Record<string, unknown>, v: number = V_MONEY): Promise<BrokerResult> {
+/** `capability` is `<app id>/<capability>`, one our manifest consumes. */
+export async function brokerCall(method: string, body: Record<string, unknown>, v: number = V_MONEY, capability = BILLING_PATH): Promise<BrokerResult> {
   if (!billingConfigured()) return { ok: false, unavailable: true, code: 'no-fabric' };
   try {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 10_000); // contract: respond < 10 s
-    const res = await fetch(`${config.omosBaseUrl}/api/fabric/app/${BILLING_PATH}/${method}`, {
+    const res = await fetch(`${config.omosBaseUrl}/api/fabric/app/${capability}/${method}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-openmasjid-app-secret': config.omosAppSecret },
       body: JSON.stringify({ v, ...body }), // every request carries its method's contract version
@@ -108,7 +109,7 @@ async function brokerCall(method: string, body: Record<string, unknown>, v: numb
     return { ok: true, data: j };
   } catch (err) {
     // Message only (never the body) — the body carries the Student ID + family data.
-    log.debug(`students/billing ${method} unreachable: ${err instanceof Error ? err.message : 'error'}`);
+    log.debug(`${capability} ${method} unreachable: ${err instanceof Error ? err.message : 'error'}`);
     return { ok: false, unavailable: true, code: 'unreachable' };
   }
 }

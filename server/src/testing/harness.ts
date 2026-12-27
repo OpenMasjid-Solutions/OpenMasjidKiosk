@@ -86,6 +86,11 @@ export const platform = {
   billing: {} as Record<string, Billing>,
   /** What it was asked for each time, oldest first. */
   billingCalls: [] as { method: string; body: Record<string, unknown> }[],
+  /** What OpenMasjid Donations says to donations/appeals `list`; null = it never answers. */
+  appeals: { status: 404, body: {} } as Billing | null,
+  /** Its pictures, by address: the whole answer to `image`. */
+  appealImages: {} as Record<string, unknown>,
+  appealCalls: [] as { method: string; body: Record<string, unknown> }[],
   /** The vault accounts this app was given; null = it can't say just now. */
   accounts: [] as { id: string; label: string }[] | null,
   /** The masjid's logo, when one is set. */
@@ -134,6 +139,17 @@ const omos = http.createServer((req, res) => {
     void readBody(req).then((b) => {
       platform.alerts.push(JSON.parse(b));
       send(200, { delivered: true });
+    });
+    return;
+  }
+  const appealMethod = /^\/api\/fabric\/app\/donations\/appeals\/(list|image)$/.exec(url)?.[1];
+  if (appealMethod) {
+    void readBody(req).then((b) => {
+      const body = JSON.parse(b);
+      platform.appealCalls.push({ method: appealMethod, body });
+      if (!platform.appeals) return void req.socket.destroy();
+      if (appealMethod === 'image') return send(200, platform.appealImages[body.path] ?? { ok: false, error: 'not_found' });
+      send(platform.appeals.status, platform.appeals.body);
     });
     return;
   }
