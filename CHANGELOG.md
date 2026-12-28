@@ -7,7 +7,7 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
-### Next build
+### 0.15.0-dev.5
 **Update the tablets and volunteers' phones after installing this build.**
 
 - **Fixed: an offline kiosk still said "Reader: connected".** That was the last thing the tablet said before it
