@@ -20,20 +20,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { withBase } from './base';
 import { ACCENT_PROPS, accentVars, DEFAULT_ACCENT, isAccentId } from './accents';
-import { appearancePatch, isRtlLang, isWallpaperId, normTheme, type OmosAppearance } from './appearance';
-
-export interface Prefs {
-  theme: 'system' | 'dark' | 'light';
-  wallpaper: string;
-  /** Optional custom wallpaper image URL — overrides the preset when set. */
-  wallpaperImage: string;
-  /** Accent id, one of the platform's five (accents.ts). */
-  accent: string;
-  /** The dashboard's language. Only its DIRECTION is used — see applyDir. */
-  lang: string;
-  /** Mirror OpenMasjidOS's theme (on by default under the platform). */
-  followOmos: boolean;
-}
+import { appearancePatch, isRtlLang, isWallpaperId, normTheme, type OmosAppearance, type Prefs } from './appearance';
 
 const KEY = 'omkiosk-prefs';
 const DEFAULTS: Prefs = { theme: 'system', wallpaper: 'aurora', wallpaperImage: '', accent: DEFAULT_ACCENT, lang: 'en', followOmos: true };

@@ -8,7 +8,20 @@
  */
 
 import { DEFAULT_ACCENT, isAccentId } from './accents';
-import type { Prefs } from './prefs';
+
+/** Here, not in prefs.ts: the server's tests type-check this file where React isn't installed. */
+export interface Prefs {
+  theme: 'system' | 'dark' | 'light';
+  wallpaper: string;
+  /** Optional custom wallpaper image URL — overrides the preset when set. */
+  wallpaperImage: string;
+  /** Accent id, one of the platform's five (accents.ts). */
+  accent: string;
+  /** The dashboard's language. Only its DIRECTION is used — see applyDir. */
+  lang: string;
+  /** Mirror OpenMasjidOS's theme (on by default under the platform). */
+  followOmos: boolean;
+}
 
 /** `none` is a flat colour, which is all a newer OpenMasjidOS has. The rest are an older one's nine. */
 export const WALLPAPER_IDS = ['none', 'aurora', 'ocean', 'twilight', 'berry', 'sunset', 'ember', 'forest', 'night', 'graphite'] as const;
