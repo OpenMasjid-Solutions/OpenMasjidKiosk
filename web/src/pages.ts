@@ -13,6 +13,7 @@ import {
   Palette,
   Settings,
   ShieldCheck,
+  TabletSmartphone,
   TrendingUp,
   type LucideIcon,
 } from 'lucide-react';
@@ -31,6 +32,7 @@ export const PAGES: { id: Tab; label: string; Icon: LucideIcon }[] = [
 export const SETTINGS: { id: string; label: string; Icon: LucideIcon; sub: string; inside: string[] }[] = [
   { id: 'payments', label: 'Payments', Icon: CreditCard, sub: 'Where the money goes, and how your kiosks take it.', inside: ['Stripe account', 'Currency', 'Card reader location', 'Test mode'] },
   { id: 'masjid', label: 'Masjid details', Icon: Landmark, sub: 'Your name and address on receipts, and the clock this panel uses.', inside: ['Name', 'Address', 'Time zone', 'Clock', 'Hijri date'] },
+  { id: 'kiosks', label: 'Kiosk settings', Icon: TabletSmartphone, sub: 'Shared by every appeal. Changes reach your kiosks within a few seconds.', inside: ['Bottom tagline', 'Appeal tab size', 'Ask for a name', 'Ask for an email', 'Screen brightness', 'Large donations', 'Fireworks'] },
   { id: 'whatsapp', label: 'Notifications', Icon: Bell, sub: 'Who hears about what, and how.', inside: ['Alerts', 'WhatsApp', 'Email'] },
   { id: 'email', label: 'Email receipts', Icon: Mail, sub: 'What a donor gets by email.', inside: [] },
   { id: 'appearance', label: 'Appearance', Icon: Palette, sub: 'How this panel looks.', inside: ['Theme', 'Dark mode', 'Light mode'] },

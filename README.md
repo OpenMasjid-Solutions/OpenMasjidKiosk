@@ -163,7 +163,7 @@ Each appeal is its own tab across the top of the kiosk, with its own everything.
 
 ## Kiosk-wide settings
 
-Shared by every appeal:
+Shared by every appeal, under **Settings → Kiosk settings**:
 
 - The **masjid name** shown on the kiosk.
 - A **footer tagline** under the amounts.

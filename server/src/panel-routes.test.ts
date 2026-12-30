@@ -37,6 +37,8 @@ test('a cut-off link to an appeal opens the list instead of crashing the panel',
 test('a kiosk and a part of Settings have addresses of their own', () => {
   assert.equal(panelRoute('#kiosks/a%20b').kioskId, 'a b');
   assert.equal(panelRoute('#settings/payments').section, 'payments');
+  const shared = panelRoute('#settings/kiosks');
+  assert.deepEqual([shared.tab, shared.section, shared.kioskId], ['settings', 'kiosks', ''], 'Kiosk settings, not the Kiosks page');
   const remote = panelRoute('#settings/remote');
   assert.deepEqual([remote.tab, remote.section, remote.kioskId], ['kiosks', 'remote', ''], 'pairing over the internet is on Kiosks');
 });
@@ -52,7 +54,7 @@ test('a jump link becomes the same page’s own address, with nothing left to re
     const j = jumpLink(search);
     return j && [j.address, j.ready];
   };
-  for (const t of ['dashboard', 'kiosks', 'appeals', 'donations', 'donations/monthly', 'settings', 'settings/payments', 'settings/email', 'settings/whatsapp', 'settings/remote', 'settings/advanced']) {
+  for (const t of ['dashboard', 'kiosks', 'appeals', 'donations', 'donations/monthly', 'settings', 'settings/payments', 'settings/kiosks', 'settings/email', 'settings/whatsapp', 'settings/remote', 'settings/advanced']) {
     assert.deepEqual(to(`?go=${t}`), [`#${t}`, '']);
   }
   assert.deepEqual(to('?go=kiosks&item=k1'), ['#kiosks/k1', '']);

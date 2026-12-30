@@ -78,6 +78,7 @@ const PaymentsSection = lazy(() => loadPayments().then((m) => ({ default: m.Paym
 const MasjidSection = lazy(() => loadPayments().then((m) => ({ default: m.MasjidSection })));
 const DevicesSection = lazy(() => loadDevices().then((m) => ({ default: m.DevicesSection })));
 const CampaignsSection = lazy(() => loadCampaigns().then((m) => ({ default: m.CampaignsSection })));
+const KioskSettingsSection = lazy(() => loadCampaigns().then((m) => ({ default: m.KioskSettingsSection })));
 const CampaignEditorPage = lazy(() => loadCampaigns().then((m) => ({ default: m.CampaignEditorPage })));
 const DonationsSection = lazy(() => loadDonations().then((m) => ({ default: m.DonationsSection })));
 const PlansSection = lazy(() => loadPlans().then((m) => ({ default: m.PlansSection })));
@@ -367,6 +368,7 @@ function SettingsPage({ app, session, embedded, section }: { app: AppInfo | null
         <SectionBoundary key={at.id}>
           {at.id === 'payments' && <PaymentsSection />}
           {at.id === 'masjid' && <MasjidSection />}
+          {at.id === 'kiosks' && <KioskSettingsSection />}
           {at.id === 'whatsapp' && <NotificationsSection />}
           {at.id === 'email' && <EmailReceiptSection />}
           {at.id === 'appearance' && (

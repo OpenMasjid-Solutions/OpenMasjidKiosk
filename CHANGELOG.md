@@ -14,6 +14,8 @@ detail of every change — it is distilled into a major-changes-only entry when 
   - Kiosks, Donations, Monthly and Appeals are now lists you can sort. Click a kiosk, donation or plan to open it at
     the side, with everything it had before.
   - Donations can be searched and filtered by type, status, kiosk and appeal.
+  - **Kiosk settings** (shared by every appeal) moved from under the Appeals list to **Settings → Kiosk settings**.
+    Nothing in it changed.
   - Settings forms have one save bar at the bottom that shows only when something changed, with **Undo changes**.
   - **New: Colorful and Plain.** Colorful, the default, gives Kiosk its own violet: the page heading, the buttons, the
     figures and the page you are on, with cards that stand off the page. Plain is the quiet look, in your

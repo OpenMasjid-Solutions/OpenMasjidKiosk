@@ -4,8 +4,8 @@
 /** The Campaigns designer: each appeal is its own giving screen (a tab on the kiosk) with its own
  *  amounts, color, images, monthly/cover-fees, Stripe account and thank-you. The MAIN campaign
  *  always shows on the kiosk (even when hidden) and can't be deleted; others appear only when
- *  live and in the order you set. A live preview mirrors the kiosk as you type. Below the list
- *  sit the kiosk-wide settings (masjid name, name/email prompts). Saving pushes
+ *  live and in the order you set. A live preview mirrors the kiosk as you type. Also here:
+ *  Settings → Kiosk settings, what every appeal shares (masjid name, name/email prompts). Saving pushes
  *  live: kiosks pick the change up on their next check-in. Amounts are edited in whole/decimal
  *  currency units but stored as integer MINOR units. Non-optimistic — every change re-hydrates
  *  from the server's response. */
@@ -288,7 +288,6 @@ export function CampaignsSection() {
           )}
         </section>
 
-        <GlobalSettings />
       </div>
     </Page>
   );
@@ -296,13 +295,12 @@ export function CampaignsSection() {
 
 const TYPE_WORDS: Record<CampaignType, string> = { donation: 'Donation', zakat: 'Zakat', tuition: 'Tuition' };
 
-// ── Kiosk-wide settings (shared by every campaign) ────────────────────────────────
-function GlobalSettings() {
+// ── Settings → Kiosk settings (shared by every campaign) ────────────────────────────────
+export function KioskSettingsSection() {
   useClock(); // the amount boxes' currency symbol follows the masjid's locale once it loads
   const [loaded, setLoaded] = useState<GivingSettings | null>(null);
   const [loadErr, setLoadErr] = useState('');
   const [retrying, setRetrying] = useState(false);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   /** The form as it was last loaded or saved. */
   const [kept, setKept] = useState('');
   const [masjidName, setMasjidName] = useState('');
@@ -360,8 +358,7 @@ function GlobalSettings() {
     try {
       hydrate(await getGiving());
       setLoadErr('');
-      // The button is about to be replaced by the form; land on the card's heading, not the page top.
-      headingRef.current?.focus();
+      focusPage(); // the button is about to be replaced by the form
     } catch (e) {
       setLoadErr(errorText(e));
     } finally {
@@ -377,7 +374,7 @@ function GlobalSettings() {
     try {
       // Only the kiosk-wide subset lives here now; amounts/monthly/thank-you are per-campaign.
       const fresh = await saveGiving({
-        // Only when edited here: it is also in Settings, and a tab left open would put the old name back.
+        // Only when edited here: it is also in Masjid details, and a tab left open would put the old name back.
         ...(masjidName !== loaded?.masjidName ? { masjidName } : {}),
         namePolicy,
         emailPolicy,
@@ -400,142 +397,138 @@ function GlobalSettings() {
   };
 
   return (
-    <section className="settings-pane kiosk-wide" aria-busy={!loaded && !loadErr}>
-      <div className="card-head">
-        <div className="card-head__main">
-          <h2 className="section-title-inline" ref={headingRef} tabIndex={-1}>Kiosk settings</h2>
-          <p className="muted">Shared by every appeal. Changes reach your kiosks within a few seconds.</p>
-        </div>
-      </div>
-
-      {!loaded ? (
-        loadErr ? (
-          <>
-            <ResultLine ok={false}>We couldn’t load these settings. {loadErr}</ResultLine>
-            <button
-              type="button"
-              className="c-btn c-btn--quiet c-btn--sm"
-              style={{ marginBlockStart: '0.6rem' }}
-              aria-disabled={retrying}
-              onClick={() => void retry()}
-            >
-              {retrying ? 'Trying again…' : 'Try again'}
-            </button>
-          </>
+    <>
+      <section className="c-card" aria-busy={!loaded && !loadErr}>
+        {!loaded ? (
+          loadErr ? (
+            <>
+              <ResultLine ok={false}>We couldn’t load these settings. {loadErr}</ResultLine>
+              <button
+                type="button"
+                className="c-btn c-btn--quiet c-btn--sm"
+                style={{ marginBlockStart: '0.6rem' }}
+                aria-disabled={retrying}
+                onClick={() => void retry()}
+              >
+                {retrying ? 'Trying again…' : 'Try again'}
+              </button>
+            </>
+          ) : (
+            // Shaped like the first few fields it stands in for.
+            <Skeleton rows={4} height="2.4rem" widths={['100%', '100%', '70%', '85%']} label="Loading your kiosk settings…" />
+          )
         ) : (
-          // Shaped like the first few fields it stands in for.
-          <Skeleton rows={4} height="2.4rem" widths={['100%', '100%', '70%', '85%']} label="Loading your kiosk settings…" />
-        )
-      ) : (
-        <>
-          <InheritedField id="g-masjid" label="Masjid name" value={masjidName} inherited={loaded.inheritedMasjidName} onChange={setMasjidName}>
-            <input id="g-masjid" className="c-input" value={masjidName} maxLength={160} placeholder="Al-Noor Masjid" onChange={(e) => setMasjidName(e.target.value)} />
-          </InheritedField>
+          <>
+            <InheritedField id="g-masjid" label="Masjid name" value={masjidName} inherited={loaded.inheritedMasjidName} onChange={setMasjidName}>
+              <input id="g-masjid" className="c-input" value={masjidName} maxLength={160} placeholder="Al-Noor Masjid" onChange={(e) => setMasjidName(e.target.value)} />
+            </InheritedField>
 
-          <div className="field">
-            <label className="label" htmlFor="g-footer">Bottom tagline</label>
-            <input id="g-footer" className="c-input" value={footerText} maxLength={80} placeholder="OpenMasjid Solutions" onChange={(e) => setFooterText(e.target.value)} />
-            <p className="hint">Small line at the bottom of the kiosk giving screen. Leave blank to hide it.</p>
-          </div>
+            <div className="field">
+              <label className="label" htmlFor="g-footer">Bottom tagline</label>
+              <input id="g-footer" className="c-input" value={footerText} maxLength={80} placeholder="OpenMasjid Solutions" onChange={(e) => setFooterText(e.target.value)} />
+              <p className="hint">Small line at the bottom of the kiosk giving screen. Leave blank to hide it.</p>
+            </div>
 
-          <TabSizeField value={tabSize} onChange={setTabSize} />
+            <TabSizeField value={tabSize} onChange={setTabSize} />
 
-          <p className="hint" style={{ marginBlock: '0.25rem 0.9rem' }}>
-            Donors can always tap “Enter card details” to pay by typing their card — with or without a
-            reader connected. (Your Stripe account must have online card payments enabled.)
-          </p>
-
-          <div className="row row--top" style={{ gap: '0.8rem', flexWrap: 'wrap' }}>
-            <PolicyField id="g-name" label="Ask for a name" value={namePolicy} onChange={setNamePolicy} />
-            <PolicyField id="g-email" label="Ask for an email" value={emailPolicy} onChange={setEmailPolicy} hint="An email lets Stripe send a receipt." />
-          </div>
-
-          <Toggle
-            label="Force maximum screen brightness"
-            hint="Keeps a wall-mounted tablet as bright as possible so the giving screen is easy to read."
-            checked={maxBrightness}
-            onChange={setMaxBrightness}
-          />
-
-          <div className="field" style={{ marginBlockStart: '0.6rem' }}>
-            <span className="label">Large-donation alternative</span>
-            <p className="hint" style={{ marginBlockStart: 0 }}>
-              Card fees are highest on big gifts. Above the amount you set, the kiosk gently suggests a
-              cheaper way to give (like a bank transfer or a Zelle QR code) before the card — the donor
-              can still choose to pay by card.
+            <p className="hint" style={{ marginBlock: '0.25rem 0.9rem' }}>
+              Donors can always tap “Enter card details” to pay by typing their card — with or without a
+              reader connected. (Your Stripe account must have online card payments enabled.)
             </p>
-            <div className="row row--top" style={{ gap: '0.8rem', flexWrap: 'wrap', marginBlockStart: '0.4rem' }}>
-              <div className="field" style={{ flex: 1, minWidth: '10rem' }}>
-                <label className="label" htmlFor="g-large">Show it at or above <span className="faint">({currency})</span></label>
+
+            <div className="row row--top" style={{ gap: '0.8rem', flexWrap: 'wrap' }}>
+              <PolicyField id="g-name" label="Ask for a name" value={namePolicy} onChange={setNamePolicy} />
+              <PolicyField id="g-email" label="Ask for an email" value={emailPolicy} onChange={setEmailPolicy} hint="An email lets Stripe send a receipt." />
+            </div>
+
+            <Toggle
+              label="Force maximum screen brightness"
+              hint="Keeps a wall-mounted tablet as bright as possible so the giving screen is easy to read."
+              checked={maxBrightness}
+              onChange={setMaxBrightness}
+            />
+
+            <div className="field" style={{ marginBlockStart: '0.6rem' }}>
+              <span className="label">Large-donation alternative</span>
+              <p className="hint" style={{ marginBlockStart: 0 }}>
+                Card fees are highest on big gifts. Above the amount you set, the kiosk gently suggests a
+                cheaper way to give (like a bank transfer or a Zelle QR code) before the card — the donor
+                can still choose to pay by card.
+              </p>
+              <div className="row row--top" style={{ gap: '0.8rem', flexWrap: 'wrap', marginBlockStart: '0.4rem' }}>
+                <div className="field" style={{ flex: 1, minWidth: '10rem' }}>
+                  <label className="label" htmlFor="g-large">Show it at or above <span className="faint">({currency})</span></label>
+                  <div className="preset-input">
+                    <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
+                    <input
+                      id="g-large"
+                      className="c-input"
+                      dir="ltr"
+                      value={largeThreshold}
+                      inputMode="decimal"
+                      placeholder="e.g. 250"
+                      onChange={(e) => setLargeThreshold(e.target.value.replace(/[^\d.,]/g, ''))}
+                    />
+                  </div>
+                  <span className="hint">Leave blank to never show it.</span>
+                </div>
+              </div>
+              <div className="field">
+                <label className="label" htmlFor="g-large-note">What to show the donor</label>
+                <textarea
+                  id="g-large-note"
+                  className="c-input"
+                  rows={3}
+                  maxLength={600}
+                  value={largeNote}
+                  placeholder="e.g. For larger gifts, a bank transfer means more reaches the masjid. Zelle: give@al-noor.org — or scan the code below."
+                  onChange={(e) => setLargeNote(e.target.value)}
+                />
+              </div>
+              <ImageField
+                id="g-large-img"
+                label="QR code / image (optional)"
+                hint="A Zelle/bank QR code or any image to show on the large-donation screen."
+                value={largeImage}
+                onChange={setLargeImage}
+              />
+            </div>
+
+            <Toggle
+              label="Celebrate donations with fireworks"
+              hint="Plays a short, joyful fireworks animation on the thank-you screen after a successful gift."
+              checked={celebrateEnabled}
+              onChange={setCelebrateEnabled}
+            />
+            {celebrateEnabled && (
+              <div className="field" style={{ maxWidth: '16rem' }}>
+                <label className="label" htmlFor="g-celebrate">Only for gifts of at least <span className="faint">({currency})</span></label>
                 <div className="preset-input">
                   <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
                   <input
-                    id="g-large"
+                    id="g-celebrate"
                     className="c-input"
                     dir="ltr"
-                    value={largeThreshold}
+                    value={celebrateThreshold}
                     inputMode="decimal"
-                    placeholder="e.g. 250"
-                    onChange={(e) => setLargeThreshold(e.target.value.replace(/[^\d.,]/g, ''))}
+                    placeholder="e.g. 100"
+                    onChange={(e) => setCelebrateThreshold(e.target.value.replace(/[^\d.,]/g, ''))}
                   />
                 </div>
-                <span className="hint">Leave blank to never show it.</span>
+                <span className="hint">Leave blank to celebrate every donation.</span>
               </div>
-            </div>
-            <div className="field">
-              <label className="label" htmlFor="g-large-note">What to show the donor</label>
-              <textarea
-                id="g-large-note"
-                className="c-input"
-                rows={3}
-                maxLength={600}
-                value={largeNote}
-                placeholder="e.g. For larger gifts, a bank transfer means more reaches the masjid. Zelle: give@al-noor.org — or scan the code below."
-                onChange={(e) => setLargeNote(e.target.value)}
-              />
-            </div>
-            <ImageField
-              id="g-large-img"
-              label="QR code / image (optional)"
-              hint="A Zelle/bank QR code or any image to show on the large-donation screen."
-              value={largeImage}
-              onChange={setLargeImage}
-            />
-          </div>
-
-          <Toggle
-            label="Celebrate donations with fireworks"
-            hint="Plays a short, joyful fireworks animation on the thank-you screen after a successful gift."
-            checked={celebrateEnabled}
-            onChange={setCelebrateEnabled}
-          />
-          {celebrateEnabled && (
-            <div className="field" style={{ maxWidth: '16rem' }}>
-              <label className="label" htmlFor="g-celebrate">Only for gifts of at least <span className="faint">({currency})</span></label>
-              <div className="preset-input">
-                <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
-                <input
-                  id="g-celebrate"
-                  className="c-input"
-                  dir="ltr"
-                  value={celebrateThreshold}
-                  inputMode="decimal"
-                  placeholder="e.g. 100"
-                  onChange={(e) => setCelebrateThreshold(e.target.value.replace(/[^\d.,]/g, ''))}
-                />
-              </div>
-              <span className="hint">Leave blank to celebrate every donation.</span>
-            </div>
-          )}
-
-          {/* "Update shortly" is honest: saving reaches the server, and each kiosk picks the change up on
-              its next check-in. */}
-          <SaveBar dirty={dirty} saving={busy} label="Save & push to kiosks" onSave={() => void save()} onUndo={() => { setErr(''); hydrate(loaded); }}>
-            {err ? <ResultLine ok={false}>{err}</ResultLine> : saved && !dirty ? <ResultLine ok>Saved — kiosks update shortly</ResultLine> : null}
-          </SaveBar>
-        </>
+            )}
+          </>
+        )}
+      </section>
+      {/* "Update shortly" is honest: saving reaches the server, and each kiosk picks the change up on
+          its next check-in. */}
+      {loaded && (
+        <SaveBar dirty={dirty} saving={busy} label="Save & push to kiosks" onSave={() => void save()} onUndo={() => { setErr(''); hydrate(loaded); }}>
+          {err ? <ResultLine ok={false}>{err}</ResultLine> : saved && !dirty ? <ResultLine ok>Saved — kiosks update shortly</ResultLine> : null}
+        </SaveBar>
       )}
-    </section>
+    </>
   );
 }
 

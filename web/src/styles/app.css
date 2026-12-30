@@ -514,7 +514,6 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .tuition-preview-title { font-family: var(--font); font-weight: 700; font-size: var(--fs-title); color: var(--text-1); margin-block-end: 0.5rem; }
 
 .ce-form .field { margin-block-end: 1.1rem; }
-.kiosk-wide { margin-block-start: calc(var(--gap) * 2); padding-block-start: calc(var(--gap) * 2); border-block-start: 1px solid var(--line); }
 
 /* Two-pane layout: form (flexible) + sticky preview. Collapses to one column on a narrow screen, with
    the preview moved to the top so it's the first thing you see. */

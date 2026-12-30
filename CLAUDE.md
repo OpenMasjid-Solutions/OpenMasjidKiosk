@@ -480,7 +480,7 @@ chose none" uses the reader's account freely.
 
 Panels inside **Settings**: Payments (Fabric Stripe account picker §6, currency,
 Terminal Location, test connection,
-test-mode badge, standalone key-entry fallback) · **Masjid details** (name, address, time zone, clock, Hijri adjustment) · Account & platform (version, OpenMasjidOS status,
+test-mode badge, standalone key-entry fallback) · **Kiosk settings** (what every appeal shares) · **Masjid details** (name, address, time zone, clock, Hijri adjustment) · Account & platform (version, OpenMasjidOS status,
 who is signed in) · Notifications (recipients × alerts, §18) · Email receipts (the branded receipt
 designer) · Appearance · and a footer with the AGPL **Source code** link. The kiosk **exit PIN** and
 **remote adoption** are on **Kiosks**, and **What's new** — read from the `CHANGELOG.md` shipped
