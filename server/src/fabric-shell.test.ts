@@ -22,6 +22,17 @@ test('the list is checked before it becomes links', () => {
   assert.equal(parseShell({ v: 1, apps: 'none' })?.apps.length, 0);
 });
 
+test('the dashboard’s look and clock come along when it says so, and nothing odd gets in', () => {
+  const clock = { show: false, hour24: true, timezone: 'Asia/Karachi' };
+  const got = parseShell({ ...BODY, style: 'plain', clock });
+  assert.equal(got?.style, 'plain');
+  assert.deepEqual(got?.clock, clock);
+  assert.deepEqual(parseShell({ ...BODY, clock: { timezone: '' } })?.clock, { show: true, hour24: false, timezone: '' }, 'no zone stays no zone');
+  const odd = parseShell({ ...BODY, style: 'glass', clock: { show: 'x', hour24: 1, timezone: 'Mars/Base' } });
+  assert.equal(odd?.style, undefined);
+  assert.deepEqual(odd?.clock, { show: true, hour24: false, timezone: '' });
+});
+
 test('an older dashboard has no list; one that is down keeps the last', async () => {
   config.omosBaseUrl = 'http://dashboard.invalid';
   config.omosAppSecret = 'secret';

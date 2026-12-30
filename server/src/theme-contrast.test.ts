@@ -3,8 +3,8 @@
 //
 // IS THE ADMIN PANEL READABLE IN EVERY LOOK A MASJID CAN CHOOSE?
 //
-// Two themes and five accents, chosen in OpenMasjidOS and set on <html> at runtime. Nobody clicks
-// through all ten, so the text and the surfaces it sits on are measured here, from tokens.css itself.
+// Two themes and two styles, the plain one in five accents, chosen in OpenMasjidOS and set on <html> at
+// runtime. Nobody clicks through all of them, so the text and the surfaces it sits on are measured here, from tokens.css itself.
 // This lives in the server's test run because it is the only runner CI executes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,17 +23,20 @@ const AA = 4.5;
 const EDGE = 3;
 const THEMES = ['dark', 'light'] as const;
 type Theme = (typeof THEMES)[number];
-const LOOKS = THEMES.flatMap((theme) => Object.keys(ACCENTS).map((accent) => ({ theme, accent })));
+type Style = 'plain' | 'colorful';
+const PLAIN = THEMES.flatMap((theme) => Object.keys(ACCENTS).map((accent) => ({ theme, accent, style: 'plain' as Style })));
+// Every accent here too: colorful is Kiosk's violet whichever one the masjid chose.
+const LOOKS = [...PLAIN, ...PLAIN.map((look) => ({ ...look, style: 'colorful' as Style }))];
 
-/** The tokens as <html data-theme data-accent> has them: the rules that match, the more specific over the
+/** The tokens as <html data-theme data-accent data-style> has them: the rules that match, the more specific over the
  *  less, and later ones over earlier. */
-function tokens(theme: Theme, accent: string): Map<string, string> {
+function tokens(theme: Theme, accent: string, style: Style = 'plain'): Map<string, string> {
   const hits: { weight: number; body: string }[] = [];
   for (const [, selectors, body] of css.matchAll(/(?:^|[}\n])\s*((?::root|\[data-)[^{}]*)\{([^{}]*)\}/g)) {
     for (const sel of selectors.split(',').map((x) => x.trim())) {
-      const attrs = [...sel.matchAll(/\[data-(theme|accent)="(\w+)"\]/g)];
+      const attrs = [...sel.matchAll(/\[data-(theme|accent|style)="(\w+)"\]/g)];
       if (sel !== ':root' && !attrs.length) continue;
-      if (attrs.every(([, k, v]) => v === (k === 'theme' ? theme : accent))) hits.push({ weight: Math.max(1, attrs.length), body });
+      if (attrs.every(([, k, v]) => v === { theme, accent, style }[k])) hits.push({ weight: Math.max(1, attrs.length), body });
     }
   }
   const found = new Map<string, string>();
@@ -60,12 +63,12 @@ const of = (t: Map<string, string>, name: string) => colour(t, `var(--${name})`)
 /** Every pair in every look, all at once, so one run names everything that is wrong. */
 function check(pairs: [text: string, on: string[], least?: number][]) {
   const failures: string[] = [];
-  for (const { theme, accent } of LOOKS) {
-    const t = tokens(theme, accent);
+  for (const { theme, accent, style } of LOOKS) {
+    const t = tokens(theme, accent, style);
     for (const [text, on, least = AA] of pairs) {
       for (const bg of on) {
         const r = contrastRatio(of(t, text), of(t, bg));
-        if (r < least) failures.push(`${theme}/${accent}: --${text} on --${bg} is ${r.toFixed(2)}:1`);
+        if (r < least) failures.push(`${style}/${theme}/${accent}: --${text} on --${bg} is ${r.toFixed(2)}:1`);
       }
     }
   }
@@ -81,6 +84,7 @@ test('text reads on every surface it can sit on, in every look', () => {
     ['text-2', [...SURFACES, ...ROWS]],
     ['text-3', [...SURFACES, ...ROWS]],
     ['text-4', ['bg', 'surface-1', ...ROWS]],
+    ['text-3', ['accent-soft']], // the line under a page's heading
   ]);
 });
 
@@ -115,8 +119,23 @@ test('every accent has both of its looks, and the two themes really are two', ()
     }
     assert.equal(of(dark, 'accent').toLowerCase(), ACCENTS[accent as keyof typeof ACCENTS].primary);
   }
-  const fills = LOOKS.map(({ theme, accent }) => `${theme} ${of(tokens(theme, accent), 'accent-fill')}`);
-  assert.equal(new Set(fills).size, LOOKS.length, 'two looks share a fill, so one of them is missing its rule');
+  const fills = PLAIN.map(({ theme, accent }) => `${theme} ${of(tokens(theme, accent), 'accent-fill')}`);
+  assert.equal(new Set(fills).size, PLAIN.length, 'two looks share a fill, so one of them is missing its rule');
+});
+
+test('colorful is Kiosk’s violet with cards that stand off the page; plain is as it was', () => {
+  for (const accent of Object.keys(ACCENTS)) {
+    for (const [theme, violet, ink] of [['dark', '#b794f6', '#160b2c'], ['light', '#6b3fc4', '#ffffff']] as const) {
+      const t = tokens(theme, accent, 'colorful');
+      assert.deepEqual([of(t, 'accent'), of(t, 'accent-fill'), of(t, 'on-accent')], [violet, violet, ink]);
+      assert.notEqual(of(t, 'card'), of(t, 'bg'));
+      const plain = tokens(theme, accent);
+      assert.equal(of(plain, 'card'), of(plain, 'bg'));
+      assert.equal(plain.get('card-shadow'), 'none');
+    }
+  }
+  const rules = sheets.find((s) => s.name === 'colorful.css')!.css.matchAll(/([^{}]+)\{/g);
+  for (const [, selectors] of rules) for (const sel of selectors.split(/,(?![^(]*\))/)) assert.match(sel.trim(), /^(\[dir="rtl"\])?\[data-style="colorful"\]/);
 });
 
 test('colours come from the tokens, and text never takes a -fill, -solid or -soft one', () => {

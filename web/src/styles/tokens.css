@@ -5,7 +5,8 @@
  * is one product with the dashboard. Keep the shared part the same as theirs; ours is marked.
  *
  * Theme = data-theme="dark|light" on <html>. Accent = data-accent="cyan|teal|sky|violet|gold"
- * on <html> (index.html before the first frame, then prefs.ts). Components use these variables only:
+ * on <html> (index.html before the first frame, then prefs.ts). Style = data-style="colorful|plain",
+ * near the end: colorful is Kiosk's own violet whatever the accent. Components use these variables only:
  * no raw colour outside this file. server/src/theme-contrast.test.ts measures the text for WCAG AA.
  */
 
@@ -169,6 +170,61 @@
 [data-theme="light"] {
   --warn-soft: color-mix(in srgb, var(--warn-fill) 12%, var(--bg));
   --bad-soft: color-mix(in srgb, var(--bad-fill) 12%, var(--bg));
+}
+
+:root {
+  /* What stands on the page (a card, a table, the side panel) and what is set into that. In the plain
+     style a card is only an outline. */
+  --card: var(--bg);
+  --inset: var(--surface-1);
+  --card-shadow: none;
+  --r-card: var(--r-sm);
+}
+
+/*
+ * The colorful style, the same in every OpenMasjid app but for the accent, which is the app's own.
+ * Two attributes, so it wins over the accent rules above. colorful.css has what is drawn differently.
+ */
+[data-theme="dark"][data-style="colorful"] {
+  --bg: #111316;
+  --surface-1: #1a1e24;
+  --surface-2: #232830;
+  --surface-3: #2e3540;
+  --row-hover: #21262e;
+  --line: #343b45;
+  --line-strong: #4d5663;
+  --control-line: #7b8694;
+  --card-shadow: 0 1px 2px rgb(0 0 0 / .28), 0 4px 12px rgb(0 0 0 / .16);
+  --accent: #b794f6; --accent-fill: #b794f6; --on-accent: #160b2c;
+  --accent-soft-mix: 14%;
+}
+[data-theme="light"][data-style="colorful"] {
+  --bg: #f1f4f8;
+  --surface-1: #ffffff;
+  --surface-2: #e6ebf1;
+  --surface-3: #ffffff;
+  --row-hover: #f5f8fb;
+  --line: #cdd4dd;
+  --line-strong: #a7b1be;
+  --control-line: #737f8e;
+  --card-shadow: 0 1px 3px rgb(15 23 42 / .06), 0 2px 6px rgb(15 23 42 / .04);
+  --accent: #6b3fc4; --accent-fill: #6b3fc4; --on-accent: #ffffff;
+  --accent-soft-mix: 11%;
+}
+[data-style="colorful"] {
+  --card: var(--surface-1);
+  --inset: var(--bg);
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-card: 12px;
+  --row-selected: color-mix(in srgb, var(--accent) 11%, var(--surface-1));
+  --accent-soft: color-mix(in srgb, var(--accent) var(--accent-soft-mix), var(--surface-1));
+  --accent-dim: color-mix(in srgb, var(--accent) 38%, var(--surface-1));
+  --accent-border: color-mix(in srgb, var(--accent) 36%, var(--line));
+  --accent-header-bg: linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, var(--surface-1)), var(--surface-1) 65%);
+  --accent-header-bg-rtl: linear-gradient(225deg, color-mix(in srgb, var(--accent) 14%, var(--surface-1)), var(--surface-1) 65%);
+  --warn-soft: color-mix(in srgb, var(--warn-fill) 12%, var(--surface-1));
+  --bad-soft: color-mix(in srgb, var(--bad-fill) 12%, var(--surface-1));
 }
 
 :root {

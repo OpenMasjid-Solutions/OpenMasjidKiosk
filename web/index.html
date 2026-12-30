@@ -1,11 +1,11 @@
 <!doctype html>
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Copyright (C) 2026 OpenMasjid-Solutions -->
-<html lang="en" dir="ltr" data-theme="dark" data-accent="cyan">
+<html lang="en" dir="ltr" data-theme="dark" data-accent="cyan" data-style="colorful">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#131416" />
+    <meta name="theme-color" content="#111316" />
     <title>OpenMasjid Kiosk</title>
     <!-- The app's own mark (the same art the App Store shows), as small PNGs rather than the 140 KB
          PNG-in-SVG it used to be — that one file outweighed the whole compressed script bundle. Relative
@@ -14,7 +14,7 @@
     <link rel="icon" type="image/png" href="./logo-96.png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
     <script>
-      // BEFORE FIRST PAINT: the masjid's theme, accent and writing direction.
+      // BEFORE FIRST PAINT: the masjid's theme, accent, style and writing direction.
       //
       // The dashboard hands its look over in the `#omos=` fragment when it opens us (app UI spec §1a),
       // and the full prefs module only runs once the deferred bundle has downloaded — by which time the
@@ -47,8 +47,11 @@
           ? theme
           : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
         d.setAttribute('data-theme', t);
+        // The launch link says it short: `s`.
+        var plain = (o && (o.style || o.s) || saved.style) === 'plain';
+        d.setAttribute('data-style', plain ? 'plain' : 'colorful');
         var meta = document.querySelector('meta[name="theme-color"]');
-        if (meta) meta.setAttribute('content', t === 'light' ? '#ffffff' : '#131416');
+        if (meta) meta.setAttribute('content', plain ? (t === 'light' ? '#ffffff' : '#131416') : (t === 'light' ? '#f1f4f8' : '#111316'));
 
         var ACCENTS = /*__ACCENT_IDS__*/[];
         var a = pick('accent');

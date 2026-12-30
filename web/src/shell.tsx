@@ -6,41 +6,30 @@
  * own pages. Every link in it opens in this tab, so moving between the dashboard and its apps feels like
  * one product. Standalone, with no dashboard to go to, the bar carries only our name and the tray.
  */
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode, type Ref } from 'react';
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode, type Ref } from 'react';
 import {
   EllipsisVertical,
-  Gauge,
   House,
   LayoutDashboard,
   LogOut,
-  Megaphone,
-  MonitorSmartphone,
   Moon,
   Settings,
   Sparkles,
   Sun,
-  TrendingUp,
   User,
-  type LucideIcon,
 } from 'lucide-react';
-import { getSession, getShell, logout, type AppInfo, type Session, type Shell, type ShellApp } from './api';
+import { getSession, getShell, logout, type AppInfo, type OsClock, type Session, type Shell, type ShellApp } from './api';
 import { AppIcon, OsMark } from './appIcon';
 import { withBase } from './base';
 import { formatTime, weekdayDate } from './dates';
+import { Search } from './finder';
 import { appUrl, osUrl } from './osLink';
+import { PAGES } from './pages';
 import { prefsStore, resolveTheme, usePrefs } from './prefs';
 import { useClock } from './primitives';
 import type { Tab } from './routes';
-import { fitTabs, keepShown } from './shellTabs';
+import { fitTabs, keepShown, osClockText } from './shellTabs';
 import { useUnreadRelease, WhatsNewModal } from './whatsnew';
-
-const PAGES: { id: Tab; label: string; Icon: LucideIcon }[] = [
-  { id: 'dashboard', label: 'Dashboard', Icon: Gauge },
-  { id: 'kiosks', label: 'Kiosks', Icon: MonitorSmartphone },
-  { id: 'appeals', label: 'Appeals', Icon: Megaphone },
-  { id: 'donations', label: 'Donations', Icon: TrendingUp },
-  { id: 'settings', label: 'Settings', Icon: Settings },
-];
 
 /** The pages down the side, and along the bottom on a phone. */
 export function Rail({ tab }: { tab: Tab }) {
@@ -59,13 +48,19 @@ export function Rail({ tab }: { tab: Tab }) {
   );
 }
 
-/** The dashboard's apps and the masjid's name. The last answer stays while OpenMasjidOS can't be asked. */
+/** The dashboard's apps, clock and look, and the masjid's name. The last answer stays while OpenMasjidOS can't be asked. */
 function useShell(): Shell | null {
   const [shell, setShell] = useState<Shell | null>(null);
   useEffect(() => {
     let alive = true;
     const load = () => {
-      if (document.visibilityState === 'visible') getShell().then((s) => alive && setShell(s), () => undefined);
+      if (document.visibilityState === 'visible') {
+        getShell().then((s) => {
+          if (!alive) return;
+          setShell(s);
+          if (s.style) prefsStore.patch({ style: s.style });
+        }, () => undefined);
+      }
     };
     load();
     const timer = setInterval(load, 30_000);
@@ -82,7 +77,9 @@ function useShell(): Shell | null {
 export function TopBar({ info }: { info: AppInfo | null }) {
   const shell = useShell();
   const home = info?.embedded ? osUrl() : '';
-  const masjid = (shell?.masjidName || info?.masjidName || '').trim();
+  // As the dashboard has it, so blank there is blank here. Ours is for when there is no dashboard.
+  const masjid = (shell ? shell.masjidName : home ? '' : info?.masjidName ?? '').trim();
+  const others = useMemo(() => (home ? (shell?.apps ?? []).filter((a) => a.id !== shell?.appId) : null), [home, shell]);
   return (
     <header className="c-topbar console">
       {home ? (
@@ -104,7 +101,9 @@ export function TopBar({ info }: { info: AppInfo | null }) {
       )}
       <AppTabs apps={home ? shell?.apps ?? [] : null} ours={shell?.appId || 'kiosk'} masjid={masjid} />
       <div className="c-tray">
-        <Clock />
+        <Search apps={others} />
+        {/* Not drawn until we know whose time it is, or it would jump to another a moment later. */}
+        {home ? shell && <Clock os={shell.clock ?? null} /> : <Clock />}
         <AccountMenu info={info} />
       </div>
     </header>
@@ -141,7 +140,7 @@ function AppTabs({ apps, ours, masjid }: { apps: ShellApp[] | null; ours: string
       <a key={app.id} className={className} href={here ? '#dashboard' : appUrl(app.id)} aria-current={here ? 'page' : undefined} aria-label={offName(app)} title={offName(app)}>
         <AppIcon id={app.id} />
         {children}
-        <i className={`c-dot${app.running ? ' c-dot--ok' : ''}`} aria-hidden="true" />
+        <i className={`c-dot c-dot--${app.running ? 'ok' : 'off'}`} aria-hidden="true" />
       </a>
     );
   };
@@ -215,23 +214,28 @@ function DropMenu({ label, className, icon, start, buttonRef, children }: {
 }
 
 /**
- * The clock, the same in every OpenMasjid app: "4:22 AM" over "Fri, Dec 25". In the MASJID'S time zone and
- * hour cycle, not this device's: a trustee checking in from another country sees the time every donation
- * on the page is recorded against.
+ * The clock, the same in every OpenMasjid app: "4:22 AM" over "Fri, Dec 25". Under OpenMasjidOS it is the
+ * dashboard's own, set in its Appearance settings, so the time doesn't change on the way from one to the
+ * other; `os` is null when it is too old to say how that is set. Standalone it is the masjid's.
  *
  * Deliberately not a live region: announcing a clock every 30 s would drown everything else.
  */
-function Clock() {
+function Clock({ os }: { os?: OsClock | null }) {
   const clock = useClock();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const iv = setInterval(() => setNow(new Date()), 30_000);
+    const iv = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(iv);
   }, []);
+  if (os?.show === false) return null;
+  const { time, date } =
+    os === undefined
+      ? { time: formatTime(now, clock), date: weekdayDate(now, clock) }
+      : osClockText(now, os ?? { hour24: clock.clock24h, timezone: '' });
   return (
     <time className="clock-widget" dateTime={now.toISOString()}>
-      <span className="clock-time">{formatTime(now, clock)}</span>
-      <span className="clock-date">{weekdayDate(now, clock)}</span>
+      <span className="clock-time">{time}</span>
+      <span className="clock-date">{date}</span>
     </time>
   );
 }

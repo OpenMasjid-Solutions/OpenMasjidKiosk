@@ -25,11 +25,13 @@ export interface Route {
   campaignId: string;
   /** The kiosk to show (#kiosks/<id>), else ''. */
   kioskId: string;
+  /** The donation to show (#donations/<id>), else ''. */
+  donationId: string;
   /** The part of the page to show (#settings/payments), else ''. */
   section: string;
 }
 
-const NOWHERE: Route = { tab: 'dashboard', monthly: false, campaignId: '', kioskId: '', section: '' };
+const NOWHERE: Route = { tab: 'dashboard', monthly: false, campaignId: '', kioskId: '', donationId: '', section: '' };
 
 /** decodeURIComponent, with '' for a cut-off link ("%") instead of a crash. */
 const decoded = (s: string): string => {
@@ -54,6 +56,7 @@ export function panelRoute(hash: string): Route {
     tab,
     monthly: tab === 'donations' && sub === 'monthly',
     kioskId: tab === 'kiosks' ? decoded(sub) : '',
+    donationId: tab === 'donations' && sub !== 'monthly' ? decoded(sub) : '',
     section: tab === 'settings' ? sub : '',
   };
 }

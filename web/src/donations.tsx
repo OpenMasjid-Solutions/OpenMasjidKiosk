@@ -148,7 +148,7 @@ const count = (rows: Donation[], options: { value: string; label: string }[], of
   options.map((o) => ({ ...o, count: rows.filter((d) => of(d) === o.value).length }));
 const typeOf = (d: Donation) => (d.kind === 'monthly' ? 'monthly' : 'one_time');
 
-export function DonationsSection() {
+export function DonationsSection({ wanted }: { wanted: { id: string } }) {
   // Re-render when the masjid's locale, zone or hour cycle load: every amount and date below uses them.
   useClock();
   const [data, setData] = useState<DonationsData | null>(null);
@@ -212,6 +212,14 @@ export function DonationsSection() {
     const iv = setInterval(() => void load(), 20_000);
     return () => clearInterval(iv);
   }, [load]);
+
+  // From a "#donations/<id>" address: opened once, not again with every refresh.
+  const shown = useRef<typeof wanted | null>(null);
+  useEffect(() => {
+    if (!data || shown.current === wanted) return;
+    shown.current = wanted;
+    if (wanted.id) setSelected(data.donations.find((d) => d.id === wanted.id) ?? null);
+  }, [data, wanted]);
 
   const totals = data?.totals;
   // The TOTALS are in the page's currency, because the server only totals donations in it. Rows and
@@ -295,6 +303,7 @@ export function DonationsSection() {
             </section>
           )}
 
+          {data && wanted.id && !data.donations.some((d) => d.id === wanted.id) && <ResultLine ok={false}>That donation isn’t in this list.</ResultLine>}
           {exportErr && <ResultLine ok={false}>{exportErr}</ResultLine>}
           {err && <p className="hint">Couldn’t refresh just now — showing the last known list.</p>}
 

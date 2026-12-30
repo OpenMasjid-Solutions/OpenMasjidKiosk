@@ -41,6 +41,12 @@ test('a kiosk and a part of Settings have addresses of their own', () => {
   assert.deepEqual([remote.tab, remote.section, remote.kioskId], ['kiosks', 'remote', ''], 'pairing over the internet is on Kiosks');
 });
 
+test('a donation has an address of its own, and Monthly keeps its', () => {
+  assert.equal(panelRoute('#donations/d%201').donationId, 'd 1');
+  const monthly = panelRoute('#donations/monthly');
+  assert.deepEqual([monthly.monthly, monthly.donationId], [true, '']);
+});
+
 test('a jump link becomes the same page’s own address, with nothing left to repeat', () => {
   const to = (search: string) => {
     const j = jumpLink(search);

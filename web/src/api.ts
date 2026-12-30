@@ -168,8 +168,18 @@ export interface ShellApp {
 export interface Shell {
   /** Our own id over there: a second copy of Kiosk is not "kiosk". */
   appId: string;
+  /** '' when OpenMasjidOS has none. */
   masjidName: string;
   apps: ShellApp[];
+  /** Not said by an older OpenMasjidOS. */
+  style?: 'colorful' | 'plain';
+  clock?: OsClock;
+}
+/** The dashboard's own clock. `timezone` '' = this browser's. */
+export interface OsClock {
+  show: boolean;
+  hour24: boolean;
+  timezone: string;
 }
 export const getShell = () => request<Shell>('/api/admin/shell');
 export const getChangelog = () => request<Changelog>('/api/admin/changelog');

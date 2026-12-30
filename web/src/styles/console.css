@@ -44,9 +44,9 @@
 .c-btn--solid { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
 .c-btn--solid:hover:not(:disabled, [aria-disabled='true']) { background: var(--accent-fill); filter: brightness(1.08); }
 .c-btn--quiet { border-color: var(--control-line); color: var(--text-2); }
-.c-btn--quiet:hover:not(:disabled, [aria-disabled='true']) { background: var(--surface-1); }
+.c-btn--quiet:hover:not(:disabled, [aria-disabled='true']) { background: var(--inset); }
 .c-btn--danger { border-color: var(--bad); color: var(--bad); }
-.c-btn--danger:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--bad-fill) 12%, var(--bg)); }
+.c-btn--danger:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--bad-fill) 12%, var(--card)); }
 /* Solid danger exists only as the second press of something that asked first. */
 .c-btn--confirm { border-color: var(--bad-solid); background: var(--bad-solid); color: var(--on-solid); font-weight: 600; }
 .c-btn--confirm:hover:not(:disabled, [aria-disabled='true']) { background: var(--bad-solid); filter: brightness(1.08); }
@@ -174,26 +174,27 @@ textarea.c-input { block-size: auto; padding-block: var(--gap); resize: vertical
 .c-tag { display: inline-flex; padding: var(--r-xs) calc(var(--gap) * .75); border-radius: var(--r-xs); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-small); }
 .c-badge { display: inline-block; padding: calc(var(--gap) / 4) calc(var(--gap) * .75); border-radius: var(--r-xs); background: var(--surface-2); color: var(--text-3); font-size: var(--fs-micro); font-weight: 600; white-space: nowrap; }
 .c-badge--accent { background: var(--accent-soft); color: var(--accent); }
-.c-badge--warn { background: color-mix(in srgb, var(--warn-fill) 18%, var(--bg)); }
-.c-badge--bad { background: color-mix(in srgb, var(--bad-fill) 18%, var(--bg)); }
+.c-badge--warn { background: color-mix(in srgb, var(--warn-fill) 18%, var(--card)); }
+.c-badge--bad { background: color-mix(in srgb, var(--bad-fill) 18%, var(--card)); }
 
 .c-status { display: inline-flex; align-items: center; gap: var(--gap); }
 .c-dot { flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--off); }
 .c-dot--ok { background: var(--ok); }
+.c-dot--off { background: var(--off); }
 .c-dot--attention { background: var(--warn-fill); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn-fill) 18%, transparent); }
 .c-dot--offline { background: var(--bad-fill); }
 /* Not heard from is not the same as not in use, so it is a ring. */
 .c-dot--unknown { background: none; box-shadow: inset 0 0 0 1px var(--text-4); }
 
 /* ── Cards, rows, notices ──────────────────────────────── */
-.c-card { min-inline-size: 0; padding: var(--pad); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.c-card { min-inline-size: 0; padding: var(--pad); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); box-shadow: var(--card-shadow); }
 .c-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); min-block-size: 24px; margin-block-end: var(--gap); }
 .c-card__title { color: var(--text-1); font-weight: 600; }
 
 .c-card--panel { padding: var(--pad) calc(var(--gap) * 2); border-radius: var(--r-md); background: var(--surface-1); }
 .c-card--panel .c-input { background: var(--bg); }
 
-.c-notice { display: flex; align-items: center; gap: var(--gap); padding: var(--gap) var(--pad); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text-2); }
+.c-notice { display: flex; align-items: center; gap: var(--gap); padding: var(--gap) var(--pad); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface-1); box-shadow: var(--card-shadow); color: var(--text-2); }
 .c-notice > .c-icon { color: var(--accent); }
 .c-notice--warn > .c-icon { color: var(--warn); }
 .c-notice--bad > .c-icon { color: var(--bad); }
@@ -205,7 +206,7 @@ textarea.c-input { block-size: auto; padding-block: var(--gap); resize: vertical
 /* ── Menu, tooltip, dialog, toast ──────────────────────── */
 /* Stacking: windows 110 and up, dialogs 250, toasts 260, menus 300. What floats has the stronger
    edge: in dark mode a shadow alone does not part it from what is under it. */
-.c-menu { z-index: 300; min-inline-size: 200px; padding: calc(var(--gap) * .75); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow-pop); }
+.c-menu { z-index: 300; min-inline-size: 200px; padding: calc(var(--gap) * .75); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--card); box-shadow: var(--shadow-pop); }
 .c-menu__item { display: flex; align-items: center; gap: calc(var(--gap) * 1.25); min-block-size: 32px; padding-inline: calc(var(--gap) * 1.25); border-radius: var(--r-sm); cursor: pointer; user-select: none; }
 .c-menu__item[data-highlighted] { background: var(--surface-2); outline: none; }
 /* Arrow keys move a real focus ring as well as the tint: the tint alone is 1.2 to 1. */
@@ -311,7 +312,7 @@ textarea.c-input { block-size: auto; padding-block: var(--gap); resize: vertical
   block-size: 32px;
   padding: 0;
   padding-inline-end: var(--pad);
-  background: var(--bg);
+  background: var(--card);
   box-shadow: inset 0 -1px var(--line-strong); /* a border would scroll away under the header */
   color: var(--text-1);
   font-weight: 600;
@@ -368,7 +369,7 @@ textarea.c-input { block-size: auto; padding-block: var(--gap); resize: vertical
 .c-pager .c-iconbtn[aria-disabled='true'] { background: none; color: var(--text-disabled); cursor: default; }
 
 /* Detail panel */
-.c-panel { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 20; display: flex; flex-direction: column; inline-size: min(var(--panel-w), 100%); border-inline-start: 1px solid var(--line-strong); background: var(--bg); }
+.c-panel { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 20; display: flex; flex-direction: column; inline-size: min(var(--panel-w), 100%); border-inline-start: 1px solid var(--line-strong); background: var(--card); }
 /* The shadow falls on the content, so it turns round with the page. */
 .c-panel::before { content: ''; position: absolute; inset: 0; z-index: -1; box-shadow: var(--shadow-panel); pointer-events: none; }
 [dir='rtl'] .c-panel::before { transform: scaleX(-1); }

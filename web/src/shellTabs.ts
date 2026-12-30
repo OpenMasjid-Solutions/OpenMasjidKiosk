@@ -5,6 +5,8 @@
  *  can check it. `fitTabs` and `knownApp` are OpenMasjidOS's own (packages/ui console/shell/tabs.ts and
  *  console/appIcon.ts), so an app stands in the same place in both bars. */
 
+import { isValidTimeZone } from './locale';
+
 /** One app's place in the bar: 20px of symbol and a finger's width around it. */
 export const TAB_W = 44;
 const AIR = 16;
@@ -33,6 +35,16 @@ export function keepShown<T extends { id: string }>(apps: T[], ours: string, sho
   if (i < shown || shown < 1) return apps;
   const rest = apps.filter((_, j) => j !== i);
   return [...rest.slice(0, shown - 1), apps[i], ...rest.slice(shown - 1)];
+}
+
+/** The clock as OpenMasjidOS writes its own (packages/ui components/Clock.tsx), so both bars say the same
+ *  time in the same words: the browser's language, and its zone too when the dashboard has none set. */
+export function osClockText(now: Date, clock: { hour24: boolean; timezone: string }, language?: string): { time: string; date: string } {
+  const timeZone = clock.timezone && isValidTimeZone(clock.timezone) ? clock.timezone : undefined;
+  return {
+    time: new Intl.DateTimeFormat(language, { hour: 'numeric', minute: '2-digit', hour12: !clock.hour24, timeZone }).format(now),
+    date: new Intl.DateTimeFormat(language, { weekday: 'short', month: 'short', day: 'numeric', timeZone }).format(now),
+  };
 }
 
 const KNOWN = ['display', 'donations', 'companion', 'kiosk', 'students', 'whatsapp', 'openwa'] as const;

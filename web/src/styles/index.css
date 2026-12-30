@@ -15,6 +15,8 @@
 @import './console.css';
 @import './shell.css';
 @import './app.css';
+@import './search.css';
+@import './colorful.css';
 
 /* A proper Naskh for Arabic (spec §11: never let it fall back to a system serif). Anything an admin or
    donor types can be Arabic — a campaign's title and thank-you in the live preview, a donor's name.

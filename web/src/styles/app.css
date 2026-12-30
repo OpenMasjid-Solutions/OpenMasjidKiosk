@@ -47,9 +47,9 @@ input[type="checkbox"]:not(.c-toggle), input[type="radio"] { accent-color: var(-
 
 /* ── The figures at the top of a page ──────────────────── */
 /* The lines between them are the strip's own background, showing through a 1px gap. */
-.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--line); }
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--line); }
 @media (max-width: 899.98px) { .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.stat-tile { display: grid; align-content: start; gap: 2px; padding: var(--pad) calc(var(--gap) * 2); background: var(--bg); }
+.stat-tile { display: grid; align-content: start; gap: 2px; padding: var(--pad) calc(var(--gap) * 2); background: var(--card); }
 .stat-tile__label { color: var(--text-3); font-size: var(--fs-small); }
 .stat-tile__value { color: var(--text-1); font-size: var(--fs-page); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .stat-tile__value .skeleton { inline-size: 4.5rem; block-size: 1.2rem; margin-block: 3px; }
@@ -66,7 +66,7 @@ input[type="checkbox"]:not(.c-toggle), input[type="radio"] { accent-color: var(-
 .badge, .status-pill, .pill {
   display: inline-flex; align-items: center; gap: calc(var(--gap) * .75);
   padding: 2px calc(var(--gap) * .75); border-radius: var(--r-xs);
-  background: var(--surface-1); color: var(--text-2); font-size: var(--fs-small); white-space: nowrap;
+  background: var(--inset); color: var(--text-2); font-size: var(--fs-small); white-space: nowrap;
 }
 .badge { font-size: var(--fs-mini); font-weight: 600; }
 .badge--main, .badge--monthly { background: var(--accent-soft); color: var(--accent); }
@@ -81,7 +81,7 @@ dialog.modal {
   inline-size: min(34rem, calc(100vw - 2 * var(--pad))); max-block-size: min(44rem, calc(100dvh - 2 * var(--pad)));
   max-inline-size: none; margin: auto; padding: calc(var(--gap) * 2); overflow: hidden;
   border: 1px solid var(--line-strong); border-radius: var(--r-md);
-  background: var(--bg); box-shadow: var(--shadow-pop);
+  background: var(--card); box-shadow: var(--shadow-pop);
 }
 dialog.modal[open] { display: flex; flex-direction: column; }
 dialog.modal::backdrop { background: var(--scrim); }
@@ -239,7 +239,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
   display: flex; flex-direction: column; align-items: flex-start; gap: 0.25rem;
   padding: 0.85rem 0.95rem; text-align: var(--align-start); cursor: pointer;
   border: 1px solid var(--line); border-radius: var(--r-sm);
-  background: var(--surface-1); color: var(--text-1);
+  background: var(--inset); color: var(--text-1);
 }
 .app-pick__opt:hover { background: var(--row-hover); }
 .app-pick__opt--on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
@@ -259,7 +259,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .pair-hint {
   display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.6rem 0.9rem; border-radius: var(--r-sm);
   color: var(--text-3); font-size: var(--fs-body);
-  background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
 }
 
 /* ── Forms ────────────────────────────────────────────────────────────────── */
@@ -301,7 +301,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .wn-list .wn-list li { font-size: var(--fs-body); }
 .wn-list code {
   font-size: 0.86em; padding: 0.05rem 0.3rem; border-radius: 5px;
-  background: var(--surface-1); color: var(--text-1);
+  background: var(--inset); color: var(--text-1);
 }
 .row-between { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
 .os-link svg { vertical-align: -0.1em; }
@@ -393,7 +393,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .server-addr {
   display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
   padding: 0.55rem 0.7rem; border-radius: var(--r-sm);
-  background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
 }
 .server-addr__url {
   flex: 1; min-width: 10rem; font-family: var(--mono);
@@ -403,7 +403,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .inherited__value { font-weight: 600; overflow-wrap: anywhere; }
 .camp-pill {
   display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.22rem 0.6rem;
-  border-radius: 999px; background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
+  border-radius: 999px; background: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
   font-size: var(--fs-small); color: var(--text-1);
 }
 .camp-pill__dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--ring-swatch); }
@@ -413,7 +413,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .theme-presets { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .theme-preset {
   display: inline-flex; align-items: center; gap: 0.4rem; padding-block: 0.35rem; padding-inline: 0.4rem 0.6rem;
-  border-radius: 999px; border: 1.5px solid var(--line); background: var(--surface-1);
+  border-radius: 999px; border: 1.5px solid var(--line); background: var(--inset);
   color: var(--text-1); font: inherit; font-size: var(--fs-body); cursor: pointer;
   transition: transform var(--t-fast) var(--ease);
 }
@@ -426,7 +426,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .device-pick { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-block-start: 0.5rem; }
 .device-chip {
   padding: 0.35rem 0.75rem; border-radius: 999px; border: 1.5px solid var(--line);
-  background: var(--surface-1); color: var(--text-3); font: inherit; font-size: var(--fs-body); cursor: pointer;
+  background: var(--inset); color: var(--text-3); font: inherit; font-size: var(--fs-body); cursor: pointer;
   transition: transform var(--t-fast) var(--ease);
 }
 .device-chip--on { border-color: var(--accent); color: var(--text-1); background: color-mix(in srgb, var(--accent) 18%, transparent); }
@@ -434,7 +434,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 /* Step-by-step "how to update this kiosk" panel. */
 .update-help {
   margin-block-start: 0.5rem; padding: 0.75rem 0.9rem; border-radius: var(--r-sm);
-  background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
 }
 .update-steps {
   margin: 0; padding-inline-start: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem;
@@ -451,7 +451,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .preset-rm {
   display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
   width: 1.6rem; height: 1.6rem; border-radius: var(--r-sm); border: 0; flex: none;
-  color: var(--text-3); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-3); background: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
   transition: transform var(--t-fast) var(--ease);
 }
 .preset-rm:hover { color: var(--bad); }
@@ -502,14 +502,14 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .gv-empty { grid-column: 1 / -1; align-self: center; font-size: 0.86rem; opacity: 0.85; padding: 1.5rem 0; }
 .gv-thanks {
   font-size: 0.82rem; line-height: 1.5; color: var(--text-3); text-align: center;
-  padding: 0.6rem 0.7rem; border-radius: var(--r-sm); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
+  padding: 0.6rem 0.7rem; border-radius: var(--r-sm); background: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
 }
 .gv-check { color: var(--ok); font-weight: 800; }
 
 /* Tuition-campaign preview note (a tuition tile shows a Student ID lookup, not amount tiles). */
 .tuition-preview-note {
   padding: 1.2rem 1.1rem; border-radius: var(--r-sm); text-align: center; line-height: 1.55;
-  color: var(--text-3); background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--text-3); background: var(--inset); box-shadow: inset 0 0 0 1px var(--line);
 }
 .tuition-preview-title { font-family: var(--font); font-weight: 700; font-size: var(--fs-title); color: var(--text-1); margin-block-end: 0.5rem; }
 
@@ -534,7 +534,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
   color: var(--text-3); padding: 0.4rem 0.72rem; border-radius: var(--r-sm);
   transition: background-color var(--t-fast) ease, color var(--t-fast) ease, transform var(--t-fast) var(--ease);
 }
-.ce-tab:hover { color: var(--text-1); background: var(--surface-1); }
+.ce-tab:hover { color: var(--text-1); background: var(--inset); }
 .ce-tab--on, .ce-tab--on:hover { color: var(--on-accent); background: var(--accent-fill); }
 .ce-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -558,7 +558,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .remote-stage {
   /* Never smaller than this: on a phone the words below it scroll instead. */
   flex: 1 0 50vh; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center;
-  border-radius: var(--r-sm); background: var(--surface-1); overflow: hidden;
+  border-radius: var(--r-sm); background: var(--inset); overflow: hidden;
 }
 .remote-screen { max-width: 100%; max-height: 100%; cursor: pointer; touch-action: none; }
 .remote-banner { display: flex; flex-direction: column; align-items: center; gap: 0.8rem; padding: 1rem; max-width: 30rem; text-align: center; line-height: 1.55; }
@@ -633,7 +633,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .ce-theirs:disabled .c-input, .ce-form .c-input[readonly] { color: var(--text-3); background: transparent; }
 .ce-theirs:disabled .preset-rm { display: none; }
 .shared-note { margin-block: 0.6rem; }
-.note-danger.shared-note { background: color-mix(in srgb, var(--bad-fill) 8%, var(--bg)); }
+.note-danger.shared-note { background: color-mix(in srgb, var(--bad-fill) 8%, var(--card)); }
 .stack > .shared-note { margin-block: 0; }
 .shared-note .c-btn { margin-block-start: 0.5rem; }
 
@@ -685,7 +685,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
    here used to do, and the change is deliberate. A matrix that reflows loses the thing that makes
    it readable — the alignment between a row and a column. On a phone the first column stays put
    (`position: sticky`) so you can always see whose row you are ticking. */
-.mx-wrap { position: relative; margin-block-start: 0.9rem; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-1); }
+.mx-wrap { position: relative; margin-block-start: 0.9rem; overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--inset); }
 .mx { width: 100%; border-collapse: collapse; font-size: var(--fs-body); }
 .mx th, .mx td { padding: 0.6rem 0.7rem; text-align: var(--align-start); vertical-align: top; }
 .mx thead th { font-size: var(--fs-mini); letter-spacing: 0.03em; text-transform: uppercase; color: var(--text-3); font-weight: 600; border-block-end: 1px solid var(--line); }
@@ -702,7 +702,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .mx-who {
   position: sticky; inset-inline-start: 0; z-index: 1;
   min-width: 13rem; max-width: 20rem;
-  background: var(--bg);
+  background: var(--card);
   font-weight: 400;
 }
 .mx thead .mx-who { z-index: 2; }
@@ -714,9 +714,9 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 
 /* The platform relay reads as a destination like any other, but it is not one the admin typed, so
    it is tinted rather than listed among their own rows. */
-.mx-relay .mx-who { background: color-mix(in srgb, var(--accent) 7%, var(--bg)); }
+.mx-relay .mx-who { background: color-mix(in srgb, var(--accent) 7%, var(--card)); }
 /* The tally row: what each column actually adds up to. */
-.mx-foot .mx-who { background: var(--bg); }
+.mx-foot .mx-who { background: var(--card); }
 .mx-foot td { padding-block: 0.5rem; }
 .mx-tally { font-size: var(--fs-small); white-space: nowrap; }
 
@@ -730,7 +730,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .mx-last.text-warn { color: var(--warn); }
 
 /* Adding one. Wraps freely — unlike the matrix, there is no alignment here worth preserving. */
-.mx-add { margin-block-start: 0.85rem; padding: 0.85rem 0.9rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-1); }
+.mx-add { margin-block-start: 0.85rem; padding: 0.85rem 0.9rem; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--inset); }
 .mx-add__kinds { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-block-end: 0.7rem; }
 .mx-add__row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0.6rem; }
 .mx-add__row .field { margin: 0; }
@@ -739,7 +739,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
 .mx-add__hint { margin-block: 0.6rem 0; margin-inline: 0; font-size: var(--fs-small); line-height: 1.5; }
 
 /* WhatsApp limits. Three numbers and what they have been used for so far. */
-.mx-pacing { margin-block-start: 0.85rem; padding: 0.85rem 0.9rem; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-1); }
+.mx-pacing { margin-block-start: 0.85rem; padding: 0.85rem 0.9rem; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--inset); }
 .mx-pacing__row { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-block-start: 0.6rem; }
 .mx-pacing__row .field { margin: 0; flex: 1 1 9rem; min-width: 0; }
 .mx-pacing__row .c-input { width: 100%; }

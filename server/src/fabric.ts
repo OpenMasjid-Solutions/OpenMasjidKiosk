@@ -871,7 +871,23 @@ export async function fetchMasjidProfile(): Promise<OsMasjid | null> {
 // ── The dashboard's top bar (GET /api/fabric/shell) ─────────────────────────────
 /** One app in the OpenMasjidOS top bar. */
 export interface ShellApp { id: string; name: string; running: boolean }
-export interface Shell { masjidName: string; apps: ShellApp[] }
+/** `style` and `clock` are how the dashboard itself looks; an older OpenMasjidOS doesn't say. */
+export interface Shell {
+  masjidName: string;
+  apps: ShellApp[];
+  style?: 'colorful' | 'plain';
+  /** `timezone` '' = each browser's own. */
+  clock?: { show: boolean; hour24: boolean; timezone: string };
+}
+
+const isTimeZone = (tz: string): boolean => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 /** Checked field by field: the names are drawn in the panel and the ids become links. */
 export function parseShell(j: unknown): Shell | null {
@@ -888,7 +904,14 @@ export function parseShell(j: unknown): Shell | null {
     seen.add(id);
     apps.push({ id, name: text(name, 60) || id, running: running === true });
   }
-  return { masjidName: text(o.masjidName, 160), apps };
+  const out: Shell = { masjidName: text(o.masjidName, 160), apps };
+  if (o.style === 'colorful' || o.style === 'plain') out.style = o.style;
+  if (o.clock && typeof o.clock === 'object') {
+    const c = o.clock as Record<string, unknown>;
+    const zone = text(c.timezone, 64);
+    out.clock = { show: c.show !== false, hour24: c.hour24 === true, timezone: zone && isTimeZone(zone) ? zone : '' };
+  }
+  return out;
 }
 
 let shellCache: { at: number; value: Shell | null } | null = null;

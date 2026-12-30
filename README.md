@@ -421,7 +421,7 @@ Five sections — **Dashboard · Kiosks · Appeals · Donations · Settings** �
 - **Manage it from anywhere** — with Remote access on in OpenMasjidOS, press **Open** on its remote
   dashboard and you are signed straight in, every section working. The local password stays a
   masjid-network-only fallback.
-- The panel **inherits the dashboard's** light/dark, accent color and layout, with a
+- The panel **inherits the dashboard's** light/dark, colorful or plain style, accent color and layout, with a
   per-session light/dark override of your own.
 - **Dates in your masjid's time zone, with the Hijri date beside the Gregorian** — on the panel, in
   receipts and other emails, on the donor's cancel page, in the CSV and in WhatsApp replies. Set the

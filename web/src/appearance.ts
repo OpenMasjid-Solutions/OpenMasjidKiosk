@@ -13,6 +13,8 @@ export interface Prefs {
   theme: 'system' | 'dark' | 'light';
   /** Accent id, one of the platform's five (accents.ts). */
   accent: string;
+  /** Colorful: Kiosk's own violet, with cards that stand out. Plain: flat, in the dashboard's accent. */
+  style: 'colorful' | 'plain';
   /** The dashboard's language. Only its DIRECTION is used — see applyDir. */
   lang: string;
   /** Mirror OpenMasjidOS's theme (on by default under the platform). */
@@ -29,6 +31,8 @@ export function isRtlLang(lang: string): boolean {
   return (RTL_LANGS as readonly string[]).includes(base);
 }
 
+export const normStyle = (v: unknown): Prefs['style'] => (v === 'plain' ? 'plain' : 'colorful');
+
 const THEME_VALUES = ['system', 'dark', 'light'] as const;
 export function normTheme(v: unknown): Prefs['theme'] {
   return (THEME_VALUES as readonly string[]).includes(String(v)) ? (v as Prefs['theme']) : 'system';
@@ -40,6 +44,9 @@ export interface OmosAppearance {
   theme?: unknown;
   accent?: unknown;
   lang?: unknown;
+  style?: unknown;
+  /** `style`, as the launch link shortens it. */
+  s?: unknown;
 }
 
 /** What to change here for the look OpenMasjidOS sent. Our relay answers {} when it couldn't ask, and
@@ -50,6 +57,8 @@ export function appearancePatch(p: OmosAppearance): Partial<Prefs> {
   // An unknown accent is the DEFAULT accent, not "leave whatever we had" — the dashboard is saying
   // what it looks like now, and it never sends one we would have to guess about.
   if (p.accent != null) out.accent = isAccentId(p.accent) ? p.accent : DEFAULT_ACCENT;
+  const style = p.style ?? p.s;
+  if (style != null) out.style = normStyle(style);
   if (typeof p.lang === 'string' && /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})*$/.test(p.lang)) out.lang = p.lang;
   return out;
 }

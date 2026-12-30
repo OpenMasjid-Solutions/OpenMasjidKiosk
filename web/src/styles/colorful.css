@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 OpenMasjid-Solutions */
+/*
+ * colorful.css — what data-style="colorful" draws differently. Its colours are in tokens.css. Every rule
+ * here starts with that attribute, so the plain style is the other sheets and nothing else.
+ */
+
+/* ── Where you are: the tab, the rail, the settings ────── */
+[data-style="colorful"] .c-topbar .c-apptab--on,
+[data-style="colorful"] .c-topbar .c-apptab--on:hover:not(:disabled) { background: var(--accent-soft); box-shadow: inset 0 -2px var(--accent); }
+
+[data-style="colorful"] .c-rail__item[aria-current='page'] { isolation: isolate; }
+[data-style="colorful"] .c-rail__item[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  inset: 3px 5px;
+  z-index: -1;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+}
+[data-style="colorful"] :is(.c-rail__item[aria-current='page'], .st-nav a[aria-current], .page-head)::after {
+  content: '';
+  position: absolute;
+  inset-block: 10px;
+  inset-inline-start: 0;
+  inline-size: 3px;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+  background: var(--accent);
+}
+[data-style="colorful"] .st-nav a[aria-current] { position: relative; background: var(--accent-soft); }
+[data-style="colorful"] :is(.c-seg :is([aria-pressed='true'], [aria-current]), .c-panel__tabs button[aria-selected='true']) { background: var(--accent-soft); }
+
+/* ── A page's heading ──────────────────────────────────── */
+[data-style="colorful"] .page-head {
+  position: relative;
+  padding: var(--pad) calc(var(--gap) * 2);
+  border: 1px solid var(--accent-border);
+  border-radius: var(--r-card);
+  background: var(--accent-header-bg);
+  box-shadow: var(--card-shadow);
+}
+[dir="rtl"][data-style="colorful"] .page-head { background: var(--accent-header-bg-rtl); }
+
+/* ── Cards ─────────────────────────────────────────────── */
+/* The figures are a card each, instead of one strip. */
+[data-style="colorful"] .stat-grid { gap: var(--pad); overflow: visible; border: 0; border-radius: 0; background: none; }
+[data-style="colorful"] .stat-tile { position: relative; overflow: clip; border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: var(--card-shadow); }
+[data-style="colorful"] .stat-tile::before { content: ''; position: absolute; inset: 0 0 auto; block-size: 2px; background: var(--accent); }
+
+/* clip, not hidden: the header still sticks to the page. */
+[data-style="colorful"] .c-list { overflow: clip; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); box-shadow: var(--card-shadow); }
+[data-style="colorful"] .c-table tbody tr:last-child td { border-block-end: 0; }
+[data-style="colorful"] .c-table :is(th, td):first-child { padding-inline-start: var(--pad); }
+[data-style="colorful"] .c-pager { padding-inline: var(--pad); border-block-start: 1px solid var(--line); }
+
+[data-style="colorful"] .settings-pane :is(.c-card, .pay-group, .pay-group:first-child) {
+  padding: calc(var(--gap) * 2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background: var(--card);
+  box-shadow: var(--card-shadow);
+}
+[data-style="colorful"] .settings-pane :is(.c-card + .c-card, .pay-group + .pay-group) { margin-block-start: var(--pad); }
+[data-style="colorful"] .settings-pane > .kv { padding: var(--pad) calc(var(--gap) * 2); border: 1px solid var(--line); border-radius: var(--r-card); background: var(--card); box-shadow: var(--card-shadow); }
+[data-style="colorful"] .row-between + .c-list { margin-block-start: var(--gap); }

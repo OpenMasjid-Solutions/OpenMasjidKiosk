@@ -43,8 +43,8 @@ function b64url(o: unknown): string {
 }
 
 function run(opts: { hash?: string; search?: string; saved?: unknown; prefersLight?: boolean }) {
-  const attrs: Record<string, string> = { 'data-theme': 'dark', 'data-accent': 'cyan', dir: 'ltr' };
-  const meta = { content: '#131416', setAttribute(_k: string, v: string) { this.content = v; } };
+  const attrs: Record<string, string> = { 'data-theme': 'dark', 'data-accent': 'cyan', 'data-style': 'colorful', dir: 'ltr' };
+  const meta = { content: '#111316', setAttribute(_k: string, v: string) { this.content = v; } };
   const sandbox = {
     document: {
       documentElement: {
@@ -75,7 +75,20 @@ test('the dashboard’s fragment wins', () => {
   assert.equal(r.attrs['data-theme'], 'light');
   assert.equal(r.attrs['data-accent'], 'gold');
   assert.equal(r.attrs.dir, 'rtl');
-  assert.equal(r.meta, '#ffffff', 'the browser’s own bar follows');
+  assert.equal(r.meta, '#f1f4f8', 'the browser’s own bar follows');
+});
+
+test('the style: colorful unless the dashboard, or else this browser, says plain', () => {
+  const styleOf = (opts: Parameters<typeof run>[0]) => run(opts).attrs['data-style'];
+  assert.equal(styleOf({}), 'colorful');
+  assert.equal(styleOf({ hash: `#omos=${b64url({ s: 'plain' })}`, saved: { style: 'colorful' } }), 'plain');
+  assert.equal(styleOf({ hash: `#omos=${b64url({ s: 'colorful' })}`, saved: { style: 'plain' } }), 'colorful');
+  assert.equal(styleOf({ hash: `#omos=${b64url({ theme: 'dark' })}`, saved: { style: 'plain' } }), 'plain', 'an older dashboard says nothing about it');
+  assert.equal(styleOf({ hash: `#omos=${b64url({ s: '<b>' })}` }), 'colorful');
+  assert.equal(run({ saved: { style: 'plain', theme: 'light' } }).meta, '#ffffff');
+  assert.equal(run({ saved: { style: 'plain', theme: 'dark' } }).meta, '#131416');
+  assert.deepEqual(appearancePatch({ s: 'plain' }), { style: 'plain' });
+  assert.deepEqual(appearancePatch({ style: 'neon' }), { style: 'colorful' });
 });
 
 test('a fragment after the router’s own hash is still read', () => {
@@ -93,7 +106,7 @@ test('without a fragment it restores what this browser saved', () => {
 test('a wallpaper from an older OpenMasjidOS, or from what this browser saved, is not drawn', () => {
   const saved = { wallpaper: 'forest', wallpaperImage: 'https://example.org/a.jpg' };
   const r = run({ hash: `#omos=${b64url({ theme: 'dark', wallpaper: 'ocean' })}`, saved });
-  assert.deepEqual(Object.keys(r.attrs).sort(), ['data-accent', 'data-theme', 'dir']);
+  assert.deepEqual(Object.keys(r.attrs).sort(), ['data-accent', 'data-style', 'data-theme', 'dir']);
   assert.deepEqual(appearancePatch({ theme: 'dark', ...saved }), { theme: 'dark' });
 });
 

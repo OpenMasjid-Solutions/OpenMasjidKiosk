@@ -15,7 +15,15 @@ detail of every change — it is distilled into a major-changes-only entry when 
     the side, with everything it had before.
   - Donations can be searched and filtered by type, status, kiosk and appeal.
   - Settings forms have one save bar at the bottom that shows only when something changed, with **Undo changes**.
-  - The panel follows your dashboard's light or dark theme and accent color. It no longer shows the wallpaper.
+  - **New: Colorful and Plain.** Colorful, the default, gives Kiosk its own violet: the page heading, the buttons, the
+    figures and the page you are on, with cards that stand off the page. Plain is the quiet look, in your
+    dashboard's accent color. The panel uses whichever your dashboard uses.
+  - **New: Search in the top bar.** Press **/** or **Ctrl+K**. It finds Kiosk's pages, settings, kiosks, appeals and
+    donations, and your other apps and OpenMasjidOS's pages.
+  - **Fixed: the clock could show another time than the dashboard.** It now follows OpenMasjidOS's own clock
+    settings. The dates on donations and receipts are still in your masjid's time zone.
+  - The masjid's name in the top bar is the one set in OpenMasjidOS, and is left out when none is set there.
+  - The panel follows your dashboard's light or dark theme. It no longer shows the wallpaper.
   - Nothing changed on the tablets, the phone app, payments, refunds or signing in.
 
 ### 0.15.0-dev.5

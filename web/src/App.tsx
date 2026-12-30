@@ -24,14 +24,9 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  Bell,
-  CreditCard,
   Download,
   ExternalLink,
-  Landmark,
   LayoutDashboard,
-  Mail,
-  Palette,
   RotateCw,
   ShieldCheck,
   Smartphone,
@@ -56,6 +51,7 @@ import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock } from './l
 import { pairLink } from './osAddress';
 import { osUrl, setDashboardUrl } from './osLink';
 import { useOmosAppearanceSync, useOmosLogo } from './prefs';
+import { SETTINGS } from './pages';
 import { jumpLink, panelRoute, type Ready, type Route } from './routes';
 import { ServerAddress } from './serverAddress';
 import { Rail, TopBar } from './shell';
@@ -263,11 +259,12 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
   // A jump link ("?go=…") is turned into the same page's own address once someone is signed in.
   const [jump] = useState(() => jumpLink(location.search));
   const [{ route, ready }, setPlace] = useState<{ route: Route; ready: Ready }>(() => jump ?? { route: panelRoute(location.hash), ready: '' });
-  const { tab, monthly, campaignId } = route;
+  const { tab, monthly, campaignId, donationId } = route;
   useEffect(() => {
     if (jump) history.replaceState(history.state, '', location.pathname + jump.address);
   }, [jump]);
   const kioskJump = useMemo(() => ({ kioskId: route.kioskId, remote: route.section === 'remote', ready }), [route, ready]);
+  const wanted = useMemo(() => ({ id: donationId }), [route, donationId]);
   useEffect(() => {
     const onHash = (e: HashChangeEvent) => {
       if (!okToLeave()) {
@@ -325,7 +322,7 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
           {tab === 'dashboard' && <DashboardSection who={who} onSetup={openSetup} />}
           {tab === 'kiosks' && <DevicesSection jump={kioskJump} />}
           {!campaignId && tab === 'appeals' && <CampaignsSection />}
-          {tab === 'donations' && (monthly ? <PlansSection /> : <DonationsSection />)}
+          {tab === 'donations' && (monthly ? <PlansSection /> : <DonationsSection wanted={wanted} />)}
           {tab === 'settings' && <SettingsPage app={app} session={session} embedded={embedded} section={route.section} />}
         </SectionBoundary>
       </main>
@@ -336,16 +333,6 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
 const openSetup = () => navigate('/new');
 
 // ── Settings ─────────────────────────────────────────────────────────────────
-/** By the address each has always had, so "whatsapp" and "advanced" keep opening what they did. */
-const SETTINGS = [
-  { id: 'payments', label: 'Payments', Icon: CreditCard, sub: 'Where the money goes, and how your kiosks take it.' },
-  { id: 'masjid', label: 'Masjid details', Icon: Landmark, sub: 'Your name and address on receipts, and the clock this panel uses.' },
-  { id: 'whatsapp', label: 'Notifications', Icon: Bell, sub: 'Who hears about what, and how.' },
-  { id: 'email', label: 'Email receipts', Icon: Mail, sub: 'What a donor gets by email.' },
-  { id: 'appearance', label: 'Appearance', Icon: Palette, sub: 'How this panel looks.' },
-  { id: 'advanced', label: 'Account & platform', Icon: ShieldCheck, sub: 'How this kiosk connects to OpenMasjidOS.' },
-];
-
 function SettingsPage({ app, session, embedded, section }: { app: AppInfo | null; session: Session; embedded: boolean; section: string }) {
   const at = SETTINGS.find((s) => s.id === section) ?? SETTINGS[0];
   // On a phone the sections are a strip that runs off the side.
@@ -385,7 +372,7 @@ function SettingsPage({ app, session, embedded, section }: { app: AppInfo | null
           {at.id === 'appearance' && (
             <p>
               {embedded
-                ? 'The panel follows your OpenMasjidOS theme and accent color automatically. Use the account menu to override light/dark on this device.'
+                ? 'The panel follows your OpenMasjidOS theme, style and accent color automatically. Use the account menu to override light/dark on this device.'
                 : 'Not connected to OpenMasjidOS. Use the account menu to switch light/dark on this device.'}
             </p>
           )}

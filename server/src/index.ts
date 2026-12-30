@@ -623,12 +623,12 @@ async function main(): Promise<void> {
     return { data: { ok: true } };
   });
 
-  // The bar across the top of the panel: the dashboard's apps, and the masjid's name. No network
-  // address in it: /api/app gives that on the LAN only.
+  // The bar across the top of the panel: the dashboard's apps, clock and look, and the masjid's name as
+  // the dashboard has it, blank included. No network address in it: /api/app gives that on the LAN only.
   app.get('/api/admin/shell', { preHandler: requireAdmin }, async (_req, reply) => {
     const shell = await fetchFabricShell();
     reply.header('cache-control', 'no-store');
-    return { data: { appId: config.omosAppId, masjidName: shell?.masjidName || store.getMasjid().name, apps: shell?.apps ?? [] } };
+    return { data: { appId: config.omosAppId, ...(shell ?? { masjidName: store.getMasjid().name, apps: [] }) } };
   });
 
   // ── "What's new": the release notes THIS build shipped with ─────────────────

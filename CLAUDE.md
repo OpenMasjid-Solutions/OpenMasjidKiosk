@@ -961,7 +961,11 @@ easy to undo by accident; most have a test that fails if you do. **Android is no
 **The frame.** `web/src/shell.tsx`: top bar (OpenMasjidOS, Home, one tab per app, masjid name, clock, account
 menu), left rail, and a bottom bar on phones. The app list is `GET /api/admin/shell` (`fetchFabricShell`): an
 OpenMasjidOS too old to have it answers 404 and only our own tab shows; one that is down keeps the last list;
-standalone there is no Home and no tabs. **Every link to OpenMasjidOS or another OpenMasjid app opens in the
+standalone there is no Home and no tabs.
+Under OpenMasjidOS the name and the clock are ITS, from the same answer: a blank name stays blank, and an empty
+`clock.timezone` is the browser's zone, **never the masjid's** (that made the two clocks differ). Only standalone does the
+top bar use the masjid's own. **Search** (`finder.tsx`, ranking in `search.ts`, both ported from OpenMasjidOS; keep them
+alike) only opens pages, never acts. **Every link to OpenMasjidOS or another OpenMasjid app opens in the
 same tab**, a stopped app included (`/open/<id>` explains it); `target="_blank"` is only for other people's
 sites (`console-parts.test.ts` lists the two).
 
@@ -972,7 +976,7 @@ one asks first. `RemoteScreenModal` is held by the Kiosks page, not by the panel
 a session, and its picture has no border: taps are worked out from its exact box.
 
 **Appearance at runtime (§1).** `web/index.html`'s inline pre-paint script reads the `#omos=`
-fragment, falls back to saved prefs, and writes theme, accent (`data-theme`, `data-accent`) and `dir`
+fragment, falls back to saved prefs, and writes theme, accent (`data-theme`, `data-accent`), style and `dir`
 before the first frame. Its tables are generated at build time from `web/src/accents.ts` and
 `web/src/appearance.ts` by `vite.config.ts` — never hand-copy them (`prepaint.test.ts` runs the real
 script). `web/src/prefs.ts` then owns the live look and polls our same-origin relay of
@@ -981,14 +985,20 @@ script). `web/src/prefs.ts` then owns the live look and polls our same-origin re
 Our relay's `{}` means it couldn't ask, and changes nothing (`appearancePatch`). The dashboard's wallpaper is ignored. The fragment is attacker-craftable: every value is
 checked against a fixed list (`isAccentId` is an own-property check — `ACCENTS['toString']` exists).
 
+**Colorful and plain.** `data-style` on `<html>`, set with the theme: from `#omos=` (`s`), the relay and the shell answer;
+an OpenMasjidOS that doesn't say changes nothing, and the default is colorful. Colorful is always Kiosk's violet, plain is
+the dashboard's accent. Its colors are in `tokens.css` and everything drawn differently is in `colorful.css`, each rule
+behind `[data-style="colorful"]`, so plain never changes by accident. Use `--card` for what stands on the page and
+`--inset` for what is set into it, not `--bg` and `--surface-1`.
+
 **Color.** `tokens.css` holds everything, copied from OpenMasjidOS: surfaces, lines, four text strengths, status
 colors, and the five accents per theme. **A filled button uses `--accent-fill`, `--ok-solid` or `--bad-solid` with
 its own ink**; the plain `--accent`, `--ok`, `--warn`, `--bad` are for words and symbols. No raw colors in the
-other sheets, except where the giving screen itself is drawn. `theme-contrast.test.ts` checks AA for both themes
-and all five accents, that no style asks for a token that doesn't exist, and that blur, wallpaper and the dock
+other sheets, except where the giving screen itself is drawn. `theme-contrast.test.ts` checks AA for both themes,
+both styles and all five accents, that no style asks for a token that doesn't exist, and that blur, wallpaper and the dock
 stay gone. `--warn` and `--ok` words fail AA on `--surface-2` in light, so pills sit on `--surface-1`.
 
-**Surfaces (§5, §8).** Flat, told apart by a line. A shadow only under what floats (side panel, menu, dialog). No
+**Surfaces (§5, §8).** Flat, told apart by a line. A shadow only under what floats (side panel, menu, dialog) and, faintly, under colorful's cards. No
 continuous animation, skeletons not spinners (`<Skeleton>` in `primitives.tsx`).
 
 **Type (§4, §11).** Inter, self-hosted, and Noto Naskh Arabic's arabic subset only
@@ -1011,7 +1021,7 @@ backdrop click and focus return. Never hand-roll one again. Busy controls use `a
 early return, not `disabled`, so focus is not dropped (styled at the end of `app.css`).
 
 **Dates (§10).** `web/src/dates.ts` and `server/src/dates.ts` (kept identical — `dates-parity.test.ts`)
-format every date (except the top bar's short clock, `weekdayDate`, which is the same in every OpenMasjid app) as Gregorian · Hijri in the MASJID'S time zone and 12/24-hour choice, from the
+format every date (except the top bar's short clock, which is OpenMasjidOS's own: `osClockText`) as Gregorian · Hijri in the MASJID'S time zone and 12/24-hour choice, from the
 masjid details (`timeZone`, `clock24h`, `hijriOffset`; locale `en-<country>`). Never
 `toLocaleString()` with the browser's locale, never `dateStyle` + `timeZoneName` (that combination
 throws — it is why every receipt used to print a raw ISO string). A zone-less `YYYY-MM-DD` goes
