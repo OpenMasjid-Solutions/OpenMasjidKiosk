@@ -126,7 +126,7 @@ export function donationColumns(pageCurrency: string): Column<Donation>[] {
     { id: 'when', header: 'When', phone: true, sort: (d) => Date.parse(d.createdAt), cell: (d) => <time dateTime={d.createdAt}>{figures(relativeTime(d.createdAt))}</time> },
     { id: 'type', header: 'Type', sort: (d) => d.kind, cell: (d) => (d.kind === 'monthly' ? <span className="badge badge--monthly">Monthly</span> : 'One-time') },
     { id: 'donor', header: 'Donor', sort: (d) => d.donorName || d.donorEmail, cell: (d) => d.donorName || d.donorEmail || '—' },
-    { id: 'appeal', header: 'Appeal', sort: (d) => d.campaignTitle, cell: (d) => d.campaignTitle || '—' },
+    { id: 'appeal', header: 'Appeal', spare: true, sort: (d) => d.campaignTitle, cell: (d) => d.campaignTitle || '—' },
     { id: 'kiosk', header: 'Kiosk', spare: true, sort: (d) => d.deviceName, cell: (d) => d.deviceName || 'Kiosk' },
   ];
 }
@@ -643,7 +643,7 @@ function DonationDetails({
                     <Loader2 size={14} className="spin" aria-hidden="true" /> Refunding…
                   </>
                 ) : (
-                  figures(`Refund ${money(amountValid ? wanted : remaining)}`)
+                  <span>{figures(`Refund ${money(amountValid ? wanted : remaining)}`)}</span>
                 )}
               </button>
             </div>

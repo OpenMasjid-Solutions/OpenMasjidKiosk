@@ -421,12 +421,12 @@ Five sections — **Dashboard · Kiosks · Appeals · Donations · Settings** �
 - **Manage it from anywhere** — with Remote access on in OpenMasjidOS, press **Open** on its remote
   dashboard and you are signed straight in, every section working. The local password stays a
   masjid-network-only fallback.
-- The panel **inherits the dashboard's** light/dark, accent color and wallpaper or plain background, with a
+- The panel **inherits the dashboard's** light/dark, accent color and layout, with a
   per-session light/dark override of your own.
 - **Dates in your masjid's time zone, with the Hijri date beside the Gregorian** — on the panel, in
   receipts and other emails, on the donor's cancel page, in the CSV and in WhatsApp replies. Set the
   **time zone**, a **12- or 24-hour clock** and a **Hijri adjustment** of up to three days either way
-  under **Settings → Payments → Masjid details**; "today" starts at the masjid's own midnight.
+  under **Settings → Masjid details**; "today" starts at the masjid's own midnight.
 - **Money written the way your currency writes it** — "$1,234,500", "₹1,00,000", "KWD 2.500" — on
   the panel, in emails and on the tablets, each donation in its own currency.
 - **Right-to-left** when the dashboard is in Arabic or Urdu: the panel mirrors with it (its wording

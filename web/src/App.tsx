@@ -348,6 +348,8 @@ const SETTINGS = [
 
 function SettingsPage({ app, session, embedded, section }: { app: AppInfo | null; session: Session; embedded: boolean; section: string }) {
   const at = SETTINGS.find((s) => s.id === section) ?? SETTINGS[0];
+  // On a phone the sections are a strip that runs off the side.
+  useEffect(() => document.querySelector('.st-nav [aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }), [at.id]);
   const version = app?.version ?? __APP_VERSION__;
   const source = (
     <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">

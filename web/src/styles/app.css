@@ -150,6 +150,13 @@ dialog.modal.modal--remote { inline-size: min(64rem, 96vw); block-size: 92vh; ma
 /* A question asked in the row, on a phone: its two answers go under one another. */
 .t-acts--wrap { flex-wrap: wrap; justify-content: flex-end; }
 .t-acts .c-iconbtn[aria-disabled='true'] { background: none; color: var(--text-disabled); cursor: default; }
+@media (max-width: 899.98px) {
+  td > .t-acts:not(.t-acts--wrap) { display: inline-grid; grid-template-columns: auto auto; } /* or the table is wider than the phone */
+  .c-table__fit:has(> div > :is(time, .badge, .status-pill)) { inline-size: max-content; max-inline-size: 120px; } /* these stay whole; a name or a sentence beside them gives way */
+  .c-table__fit .status-pill { white-space: normal; }
+}
+/* Beside the open filters: a long status gives way before the short words after it. */
+@container (max-width: 600px) { .c-table td:not(.c-table__wide, .c-table__name) .c-table__fit { max-inline-size: 140px; } }
 .t-amt { color: var(--text-1); font-weight: 600; }
 
 @keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
@@ -399,7 +406,7 @@ input[inputmode="decimal"], input[inputmode="numeric"], input[type="number"], in
   border-radius: 999px; background: var(--surface-1); box-shadow: inset 0 0 0 1px var(--line);
   font-size: var(--fs-small); color: var(--text-1);
 }
-.camp-pill__dot { width: 0.6rem; height: 0.6rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--ring-swatch); }
+.camp-pill__dot { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--ring-swatch); }
 .camp-pill__main { color: var(--warn); font-weight: 600; }
 
 /* Theme presets (campaign editor): a row of two-swatch chips that fill the color fields. */

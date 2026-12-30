@@ -7,6 +7,17 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
+### Not built yet
+- **New look for the admin panel: the same layout as OpenMasjidOS.** A bar along the top with OpenMasjidOS, Home and
+  your apps, so you move between them in one click and in the same browser tab. Kiosk's own pages are down the left
+  side, or along the bottom on a phone. Older OpenMasjidOS versions show Kiosk's own tab only.
+  - Kiosks, Donations, Monthly and Appeals are now lists you can sort. Click a kiosk, donation or plan to open it at
+    the side, with everything it had before.
+  - Donations can be searched and filtered by type, status, kiosk and appeal.
+  - Settings forms have one save bar at the bottom that shows only when something changed, with **Undo changes**.
+  - The panel follows your dashboard's light or dark theme and accent color. It no longer shows the wallpaper.
+  - Nothing changed on the tablets, the phone app, payments, refunds or signing in.
+
 ### 0.15.0-dev.5
 **Update the tablets and volunteers' phones after installing this build.**
 

@@ -440,8 +440,8 @@ GiveALittle-grade simplicity — a passer-by donates in under 10 seconds without
 
 ## 11. The admin panel (web/)
 
-Same SSO + design language as Donations. **Five top-level tabs** (`TABS` in `web/src/App.tsx`), always
-shown with their names. Panels inside Settings are not tabs of their own:
+Same SSO + design language as Donations. **Five top-level tabs** (`TABS` in `web/src/App.tsx`), in the
+left rail, or along the bottom on a phone. Panels inside Settings are not tabs of their own:
 
 | Tab | `id` | What it is |
 |---|---|---|
@@ -478,9 +478,9 @@ decision, 2026-12-27):** `tuitionPaused` refuses before Stripe is called when it
 answered yet, or when our keys can't be compared, an appeal already live included. Only "Students answered and
 chose none" uses the reader's account freely.
 
-Panels inside **Settings**: Payments (Fabric Stripe account picker §6, currency, **Masjid details** —
-name, address, time zone, 12/24-hour clock, Hijri adjustment — Terminal Location, test connection,
-test-mode badge, standalone key-entry fallback) · Account & platform (version, OpenMasjidOS status,
+Panels inside **Settings**: Payments (Fabric Stripe account picker §6, currency,
+Terminal Location, test connection,
+test-mode badge, standalone key-entry fallback) · **Masjid details** (name, address, time zone, clock, Hijri adjustment) · Account & platform (version, OpenMasjidOS status,
 who is signed in) · Notifications (recipients × alerts, §18) · Email receipts (the branded receipt
 designer) · Appearance · and a footer with the AGPL **Source code** link. The kiosk **exit PIN** and
 **remote adoption** are on **Kiosks**, and **What's new** — read from the `CHANGELOG.md` shipped
@@ -512,7 +512,7 @@ inside the image — opens from the account menu.
 ## 13. Tech stack
 
 - **server/** — Node 22 (`node:22-slim` in the image), TypeScript strict, **Fastify**, **better-sqlite3**, **stripe** SDK, **scrypt** via `node:crypto` for the fallback admin password + PIN hashes (chosen over argon2 by the maintainer, 2026-07-02: zero extra native deps and Pi-friendly — see `docs/ARCHITECTURE.md`), **zod** at every boundary. No WebSocket (heartbeat polling is enough); add SSE for the Devices page if live feel demands it.
-- **web/** — React + Vite + TypeScript + Tailwind (preflight off) + **lucide-react** + the three self-hosted font packages (`@fontsource-variable/inter`, `space-grotesk`, `noto-naskh-arabic` — CSS and woff2 only, OFL-1.1, added for the app UI spec's §4/§11), and that is the whole runtime dependency list. Tokens and recipes come from **DESIGN.md** (Sakīna Glass) as hand-written CSS in `src/styles/`; animation is CSS transitions and keyframes. (This bullet used to name **shadcn/ui** and **Motion** as well — neither was ever imported by a single file, and `motion` sat in `package.json` as an unused runtime dependency until it was removed on 2026-08-17. Prefer plain CSS here: the panel is a handful of screens and the design language is already expressed as tokens.) Inherits live appearance via the Fabric `#omos=` fragment + `/api/public/appearance` (treat the fragment as untrusted presentation input).
+- **web/** — React + Vite + TypeScript + Tailwind (preflight off) + **lucide-react** + the two self-hosted font packages (`@fontsource-variable/inter`, `noto-naskh-arabic` — CSS and woff2 only, OFL-1.1), and that is the whole runtime dependency list. Tokens and parts are OpenMasjidOS's own console look (§19), as hand-written CSS in `src/styles/`; animation is CSS transitions and keyframes. (This bullet used to name **shadcn/ui** and **Motion** as well — neither was ever imported by a single file, and `motion` sat in `package.json` as an unused runtime dependency until it was removed on 2026-08-17. Prefer plain CSS here: the panel is a handful of screens and the design language is already expressed as tokens.) Inherits live appearance via the Fabric `#omos=` fragment + `/api/public/appearance` (treat the fragment as untrusted presentation input).
   ├── android/                 # Kotlin + Jetpack Compose, THREE Gradle modules:
   │     ├── core/              #   shared: server client, pairing, device store, Terminal, theme
   │     ├── app/               #   the locked-down wall KIOSK (HOME launcher, Lock Task, exit PIN)
@@ -952,40 +952,46 @@ Full contract: OpenMasjidOS `docs/WHATSAPP.md` and `docs/APP_MANIFEST_SPEC.md`, 
 
 ## 19. The OpenMasjid app UI/UX spec — how this panel meets it
 
-OpenMasjidOS `docs/APP_UI_DESIGN_SPEC.md` is the look-and-feel contract for every app a masjid opens
-from the dashboard ("nothing about the transition should feel like leaving"). The panel was brought
-to it in 0.14.0. What follows is WHERE each rule lives and the decisions that are easy to undo by
-accident — most have a test that fails if you do.
+Since 0.15.0 the panel has the flat **UniFi Console** layout of OpenMasjidOS itself, so moving between it and
+the apps never feels like leaving. The `§` numbers below are from OpenMasjidOS `docs/APP_UI_DESIGN_SPEC.md`,
+which still describes the older glass look: for color, surfaces and layout, OpenMasjidOS's
+`packages/ui/src/styles/console.css` and `tokens.css` win. What follows is WHERE each rule lives and what is
+easy to undo by accident; most have a test that fails if you do. **Android is not part of this.**
+
+**The frame.** `web/src/shell.tsx`: top bar (OpenMasjidOS, Home, one tab per app, masjid name, clock, account
+menu), left rail, and a bottom bar on phones. The app list is `GET /api/admin/shell` (`fetchFabricShell`): an
+OpenMasjidOS too old to have it answers 404 and only our own tab shows; one that is down keeps the last list;
+standalone there is no Home and no tabs. **Every link to OpenMasjidOS or another OpenMasjid app opens in the
+same tab**, a stopped app included (`/open/<id>` explains it); `target="_blank"` is only for other people's
+sites (`console-parts.test.ts` lists the two).
+
+**The parts.** `web/src/console.tsx`: `Page`, `DataTable`, `Panel` (the side panel a row opens), `FilterPanel`,
+`StatTile`, `SaveBar`. Only the page's content scrolls, never `<body>`. A refresh must not close a panel, reset
+the sorting or clear something half typed. A form's draft is saved or undone in the `SaveBar`, and leaving with
+one asks first. `RemoteScreenModal` is held by the Kiosks page, not by the panel, so closing the panel can't end
+a session, and its picture has no border: taps are worked out from its exact box.
 
 **Appearance at runtime (§1).** `web/index.html`'s inline pre-paint script reads the `#omos=`
-fragment, falls back to saved prefs, and writes theme, wallpaper, the accent (fill AND ink) and `dir`
-before the first frame. Its three tables are generated at build time from `web/src/accents.ts` and
+fragment, falls back to saved prefs, and writes theme, accent (`data-theme`, `data-accent`) and `dir`
+before the first frame. Its tables are generated at build time from `web/src/accents.ts` and
 `web/src/appearance.ts` by `vite.config.ts` — never hand-copy them (`prepaint.test.ts` runs the real
 script). `web/src/prefs.ts` then owns the live look and polls our same-origin relay of
 `/api/public/appearance`; the relay rewrites the platform's `logo` to our own `GET /api/public/logo`
-(a fixed-URL, size-capped, raster-only proxy). A real answer that names no wallpaper means `none`, one flat
-color; our relay's `{}` means it couldn't ask, and changes nothing (`appearancePatch`). The fragment is attacker-craftable: every value is
+(a fixed-URL, size-capped, raster-only proxy).
+Our relay's `{}` means it couldn't ask, and changes nothing (`appearancePatch`). The dashboard's wallpaper is ignored. The fragment is attacker-craftable: every value is
 checked against a fixed list (`isAccentId` is an own-property check — `ACCENTS['toString']` exists).
 
-**The five accents carry their ink (§3), and light theme needs one more step.** `accents.ts` holds
-the platform's `primary/hover/subtle/onPrimary` byte-for-byte, plus our own `text/textHover`: in LIGHT
-theme `--color-primary` is a foreground (links, focus ring, active dock item) and a bright accent on a
-pale surface is 1.7–2.7:1, so light theme writes the darker shade there and keeps the bright accent
-for `--color-btn` fills. **Filled controls use `--color-btn`, never `--color-primary`** — that is what
-their `--color-on-primary` ink was chosen for (`theme-contrast.test.ts` checks the selectors).
+**Color.** `tokens.css` holds everything, copied from OpenMasjidOS: surfaces, lines, four text strengths, status
+colors, and the five accents per theme. **A filled button uses `--accent-fill`, `--ok-solid` or `--bad-solid` with
+its own ink**; the plain `--accent`, `--ok`, `--warn`, `--bad` are for words and symbols. No raw colors in the
+other sheets, except where the giving screen itself is drawn. `theme-contrast.test.ts` checks AA for both themes
+and all five accents, that no style asks for a token that doesn't exist, and that blur, wallpaper and the dock
+stay gone. `--warn` and `--ok` words fail AA on `--surface-2` in light, so pills sit on `--surface-1`.
 
-**Tokens deliberately differ from the platform where its value fails AA** (§7 outranks a
-transcription): ink-muted/faint in both themes, light `--color-primary` (#0369A1), and the status
-colours' `-ink` text variants (`--color-success-ink` etc. — the fills stay the platform's). Status
-colours are never used as TEXT directly; a test enforces it. `--color-on-danger` is the ink on every
-destructive button.
+**Surfaces (§5, §8).** Flat, told apart by a line. A shadow only under what floats (side panel, menu, dialog). No
+continuous animation, skeletons not spinners (`<Skeleton>` in `primitives.tsx`).
 
-**Surfaces (§5, §8).** `.glass` panels are SOLID raised surfaces; the frosted material is only on
-things that float alone (`.glass-raised`: dock, account menu, sign-in cards). No nested blur, no
-continuous animation (the aurora is still; the status pulse runs three times), skeletons not spinners
-(`<Skeleton>` in `primitives.tsx`), a grid staggers once on mount (`.stagger` + `--i`).
-
-**Type (§4, §11).** Inter + Space Grotesk self-hosted, and Noto Naskh Arabic's arabic subset only
+**Type (§4, §11).** Inter, self-hosted, and Noto Naskh Arabic's arabic subset only
 (declared by hand in `index.css` — the package's own CSS would take over arrows and ✓). **Tabular
 digits are on numeric classes, NOT on `body`**: Inter's `tnum` also widens the hyphen and parentheses,
 and globally it put "thank - you" into every sentence. Add a class to the list in `app.css`, or use
@@ -1038,6 +1044,6 @@ together); a queued WhatsApp is never "sent".
 
 **Not covered by the shared design system, by decision:** the donor giving screen is Compose, and its
 colours are the campaign's own design — the OS accent is NOT forwarded to tablets. Android does not
-bundle Inter/Space Grotesk (Roboto's digits are already tabular, and a font change on a screen we
+bundle Inter (Roboto's digits are already tabular, and a font change on a screen we
 cannot run here is a risk the spec does not require); `tnum` is set on every style. Stripe.js in
 `kioskpay.html` is the one external script, and PCI requires it.
