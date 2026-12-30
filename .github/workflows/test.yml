@@ -74,6 +74,11 @@ jobs:
       - name: Type-check the tests
         run: npm run typecheck:tests
 
+      # panel-browser.test.ts opens the built panel in the runner's own Chrome, so it has to exist first.
+      - name: Build the admin panel for the browser test
+        working-directory: web
+        run: npm ci && npm run build
+
       - name: Run the tests
         run: npm test
 

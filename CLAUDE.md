@@ -547,6 +547,9 @@ cd android && ./gradlew assembleDebug
 docker compose up -d
 ```
 
+**Build `web/` before the server's `npm test`**: `panel-browser.test.ts` opens `web/dist` in a real Chrome or Edge
+and walks through Settings. Without either it is skipped (never in CI), and an old build tests old code.
+
 **`npm run build` does not type-check the tests.** `tsconfig.json` excludes `*.test.ts` (they run
 from source under tsx, which strips types without checking them), so the suite is the one part of
 the tree the ordinary build never sees. `tsconfig.test.json` + `npm run typecheck:tests` cover it;
