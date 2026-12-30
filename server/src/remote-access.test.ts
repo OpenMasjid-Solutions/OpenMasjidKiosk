@@ -112,7 +112,7 @@ test('opened from the remote dashboard, OpenMasjidOS signs the admin in — no p
   assert.equal((await call(port, 'PUT', '/kiosk/api/admin/remote', auth, { allowAdoption: false })).status, 200);
   platform.shell = { v: 1, masjidName: 'Masjid An-Noor', apps: [{ id: 'display', name: 'Display', running: false }] };
   const shell = await call(port, 'GET', '/kiosk/api/admin/shell', auth);
-  assert.deepEqual(shell.json.data, { os: true, masjidName: 'Masjid An-Noor', apps: [{ id: 'display', name: 'Display', running: false }] });
+  assert.deepEqual(shell.json.data, { appId: 'kiosk', masjidName: 'Masjid An-Noor', apps: [{ id: 'display', name: 'Display', running: false }] });
   assert.ok(!shell.text.includes('127.0.0.1'), 'the network address stays on the network');
   // Not without the dashboard's word, from outside or in.
   assert.equal((await call(port, 'GET', '/kiosk/api/admin/shell', TUNNEL)).status, 401);

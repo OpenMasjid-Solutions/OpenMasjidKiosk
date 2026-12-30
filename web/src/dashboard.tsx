@@ -9,20 +9,21 @@
  * statement about the fleet), with a button that really checks again.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, CalendarDays, Coins, Megaphone, MonitorSmartphone, Plus, ReceiptText, Repeat, RotateCw, Smartphone } from 'lucide-react';
+import { ArrowRight, Megaphone, MonitorSmartphone, Plus, Repeat, RotateCw, Smartphone } from 'lucide-react';
 import { errorText, getCampaigns, getDevices, getDonations, getPayments, type CampaignsData, type Device, type Donation, type DonationsData } from './api';
 import { withBase } from './base';
-import { DonationModal, DonationRow, StatTile } from './donations';
+import { DataTable, Page, StatTile } from './console';
+import { DonationPanel, donationColumns } from './donations';
 import { formatMoney } from './money';
 import { AppealsWarnings } from './sharedAppeals';
 import { MismatchText, useTuitionLink } from './tuition';
-import { ResultLine, Skeleton, useClock } from './ui';
+import { ResultLine, useClock } from './ui';
 
-export function DashboardSection({ onSetup, onKiosks }: {
+export function DashboardSection({ who, onSetup }: {
+  /** Who is signed in, and from where. */
+  who: string;
   /** Opens the public /new page. */
   onSetup: () => void;
-  /** How many kiosks are paired, once known: the page head offers "Add kiosk" from the first one on. */
-  onKiosks: (count: number) => void;
 }) {
   useClock(); // amounts are written in the masjid's locale, which can arrive after this mounts
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -50,11 +51,7 @@ export function DashboardSection({ onSetup, onKiosks }: {
     await Promise.allSettled([
       loadAppeals(),
       getDevices().then(
-        (r) => {
-          if (!alive.current) return;
-          setDevices(r.devices);
-          onKiosks(r.devices.length);
-        },
+        (r) => alive.current && setDevices(r.devices),
         (e) => alive.current && setDevErr(errorText(e, 'We couldn’t check on your kiosks just now. Please try again.')),
       ),
       getDonations().then(
@@ -68,7 +65,7 @@ export function DashboardSection({ onSetup, onKiosks }: {
         () => undefined,
       ),
     ]);
-  }, [onKiosks, loadAppeals]);
+  }, [loadAppeals]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -97,129 +94,137 @@ export function DashboardSection({ onSetup, onKiosks }: {
   const count = gifts?.totals.count ?? 0;
 
   return (
-    <div className="metrics">
-      {pay?.testMode && (
-        <p className="banner">
-          <span className="badge badge--test">Test mode</span>
-          <span>
-            No real money is taken. Choose your live Stripe account in <a href="#settings">Settings</a>.
-          </span>
-        </p>
-      )}
-      {pay && !pay.configured && (
-        <p className="banner">
-          <span>
-            Kiosks can’t take donations yet. Connect your Stripe account in <a href="#settings">Settings</a>.
-          </span>
-        </p>
-      )}
-
-      {tuition?.hasAppeal && tuition.account === 'different' && (
-        <p className="banner banner--danger">
-          <span><MismatchText link={tuition} /></span>
-        </p>
-      )}
-
-      {appeals && !noKiosks && <AppealsWarnings data={appeals} reload={loadAppeals} />}
-
-      {noKiosks && (
-        <section className="glass panel empty-state">
-          <div className="empty-emblem" aria-hidden="true"><MonitorSmartphone size={26} /></div>
-          <h2 className="empty-title">Set up your first kiosk</h2>
-          <p className="muted">Put the app on an Android tablet with a Stripe card reader, then pair it here with a 6-digit code.</p>
-          <div className="row empty-actions">
-            <button type="button" className="btn btn--primary" onClick={onSetup}>
-              <Smartphone size={17} aria-hidden="true" /> Set up a tablet <ArrowRight size={16} className="rtl-flip" aria-hidden="true" />
-            </button>
-            <a className="btn btn--ghost" href="#kiosks">
-              <Plus size={16} aria-hidden="true" /> Add a kiosk
-            </a>
-          </div>
-        </section>
-      )}
-
-      {/* A masjid that removed its last kiosk still wants to see what was given. */}
-      {(!noKiosks || count > 0) && (
-        <div className="stat-grid stagger" aria-busy={!failure && (!devices || !gifts)}>
-          <StatTile
-            i={0}
-            icon={<MonitorSmartphone size={17} />}
-            label="Kiosks online"
-            value={devErr ? '—' : total === null ? waiting : `${online} of ${total}`}
-            sub={devErr ? 'Couldn’t check just now' : !total ? ' ' : online === total ? 'Everything is connected' : `${total - online} offline`}
-          />
-          <StatTile i={1} icon={<ReceiptText size={17} />} label="Today" value={money((t) => t.today)} />
-          <StatTile i={2} icon={<CalendarDays size={17} />} label="This month" value={money((t) => t.thisMonth)} />
-          <StatTile
-            i={3}
-            icon={<Coins size={17} />}
-            label="Total raised"
-            value={money((t) => t.allTime)}
-            sub={giftsErr ? 'Couldn’t check just now' : gifts ? `${count} donation${count === 1 ? '' : 's'}` : ' '}
-            accent
-          />
-        </div>
-      )}
-
-      {total !== null && online < total && (
-        <p className="banner">
-          <span>
-            {online === 0 && total > 1 ? 'None of your kiosks is online.' : total === 1 ? 'Your kiosk is offline.' : 'Some kiosks are offline.'}{' '}
-            Check that the tablet is on and has Wi-Fi. <a href="#kiosks">See your kiosks</a>
-          </span>
-        </p>
-      )}
-
-      {(failure || retrying) && (
-        <section className="glass panel">
-          {failure && <ResultLine ok={false}>{failure}</ResultLine>}
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => void retry()} aria-disabled={retrying} style={{ marginBlockStart: '0.6rem' }}>
-            <RotateCw size={15} aria-hidden="true" /> {retrying ? 'Checking again…' : 'Try again'}
-          </button>
-        </section>
-      )}
-
-      {!giftsErr && (!noKiosks || count > 0) && (
-        <section className="glass panel">
-          <div className="card-head">
-            <Coins size={18} className="panel-ico" aria-hidden="true" />
-            <div className="card-head__main">
-              <h2 className="section-title-inline">Recent donations</h2>
-            </div>
-            {count > 0 && <a className="btn btn--ghost btn--sm" href="#donations" style={{ marginInlineStart: 'auto' }}>See all</a>}
-          </div>
-          {!gifts ? (
-            <Skeleton rows={3} height="2.6rem" label="Loading donations…" />
-          ) : gifts.donations.length === 0 ? (
-            <p className="muted">None yet. They show here as soon as a kiosk takes one.</p>
-          ) : (
-            <ul className="donation-list">
-              {gifts.donations.slice(0, 5).map((d) => (
-                <DonationRow key={d.id} d={d} currency={d.currency || gifts.currency} onOpen={() => setSelected(d)} />
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
-      {!noKiosks && (
-        <nav className="row quick-links" aria-label="Quick links">
-          <a className="btn btn--sm" href="#appeals"><Megaphone size={15} aria-hidden="true" /> Edit your appeals</a>
-          <a className="btn btn--sm" href="#donations/monthly"><Repeat size={15} aria-hidden="true" /> Monthly donors</a>
-          <a className="btn btn--sm" href={withBase('/new')} onClick={(e) => { e.preventDefault(); onSetup(); }}>
-            <Smartphone size={15} aria-hidden="true" /> Set up a tablet
+    <Page
+      title="Dashboard"
+      sub={who}
+      actions={
+        !!devices?.length && (
+          <a className="c-btn c-btn--solid" href="#kiosks">
+            <Plus className="c-icon" aria-hidden="true" /> Add kiosk
           </a>
-        </nav>
-      )}
+        )
+      }
+      panel={
+        selected && (
+          <DonationPanel
+            d={selected}
+            currency={selected.currency || gifts?.currency || ''}
+            onClose={() => setSelected(null)}
+            onRefunded={() => { void load(); }}
+          />
+        )
+      }
+    >
+      <div className="stack">
+        {pay?.testMode && (
+          <p className="c-notice">
+            <span className="badge badge--test">Test mode</span>
+            <span className="c-notice__text">
+              No real money is taken. Choose your live Stripe account in <a href="#settings">Settings</a>.
+            </span>
+          </p>
+        )}
+        {pay && !pay.configured && (
+          <p className="c-notice">
+            <span className="c-notice__text">
+              Kiosks can’t take donations yet. Connect your Stripe account in <a href="#settings">Settings</a>.
+            </span>
+          </p>
+        )}
 
-      {selected && (
-        <DonationModal
-          d={selected}
-          currency={selected.currency || gifts?.currency || ''}
-          onClose={() => setSelected(null)}
-          onRefunded={() => { void load(); }}
-        />
-      )}
-    </div>
+        {tuition?.hasAppeal && tuition.account === 'different' && (
+          <p className="c-notice c-notice--bad">
+            <span className="c-notice__text"><MismatchText link={tuition} /></span>
+          </p>
+        )}
+
+        {appeals && !noKiosks && <AppealsWarnings data={appeals} reload={loadAppeals} />}
+
+        {noKiosks && (
+          <section className="empty-state">
+            <div className="empty-emblem" aria-hidden="true"><MonitorSmartphone size={26} /></div>
+            <h2 className="empty-title">Set up your first kiosk</h2>
+            <p className="muted">Put the app on an Android tablet with a Stripe card reader, then pair it here with a 6-digit code.</p>
+            <div className="row empty-actions">
+              <button type="button" className="c-btn c-btn--solid" onClick={onSetup}>
+                <Smartphone size={17} aria-hidden="true" /> Set up a tablet <ArrowRight size={16} className="rtl-flip" aria-hidden="true" />
+              </button>
+              <a className="c-btn c-btn--quiet" href="#kiosks">
+                <Plus size={16} aria-hidden="true" /> Add a kiosk
+              </a>
+            </div>
+          </section>
+        )}
+
+        {/* A masjid that removed its last kiosk still wants to see what was given. */}
+        {(!noKiosks || count > 0) && (
+          <div className="stat-grid" aria-busy={!failure && (!devices || !gifts)}>
+            <StatTile
+              label="Kiosks online"
+              value={devErr ? '—' : total === null ? waiting : `${online} of ${total}`}
+              sub={devErr ? 'Couldn’t check just now' : !total ? undefined : online === total ? 'Everything is connected' : `${total - online} offline`}
+            />
+            <StatTile label="Today" value={money((t) => t.today)} />
+            <StatTile label="This month" value={money((t) => t.thisMonth)} />
+            <StatTile
+              label="Total raised"
+              value={money((t) => t.allTime)}
+              sub={giftsErr ? 'Couldn’t check just now' : gifts ? `${count} donation${count === 1 ? '' : 's'}` : undefined}
+            />
+          </div>
+        )}
+
+        {total !== null && online < total && (
+          <p className="c-notice">
+            <span className="c-notice__text">
+              {online === 0 && total > 1 ? 'None of your kiosks is online.' : total === 1 ? 'Your kiosk is offline.' : 'Some kiosks are offline.'}{' '}
+              Check that the tablet is on and has Wi-Fi. <a href="#kiosks">See your kiosks</a>
+            </span>
+          </p>
+        )}
+
+        {(failure || retrying) && (
+          <section>
+            {failure && <ResultLine ok={false}>{failure}</ResultLine>}
+            <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => void retry()} aria-disabled={retrying} style={{ marginBlockStart: '0.6rem' }}>
+              <RotateCw size={15} aria-hidden="true" /> {retrying ? 'Checking again…' : 'Try again'}
+            </button>
+          </section>
+        )}
+
+        {!giftsErr && (!noKiosks || count > 0) && (
+          <section>
+            <div className="row-between">
+              <h2 className="section-title-inline">Recent donations</h2>
+              {count > 0 && <a className="c-link" href="#donations">See all</a>}
+            </div>
+            {gifts?.donations.length === 0 ? (
+              <p className="muted">None yet. They show here as soon as a kiosk takes one.</p>
+            ) : (
+              <DataTable
+                label="Recent donations"
+                rows={gifts?.donations.slice(0, 5) ?? []}
+                columns={donationColumns(gifts?.currency ?? '')}
+                rowId={(d) => d.id}
+                selectedId={selected?.id}
+                onOpen={setSelected}
+                dimmed={(d) => d.status !== 'succeeded'}
+                loading={!gifts}
+              />
+            )}
+          </section>
+        )}
+
+        {!noKiosks && (
+          <nav className="row" style={{ flexWrap: 'wrap' }} aria-label="Quick links">
+            <a className="c-btn c-btn--quiet c-btn--sm" href="#appeals"><Megaphone size={15} aria-hidden="true" /> Edit your appeals</a>
+            <a className="c-btn c-btn--quiet c-btn--sm" href="#donations/monthly"><Repeat size={15} aria-hidden="true" /> Monthly donors</a>
+            <a className="c-btn c-btn--quiet c-btn--sm" href={withBase('/new')} onClick={(e) => { e.preventDefault(); onSetup(); }}>
+              <Smartphone size={15} aria-hidden="true" /> Set up a tablet
+            </a>
+          </nav>
+        )}
+      </div>
+    </Page>
   );
 }

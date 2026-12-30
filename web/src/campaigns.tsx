@@ -4,7 +4,7 @@
 /** The Campaigns designer: each appeal is its own giving screen (a tab on the kiosk) with its own
  *  amounts, color, images, monthly/cover-fees, Stripe account and thank-you. The MAIN campaign
  *  always shows on the kiosk (even when hidden) and can't be deleted; others appear only when
- *  live and in the order you set. A live preview mirrors the kiosk as you type. Above the list
+ *  live and in the order you set. A live preview mirrors the kiosk as you type. Below the list
  *  sit the kiosk-wide settings (masjid name, name/email prompts). Saving pushes
  *  live: kiosks pick the change up on their next check-in. Amounts are edited in whole/decimal
  *  currency units but stored as integer MINOR units. Non-optimistic — every change re-hydrates
@@ -12,22 +12,18 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type ReactNode,
 } from 'react';
 import {
   ChevronDown,
   ChevronUp,
-  Megaphone,
-  Pencil,
   Plus,
-  SlidersHorizontal,
   Star,
   Trash2,
   Upload,
@@ -55,6 +51,7 @@ import {
   type StripeAccountRef,
   type TabSize,
 } from './api';
+import { DataTable, Page, SaveBar, type Column } from './console';
 import {
   bestInkOn,
   contrastRatio,
@@ -71,7 +68,7 @@ import { InheritedField } from './inherited';
 import { OsText, OutLink } from './osLink';
 import { donationsHref, EditedThere, SharedAppealsCard } from './sharedAppeals';
 import { MismatchText, TuitionStatusLine, useTuitionLink } from './tuition';
-import { okToLeave, setUnsaved } from './unsaved';
+import { setUnsaved } from './unsaved';
 
 const MAX_PRESETS = 6;
 
@@ -115,35 +112,11 @@ const CAMPAIGN_TABS: { id: CampaignTabId; label: string }[] = [
 ];
 
 // ── The section ─────────────────────────────────────────────────────────────────
-/**
- * Link to the campaign editor's own page. Includes the current path so the href works when the panel
- * is served under a `/<basePath>` prefix (OpenMasjidOS remote access) — a bare "#campaign/x" would
- * resolve against the wrong root once opened in a fresh tab.
- */
-export const campaignEditorHref = (id: string) =>
-  `${typeof location === 'undefined' ? '' : location.pathname}#campaign/${encodeURIComponent(id)}`;
+/** An appeal's own page. A real link, so it can also be opened in another tab to compare two. */
+const campaignEditorHref = (id: string) => `#campaign/${encodeURIComponent(id)}`;
 
-/**
- * Open the editor in a new tab VIA SCRIPT, so that tab is allowed to close itself again.
- *
- * Browsers only let `window.close()` shut a window a script opened — a tab created by a plain
- * `target="_blank"` link is refused (silently in Chrome, with a console warning in Firefox). Since
- * closing the editor should close its tab, the tab has to be opened this way.
- *
- * Still rendered as a real <a href>, so middle-click, ⌘/Ctrl-click and "Open link in new tab" all keep
- * working and the address is copyable. Those routes bypass this handler, and such a tab simply falls
- * back to showing the campaign list on close (see CampaignEditorPage) rather than failing.
- *
- * Deliberately NOT 'noopener': the new tab is our own origin, and severing the opener is what takes
- * the ability to self-close away again.
- */
-export function openCampaignEditor(e: ReactMouseEvent<HTMLAnchorElement>, href: string): void {
-  // Let the browser handle anything that already means "somewhere else": a modified click, or a
-  // middle/right button.
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  const w = window.open(href, '_blank');
-  if (w) e.preventDefault(); // only swallow the click if the tab actually opened
-}
+/** Where the focus goes when the control that had it is gone: a deleted row, a "Try again" that worked. */
+const focusPage = () => document.querySelector<HTMLElement>('.c-page__content')?.focus();
 
 export function CampaignsSection() {
   const [data, setData] = useState<CampaignsData | null>(null);
@@ -151,10 +124,6 @@ export function CampaignsSection() {
   const [retrying, setRetrying] = useState(false);
   const [actErr, setActErr] = useState('');
   const [pending, setPending] = useState(''); // id of the campaign a list action is mutating
-  // Where focus goes when the control that had it is gone: a deleted row, or the "Try again" button
-  // once the list it was standing in for has loaded. Focusable by script only (tabIndex -1).
-  const headingRef = useRef<HTMLHeadingElement>(null);
-
   const reload = useCallback(async (): Promise<boolean> => {
     try {
       setData(await getCampaigns());
@@ -168,7 +137,7 @@ export function CampaignsSection() {
 
   useEffect(() => {
     void reload();
-    // The editor is another tab, so a campaign saved there is only on this list once it asks again.
+    // An editor can be open in another tab, so a campaign saved there is only on this list once it asks again.
     const back = () => {
       if (document.visibilityState === 'visible') void reload();
     };
@@ -187,7 +156,7 @@ export function CampaignsSection() {
     setRetrying(true);
     const ok = await reload();
     setRetrying(false);
-    if (ok) headingRef.current?.focus();
+    if (ok) focusPage();
   };
 
   // Run a list action (make-main / reorder / delete), then re-hydrate from the server. `after` runs
@@ -223,44 +192,77 @@ export function CampaignsSection() {
   // Donations keeps its own order and its own new appeals; only tuition is still made here.
   const shared = data?.appeals.source === 'donations';
 
+  const kiosksOf = (c: Campaign) =>
+    c.isMain || c.deviceIds.length === 0 ? 'All kiosks' : c.deviceIds.map((id) => data?.devices.find((d) => d.id === id)?.name).filter(Boolean).join(', ') || '—';
+
+  const columns: Column<Campaign>[] = [
+    {
+      id: 'name',
+      header: 'Appeal',
+      phone: true,
+      cell: (c) => (
+        <span className="c-cell">
+          {/* No color of its own means the KIOSK's default, not the viewer's accent: the tablet paints a
+              blank one as cyan whatever the dashboard's theme. */}
+          <span className="camp-pill__dot" style={{ background: c.accentColor || DEFAULT_CAMPAIGN_ACCENT }} aria-hidden="true" />
+          <a className="c-link" href={campaignEditorHref(c.id)}><bdi>{c.title || 'Untitled appeal'}</bdi></a>
+          {c.isMain && <span className="badge badge--main">Main</span>}
+        </span>
+      ),
+    },
+    { id: 'status', header: 'Status', phone: true, cell: (c) => <CampaignStatus c={c} /> },
+    { id: 'type', header: 'Type', cell: (c) => TYPE_WORDS[c.type] },
+    { id: 'kiosks', header: 'Kiosks', cell: kiosksOf },
+    { id: 'about', header: 'Description', spare: true, cell: (c) => c.description || '—' },
+    {
+      id: 'actions',
+      header: 'Actions',
+      headerHidden: true,
+      phone: true,
+      align: 'end',
+      cell: (c) => (
+        <CampaignActions
+          c={c}
+          busy={pending === c.id}
+          fixedOrder={shared}
+          canUp={nonMain.length > 1 && nonMain[0].id !== c.id}
+          canDown={nonMain.length > 1 && nonMain[nonMain.length - 1].id !== c.id}
+          onMakeMain={() => void runAction(c.id, () => setMainCampaign(c.id))}
+          onMoveUp={() => move(c.id, -1)}
+          onMoveDown={() => move(c.id, 1)}
+          onDelete={() => void runAction(c.id, () => deleteCampaign(c.id), focusPage)}
+        />
+      ),
+    },
+  ];
+
   return (
-    <>
-      <GlobalSettingsCard />
+    <Page
+      title="Appeals"
+      sub="Each appeal is its own giving screen (a tab on the kiosk). Your main appeal always shows first."
+      actions={
+        data && (
+          <a className="c-btn c-btn--solid" href={campaignEditorHref('new')}>
+            <Plus className="c-icon" aria-hidden="true" /> {shared ? 'Tuition appeal' : 'New appeal'}
+          </a>
+        )
+      }
+    >
+      <div className="stack">
+        {data && <SharedAppealsCard data={data} reload={reload} />}
 
-      {data && <SharedAppealsCard data={data} reload={reload} />}
-
-      <section className="glass panel" aria-busy={!data && !loadErr}>
-        <div className="card-head">
-          <Megaphone size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline" ref={headingRef} tabIndex={-1}>Your appeals</h2>
-            <p className="muted">Each appeal is its own giving screen (a tab on the kiosk). Your main appeal always shows first.</p>
-          </div>
-          {data && (
-            <a
-              className="btn btn--primary btn--sm"
-              style={{ marginInlineStart: 'auto', flex: 'none', whiteSpace: 'nowrap' }}
-              href={campaignEditorHref('new')}
-              target="_blank"
-              onClick={(e) => openCampaignEditor(e, campaignEditorHref('new'))}
-            >
-              <Plus size={15} aria-hidden="true" /> {shared ? 'Tuition appeal' : 'New appeal'}
-            </a>
+        <section aria-busy={!data && !loadErr}>
+          {shared && (
+            <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
+              <OutLink href={donationsHref()}>Add an appeal in OpenMasjid Donations</OutLink>
+            </p>
           )}
-        </div>
-        {shared && (
-          <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
-            <OutLink href={donationsHref()}>Add an appeal in OpenMasjid Donations</OutLink>
-          </p>
-        )}
-
-        {!data ? (
-          loadErr ? (
+          {!data && loadErr ? (
             <>
               <ResultLine ok={false}>We couldn’t load your appeals. {loadErr}</ResultLine>
               <button
                 type="button"
-                className="btn btn--ghost btn--sm"
+                className="c-btn c-btn--quiet"
                 style={{ marginBlockStart: '0.6rem' }}
                 aria-disabled={retrying}
                 onClick={() => void retry()}
@@ -269,47 +271,40 @@ export function CampaignsSection() {
               </button>
             </>
           ) : (
-            // Shaped like the rows it stands in for.
-            <Skeleton rows={3} height="3.4rem" label="Loading your appeals…" />
-          )
-        ) : (
-          <>
-            {actErr && <ResultLine ok={false}>{actErr}</ResultLine>}
-            {tuition?.account === 'different' && <p className="note-danger"><MismatchText link={tuition} /></p>}
-            <div className="camp-list">
-              {data.campaigns.map((c) => (
-                <CampaignRow
-                  key={c.id}
-                  c={c}
-                  busy={pending === c.id}
-                  fixedOrder={shared}
-                  canUp={!c.isMain && nonMain.length > 1 && nonMain[0].id !== c.id}
-                  canDown={!c.isMain && nonMain.length > 1 && nonMain[nonMain.length - 1].id !== c.id}
-                  editHref={campaignEditorHref(c.id)}
-                  onMakeMain={() => void runAction(c.id, () => setMainCampaign(c.id))}
-                  onMoveUp={() => move(c.id, -1)}
-                  onMoveDown={() => move(c.id, 1)}
-                  // The row, and the button that had focus, disappear with the campaign — so focus goes
-                  // to the list's heading rather than falling back to the top of the page.
-                  onDelete={() => void runAction(c.id, () => deleteCampaign(c.id), () => headingRef.current?.focus())}
-                />
-              ))}
-            </div>
-          </>
-        )}
-      </section>
+            <>
+              {actErr && <ResultLine ok={false}>{actErr}</ResultLine>}
+              {tuition?.account === 'different' && <p className="note-danger"><MismatchText link={tuition} /></p>}
+              {/* In the order kiosks show them, so no column can be sorted. */}
+              <DataTable
+                label="Your appeals"
+                rows={data?.campaigns ?? []}
+                columns={columns}
+                rowId={(c) => c.id}
+                onOpen={(c) => { location.hash = campaignEditorHref(c.id); }}
+                dimmed={(c) => !c.live}
+                loading={!data}
+              />
+            </>
+          )}
+        </section>
 
-    </>
+        <GlobalSettings />
+      </div>
+    </Page>
   );
 }
 
+const TYPE_WORDS: Record<CampaignType, string> = { donation: 'Donation', zakat: 'Zakat', tuition: 'Tuition' };
+
 // ── Kiosk-wide settings (shared by every campaign) ────────────────────────────────
-function GlobalSettingsCard() {
+function GlobalSettings() {
   useClock(); // the amount boxes' currency symbol follows the masjid's locale once it loads
   const [loaded, setLoaded] = useState<GivingSettings | null>(null);
   const [loadErr, setLoadErr] = useState('');
   const [retrying, setRetrying] = useState(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
+  /** The form as it was last loaded or saved. */
+  const [kept, setKept] = useState('');
   const [masjidName, setMasjidName] = useState('');
   const [namePolicy, setNamePolicy] = useState<PromptPolicy>('optional');
   const [emailPolicy, setEmailPolicy] = useState<PromptPolicy>('optional');
@@ -351,6 +346,12 @@ function GlobalSettingsCard() {
       alive = false;
     };
   }, [hydrate]);
+
+  const form = JSON.stringify([
+    masjidName, namePolicy, emailPolicy, maxBrightness, footerText, tabSize, largeThreshold, largeNote, largeImage, celebrateEnabled, celebrateThreshold,
+  ]);
+  const dirty = !!loaded && form !== kept;
+  useLayoutEffect(() => setKept(form), [loaded]); // before it is drawn, so the save bar never flashes by
 
   // The failure line used to say "try again shortly" with nothing to press but the browser's reload.
   const retry = async () => {
@@ -399,9 +400,8 @@ function GlobalSettingsCard() {
   };
 
   return (
-    <section className="glass panel" aria-busy={!loaded && !loadErr}>
+    <section className="settings-pane kiosk-wide" aria-busy={!loaded && !loadErr}>
       <div className="card-head">
-        <SlidersHorizontal size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
           <h2 className="section-title-inline" ref={headingRef} tabIndex={-1}>Kiosk settings</h2>
           <p className="muted">Shared by every appeal. Changes reach your kiosks within a few seconds.</p>
@@ -414,7 +414,7 @@ function GlobalSettingsCard() {
             <ResultLine ok={false}>We couldn’t load these settings. {loadErr}</ResultLine>
             <button
               type="button"
-              className="btn btn--ghost btn--sm"
+              className="c-btn c-btn--quiet c-btn--sm"
               style={{ marginBlockStart: '0.6rem' }}
               aria-disabled={retrying}
               onClick={() => void retry()}
@@ -429,12 +429,12 @@ function GlobalSettingsCard() {
       ) : (
         <>
           <InheritedField id="g-masjid" label="Masjid name" value={masjidName} inherited={loaded.inheritedMasjidName} onChange={setMasjidName}>
-            <input id="g-masjid" className="input" value={masjidName} maxLength={160} placeholder="Al-Noor Masjid" onChange={(e) => setMasjidName(e.target.value)} />
+            <input id="g-masjid" className="c-input" value={masjidName} maxLength={160} placeholder="Al-Noor Masjid" onChange={(e) => setMasjidName(e.target.value)} />
           </InheritedField>
 
           <div className="field">
             <label className="label" htmlFor="g-footer">Bottom tagline</label>
-            <input id="g-footer" className="input" value={footerText} maxLength={80} placeholder="OpenMasjid Solutions" onChange={(e) => setFooterText(e.target.value)} />
+            <input id="g-footer" className="c-input" value={footerText} maxLength={80} placeholder="OpenMasjid Solutions" onChange={(e) => setFooterText(e.target.value)} />
             <p className="hint">Small line at the bottom of the kiosk giving screen. Leave blank to hide it.</p>
           </div>
 
@@ -471,7 +471,7 @@ function GlobalSettingsCard() {
                   <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
                   <input
                     id="g-large"
-                    className="input"
+                    className="c-input"
                     dir="ltr"
                     value={largeThreshold}
                     inputMode="decimal"
@@ -486,7 +486,7 @@ function GlobalSettingsCard() {
               <label className="label" htmlFor="g-large-note">What to show the donor</label>
               <textarea
                 id="g-large-note"
-                className="input"
+                className="c-input"
                 rows={3}
                 maxLength={600}
                 value={largeNote}
@@ -516,7 +516,7 @@ function GlobalSettingsCard() {
                 <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
                 <input
                   id="g-celebrate"
-                  className="input"
+                  className="c-input"
                   dir="ltr"
                   value={celebrateThreshold}
                   inputMode="decimal"
@@ -528,14 +528,11 @@ function GlobalSettingsCard() {
             </div>
           )}
 
-          <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap', marginBlockStart: '0.4rem' }}>
-            <button className="btn btn--primary" onClick={() => void save()} aria-disabled={busy}>
-              {busy ? 'Saving…' : 'Save & push to kiosks'}
-            </button>
-          </div>
-          {/* The outcome, announced as it appears. "Update shortly" is honest: saving reaches the server,
-              and each kiosk picks the change up on its next check-in. */}
-          {err ? <ResultLine ok={false}>{err}</ResultLine> : saved ? <ResultLine ok>Saved — kiosks update shortly</ResultLine> : null}
+          {/* "Update shortly" is honest: saving reaches the server, and each kiosk picks the change up on
+              its next check-in. */}
+          <SaveBar dirty={dirty} saving={busy} label="Save & push to kiosks" onSave={() => void save()} onUndo={() => { setErr(''); hydrate(loaded); }}>
+            {err ? <ResultLine ok={false}>{err}</ResultLine> : saved && !dirty ? <ResultLine ok>Saved — kiosks update shortly</ResultLine> : null}
+          </SaveBar>
         </>
       )}
     </section>
@@ -580,7 +577,7 @@ function TabSizeField({ value, onChange }: { value: TabSize; onChange: (v: TabSi
           gap: '0.6rem',
           overflowX: 'auto',
           padding: '0.7rem 0.6rem 0.5rem',
-          borderRadius: 'var(--radius-card)',
+          borderRadius: 'var(--r-sm)',
           background: 'linear-gradient(180deg, #b9e6f2, #7fd4e8)',
         }}
       >
@@ -617,13 +614,18 @@ function TabSizeField({ value, onChange }: { value: TabSize; onChange: (v: TabSi
 }
 
 // ── One campaign in the list ──────────────────────────────────────────────────────
-function CampaignRow({
+function CampaignStatus({ c }: { c: Campaign }) {
+  if (c.live) return <span className="status-pill status-pill--ok">Live</span>;
+  if (c.shared && c.shared.hold !== 'hidden') return <span className="status-pill status-pill--warn">{c.shared.hold === 'account' ? 'Choose its Stripe account' : 'No amounts set'}</span>;
+  return <span className="status-pill">{c.shared ? 'Hidden in OpenMasjid Donations' : 'Hidden'}</span>;
+}
+
+function CampaignActions({
   c,
   busy,
   fixedOrder,
   canUp,
   canDown,
-  editHref,
   onMakeMain,
   onMoveUp,
   onMoveDown,
@@ -634,34 +636,28 @@ function CampaignRow({
   fixedOrder: boolean;
   canUp: boolean;
   canDown: boolean;
-  /** Where the editor lives — a real link, so the browser can open it in a new tab (and the admin
-   *  can middle-click / open several appeals side by side). */
-  editHref: string;
   onMakeMain: () => void;
   onMoveUp: () => void;
   onMoveDown: () => void;
   onDelete: () => void;
 }) {
   const [confirming, setConfirming] = useState(false);
-  // An empty accent inherits the default — show the default swatch color so the chip isn't blank.
-  // The KIOSK's default, not the viewer's OS accent: the tablet paints a blank accent as cyan whatever
-  // the dashboard's theme, so a gold OS accent here would misreport what donors see.
-  const swatch = c.accentColor || DEFAULT_CAMPAIGN_ACCENT;
+  const name = c.title || 'Untitled appeal';
 
   const deleteRef = useReturnFocus(confirming);
   const upRef = useRef<HTMLButtonElement>(null);
   const downRef = useRef<HTMLButtonElement>(null);
   const mainRef = useRef<HTMLButtonElement>(null);
-  const editRef = useRef<HTMLAnchorElement>(null);
+  const here = useRef<HTMLSpanElement>(null);
   // Which control started the action in flight, so focus can go back to it once the list has
   // re-hydrated. Moving a row re-inserts its DOM node, which drops focus; and "Make main" removes its
-  // own button, so focus goes to the row's Edit link, which is still there.
+  // own button, so focus goes to the row itself, which is still there.
   const started = useRef<'up' | 'down' | 'main' | null>(null);
   useEffect(() => {
     if (busy || !started.current) return;
     const which = started.current;
     started.current = null;
-    const target = which === 'up' ? upRef.current : which === 'down' ? downRef.current : (mainRef.current ?? editRef.current);
+    const target = which === 'up' ? upRef.current : which === 'down' ? downRef.current : (mainRef.current ?? here.current?.closest('tr'));
     target?.focus();
   }, [busy]);
   // aria-disabled rather than disabled on every control that can be pressed while a request runs: a
@@ -672,86 +668,44 @@ function CampaignRow({
     fn();
   };
 
+  const deletable = !c.isMain && !c.shared;
   return (
-    <div className="camp-row glass-inset">
-      <span className="camp-swatch" style={{ background: swatch }} aria-hidden="true" />
-      <div className="camp-row__main">
-        <div className="camp-row__title">
-          <span className="camp-name">{c.title || 'Untitled appeal'}</span>
-          {c.isMain && (
-            <span className="badge badge--main">
-              <Star size={10} aria-hidden="true" /> Main
-            </span>
-          )}
-          {c.live ? (
-            <span className="status-pill status-pill--ok">Live</span>
-          ) : c.shared && c.shared.hold !== 'hidden' ? (
-            <span className="status-pill status-pill--warn">{c.shared.hold === 'account' ? 'Choose its Stripe account' : 'No amounts set'}</span>
-          ) : (
-            <span className="status-pill">{c.shared ? 'Hidden in OpenMasjid Donations' : 'Hidden'}</span>
-          )}
-        </div>
-        {c.description ? <span className="camp-desc">{c.description}</span> : null}
-      </div>
-
-      <div className="camp-actions">
-        {!c.isMain && !fixedOrder && (
-          <span className="camp-reorder">
-            <button
-              ref={upRef}
-              className="icon-btn icon-btn--sm"
-              onClick={press('up', canUp, onMoveUp)}
-              aria-disabled={busy || !canUp}
-              aria-label="Move up"
-              title="Move up"
-            >
-              <ChevronUp size={16} aria-hidden="true" />
-            </button>
-            <button
-              ref={downRef}
-              className="icon-btn icon-btn--sm"
-              onClick={press('down', canDown, onMoveDown)}
-              aria-disabled={busy || !canDown}
-              aria-label="Move down"
-              title="Move down"
-            >
-              <ChevronDown size={16} aria-hidden="true" />
-            </button>
-          </span>
-        )}
-        {!c.isMain && (!fixedOrder || c.live) && (
-          <button
-            ref={mainRef}
-            className="btn btn--ghost btn--sm"
-            onClick={press('main', true, onMakeMain)}
-            aria-disabled={busy}
-            title="Show this appeal first, always"
-          >
-            <Star size={14} aria-hidden="true" /> Make main
+    <span ref={here} className={`t-acts${confirming ? ' t-acts--wrap' : ''}`}>
+      {confirming ? (
+        <>
+          <button className="c-btn c-btn--sm c-btn--confirm" onClick={() => !busy && onDelete()} aria-disabled={busy}>
+            {busy ? 'Deleting…' : 'Yes, delete this appeal'}
           </button>
-        )}
-        <a ref={editRef} className="btn btn--ghost btn--sm" href={editHref} target="_blank" onClick={(e) => openCampaignEditor(e, editHref)}>
-          <Pencil size={14} aria-hidden="true" /> Edit
-        </a>
-        {!c.isMain &&
-          !c.shared &&
-          (confirming ? (
+          {/* Focus lands on the harmless choice, so a double press of Delete cannot delete. */}
+          <button className="c-btn c-btn--quiet c-btn--sm" onClick={() => setConfirming(false)} disabled={busy} autoFocus>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <>
+          {!c.isMain && !fixedOrder && (
             <>
-              <button className="btn btn--sm device-danger" onClick={() => !busy && onDelete()} aria-disabled={busy}>
-                {busy ? 'Deleting…' : 'Yes, delete this appeal'}
+              <button ref={upRef} className="c-iconbtn" onClick={press('up', canUp, onMoveUp)} aria-disabled={busy || !canUp} aria-label={`Move ${name} up`} title="Move up">
+                <ChevronUp className="c-icon" aria-hidden="true" />
               </button>
-              {/* Focus lands on the harmless choice, so a double press of Delete cannot delete. */}
-              <button className="btn btn--ghost btn--sm" onClick={() => setConfirming(false)} disabled={busy} autoFocus>
-                Cancel
+              <button ref={downRef} className="c-iconbtn" onClick={press('down', canDown, onMoveDown)} aria-disabled={busy || !canDown} aria-label={`Move ${name} down`} title="Move down">
+                <ChevronDown className="c-icon" aria-hidden="true" />
               </button>
             </>
-          ) : (
-            <button ref={deleteRef} className="btn btn--ghost btn--sm device-remove-btn" onClick={() => setConfirming(true)}>
-              <Trash2 size={14} aria-hidden="true" /> Delete
+          )}
+          {!c.isMain && (!fixedOrder || c.live) && (
+            <button ref={mainRef} className="c-iconbtn" onClick={press('main', true, onMakeMain)} aria-disabled={busy} aria-label={`Make ${name} the main appeal`} title="Make main: show this appeal first, always">
+              <Star className="c-icon" aria-hidden="true" />
             </button>
-          ))}
-      </div>
-    </div>
+          )}
+          {deletable && (
+            <button ref={deleteRef} className="c-iconbtn" onClick={() => setConfirming(true)} aria-label={`Delete ${name}`} title="Delete">
+              <Trash2 className="c-icon" aria-hidden="true" />
+            </button>
+          )}
+        </>
+      )}
+    </span>
   );
 }
 
@@ -766,7 +720,7 @@ function CampaignEditor({
   hasLocal,
   footerText,
   own,
-  onClose,
+  onUndo,
   onSaved,
 }: {
   campaign: Campaign | null;
@@ -779,7 +733,8 @@ function CampaignEditor({
   footerText: string;
   /** Kiosk's own appeals, while the list comes from OpenMasjid Donations. */
   own?: Campaign[];
-  onClose: () => void;
+  /** Start it again from what is saved. */
+  onUndo: () => void;
   onSaved: () => void;
 }) {
   useClock(); // the amount boxes' symbol and the preview's amounts follow the masjid's locale
@@ -829,8 +784,6 @@ function CampaignEditor({
   ]);
   const opened = useRef(form);
   const openedAccount = useRef(stripeAccountId).current;
-  useEffect(() => setUnsaved(form !== opened.current), [form]);
-  useEffect(() => () => setUnsaved(false), []);
 
   // Keep the local fee state honest with the type→fee rule as the admin switches type, so the labels
   // match what the server will actually save (the server re-derives authoritatively via deriveFees).
@@ -1005,500 +958,478 @@ function CampaignEditor({
     }
   };
 
-  const head = (
-    <div className="modal-head">
-      <div className="card-head__main">
-        <h3 className="section-title-inline">{editing ? 'Edit appeal' : 'New appeal'}</h3>
-        <p className="muted">A live preview of the giving screen your kiosks will show.</p>
-      </div>
-    </div>
-  );
+  return (
+    <Page
+      title={editing ? 'Edit appeal' : 'New appeal'}
+      sub="A live preview of the giving screen your kiosks will show."
+      actions={<a className="c-btn c-btn--quiet" href="#appeals">Back to appeals</a>}
+    >
+      <div className="settings-pane settings-pane--wide">
+        <div className="ce-grid">
+          <aside className="ce-preview">
+            <p className="hint" style={{ marginBlockEnd: '0.6rem', textAlign: 'center' }}>Live preview — what your kiosks show</p>
+            {type === 'tuition' ? (
+              <div className="tuition-preview-note">
+                <p className="tuition-preview-title">Tuition appeal</p>
+                <p>
+                  On the kiosk this tab asks for the child's <strong>Student ID</strong>, confirms the child's name,
+                  then shows the family's balance and invoices to pay — the school details, balances and receipts are
+                  managed by <strong>OpenMasjid Students</strong>, not here. There are no preset amounts to design.
+                </p>
+              </div>
+            ) : (
+              <DualPreview
+                title={title}
+                description={description}
+                presetsMinor={previewPresets}
+                allowCustom={allowCustom}
+                monthlyEnabled={monthlyEnabled}
+                thankYou={thankYou || (shared?.theirs.thankYouMessage ?? '')}
+                currency={currency}
+                primaryColor={primaryColor}
+                accentColor={accentColor}
+                theme={theme}
+                backgroundImage={backgroundImage || (shared?.theirs.backgroundImage ?? '')}
+                logo={logo || (shared?.theirs.logo ?? '')}
+                footerText={footerText}
+              />
+            )}
+          </aside>
 
-  // One frame now: the editor is always a page. It used to be a dialog over the campaign list, which
-  // meant a two-column form with a live kiosk preview scrolled inside a box inside a box.
-  const shell = (inner: ReactNode) => (
-    <div className="ce-page">
-      {head}
-      {inner}
-    </div>
-  );
+          <div className="ce-form">
+            {shared && <EditedThere appealId={shared.appealId} />}
+            <div className="field">
+              <label className="label" htmlFor="c-title">Title</label>
+              <input id="c-title" className="c-input" value={title} maxLength={TITLE_MAX} placeholder="e.g. General fund, Zakat, Building fund" onChange={(e) => setTitle(e.target.value)} readOnly={!!shared} autoFocus />
+              {!shared && <span className={`char-count ${title.length > TITLE_MAX ? 'form-error' : 'hint'}`}><span className="num">{title.length}/{TITLE_MAX}</span> — this is the tab name, so keep it short.</span>}
+            </div>
 
-  return shell(
-        <div className="modal-body">
-          <div className="ce-grid">
-            <aside className="ce-preview">
-              <p className="hint" style={{ marginBlockEnd: '0.6rem', textAlign: 'center' }}>Live preview — what your kiosks show</p>
-              {type === 'tuition' ? (
-                <div className="tuition-preview-note">
-                  <p className="tuition-preview-title">Tuition appeal</p>
-                  <p>
-                    On the kiosk this tab asks for the child's <strong>Student ID</strong>, confirms the child's name,
-                    then shows the family's balance and invoices to pay — the school details, balances and receipts are
-                    managed by <strong>OpenMasjid Students</strong>, not here. There are no preset amounts to design.
+            <div className="ce-tabs" role="tablist" aria-label="Appeal settings">
+              {CAMPAIGN_TABS.map((t) => (
+                <button
+                  key={t.id}
+                  ref={(el) => {
+                    tabRefs.current[t.id] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`ce-tab-${t.id}`}
+                  aria-selected={tab === t.id}
+                  aria-controls="ce-panel"
+                  tabIndex={tab === t.id ? 0 : -1}
+                  className={`ce-tab${tab === t.id ? ' ce-tab--on' : ''}`}
+                  onClick={() => setTab(t.id)}
+                  onKeyDown={(e) => onTabKey(e, t.id)}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="ce-panel" role="tabpanel" id="ce-panel" aria-labelledby={`ce-tab-${tab}`}>
+              {tab === 'design' && (
+                <>
+                  {shared && !!own?.some((o) => o.type !== 'tuition') && (
+                    <div className="field">
+                      <label className="label" htmlFor="c-copy">Copy from one of your own appeals</label>
+                      <select id="c-copy" className="c-input" value="" onChange={(e) => copyFrom(own.find((o) => o.id === e.target.value))}>
+                        <option value="">Choose an appeal…</option>
+                        {own.filter((o) => o.type !== 'tuition').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
+                      </select>
+                      <p className="hint">Fills in its colors, images, kiosks, thank-you and name-and-email rule. Nothing changes until you save.</p>
+                    </div>
+                  )}
+                  <div className="field">
+                    <span className="label">Color theme <span className="faint">(presets)</span></span>
+                    <div className="theme-presets">
+                      {THEME_PRESETS.map((p) => (
+                        <button
+                          key={p.name}
+                          type="button"
+                          className={`theme-preset${primaryColor === p.primary && accentColor === p.accent ? ' theme-preset--on' : ''}`}
+                          // The ring is not the only sign of the chosen preset: a screen reader hears it too.
+                          aria-pressed={primaryColor === p.primary && accentColor === p.accent}
+                          title={`${p.name} — sets the colors below (still editable)`}
+                          onClick={() => {
+                            setPrimaryColor(p.primary);
+                            setAccentColor(p.accent);
+                          }}
+                        >
+                          <span className="theme-preset-sw" style={{ background: p.primary }} aria-hidden="true" />
+                          <span className="theme-preset-sw" style={{ background: p.accent }} aria-hidden="true" />
+                          <span className="theme-preset-name">{p.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                    <p className="hint">Pick a preset to fill the two colors below — you can still fine-tune either one.</p>
+                  </div>
+
+                  <ColorField
+                    id="ce-primary"
+                    label="Primary color"
+                    sub="(background)"
+                    value={primaryColor}
+                    fallback={defaultCampaignPrimary(accentColor)}
+                    unsetLabel="Using the default background"
+                    onChange={setPrimaryColor}
+                    hint="Tints the giving screen's background — a soft wash of this color behind the amount tiles."
+                  />
+                  <ColorField
+                    id="ce-accent"
+                    label="Accent color"
+                    sub="(buttons)"
+                    value={accentColor}
+                    fallback={DEFAULT_CAMPAIGN_ACCENT}
+                    // "the", not "your": a blank accent is the kiosk's fixed default, not the
+                    // dashboard's accent — tablets are not themed from OpenMasjidOS.
+                    unsetLabel="Using the default accent"
+                    onChange={setAccentColor}
+                    hint="The color of the “Donate” band on each amount tile, and the buttons."
+                  />
+
+                  <div className="field">
+                    <label className="label" htmlFor="c-theme">Appearance</label>
+                    <select id="c-theme" className="c-input" value={theme} onChange={(e) => setTheme(e.target.value as CampaignTheme)}>
+                      <option value="auto">Auto — bright, or dark over a dark background image</option>
+                      <option value="light">Bright (light)</option>
+                      <option value="dark">Dark</option>
+                    </select>
+                    <p className="hint">The kiosk defaults to a bright, vibrant look. Choose Dark for a calm night-time screen.</p>
+                  </div>
+
+                  <ImageField id="c-bg" label="Background image (optional)" hint="This tab's full-screen background. Leave empty for the default look." value={backgroundImage} onChange={setBackgroundImage} />
+                  {/* The hint used to promise "Leave empty to use your masjid logo", but neither the tablet
+                      nor the preview has ever fallen back to one — a blank logo shows nothing and the
+                      title leads. Say what actually happens. */}
+                  <ImageField id="c-logo" label="Appeal logo (optional)" hint="Shown at the top of this appeal. Leave empty for no logo — the title leads." value={logo} onChange={setLogo} />
+                </>
+              )}
+
+              {tab === 'amounts' && (type === 'tuition' ? (
+                <div className="field">
+                  <span className="label">Amounts</span>
+                  <p className="hint" style={{ lineHeight: 1.55 }}>
+                    Tuition amounts come from <strong>OpenMasjid Students</strong> — a parent types their child's
+                    Student ID, confirms the name, and pays the balance (or picks specific months). There are no
+                    preset amounts to set here.
                   </p>
                 </div>
               ) : (
-                <DualPreview
-                  title={title}
-                  description={description}
-                  presetsMinor={previewPresets}
-                  allowCustom={allowCustom}
-                  monthlyEnabled={monthlyEnabled}
-                  thankYou={thankYou || (shared?.theirs.thankYouMessage ?? '')}
-                  currency={currency}
-                  primaryColor={primaryColor}
-                  accentColor={accentColor}
-                  theme={theme}
-                  backgroundImage={backgroundImage || (shared?.theirs.backgroundImage ?? '')}
-                  logo={logo || (shared?.theirs.logo ?? '')}
-                  footerText={footerText}
-                />
-              )}
-            </aside>
-
-            <div className="ce-form">
-              {shared && <EditedThere appealId={shared.appealId} />}
-              <div className="field">
-                <label className="label" htmlFor="c-title">Title</label>
-                <input id="c-title" className="input" value={title} maxLength={TITLE_MAX} placeholder="e.g. General fund, Zakat, Building fund" onChange={(e) => setTitle(e.target.value)} readOnly={!!shared} autoFocus />
-                {!shared && <span className={`char-count ${title.length > TITLE_MAX ? 'form-error' : 'hint'}`}><span className="num">{title.length}/{TITLE_MAX}</span> — this is the tab name, so keep it short.</span>}
-              </div>
-
-              <div className="ce-tabs" role="tablist" aria-label="Appeal settings">
-                {CAMPAIGN_TABS.map((t) => (
-                  <button
-                    key={t.id}
-                    ref={(el) => {
-                      tabRefs.current[t.id] = el;
-                    }}
-                    type="button"
-                    role="tab"
-                    id={`ce-tab-${t.id}`}
-                    aria-selected={tab === t.id}
-                    aria-controls="ce-panel"
-                    tabIndex={tab === t.id ? 0 : -1}
-                    className={`ce-tab${tab === t.id ? ' ce-tab--on' : ''}`}
-                    onClick={() => setTab(t.id)}
-                    onKeyDown={(e) => onTabKey(e, t.id)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="ce-panel" role="tabpanel" id="ce-panel" aria-labelledby={`ce-tab-${tab}`}>
-                {tab === 'design' && (
-                  <>
-                    {shared && !!own?.some((o) => o.type !== 'tuition') && (
-                      <div className="field">
-                        <label className="label" htmlFor="c-copy">Copy from one of your own appeals</label>
-                        <select id="c-copy" className="input" value="" onChange={(e) => copyFrom(own.find((o) => o.id === e.target.value))}>
-                          <option value="">Choose an appeal…</option>
-                          {own.filter((o) => o.type !== 'tuition').map((o) => <option key={o.id} value={o.id}>{o.title}</option>)}
-                        </select>
-                        <p className="hint">Fills in its colors, images, kiosks, thank-you and name-and-email rule. Nothing changes until you save.</p>
-                      </div>
-                    )}
-                    <div className="field">
-                      <span className="label">Color theme <span className="faint">(presets)</span></span>
-                      <div className="theme-presets">
-                        {THEME_PRESETS.map((p) => (
-                          <button
-                            key={p.name}
-                            type="button"
-                            className={`theme-preset${primaryColor === p.primary && accentColor === p.accent ? ' theme-preset--on' : ''}`}
-                            // The ring is not the only sign of the chosen preset: a screen reader hears it too.
-                            aria-pressed={primaryColor === p.primary && accentColor === p.accent}
-                            title={`${p.name} — sets the colors below (still editable)`}
-                            onClick={() => {
-                              setPrimaryColor(p.primary);
-                              setAccentColor(p.accent);
-                            }}
-                          >
-                            <span className="theme-preset-sw" style={{ background: p.primary }} aria-hidden="true" />
-                            <span className="theme-preset-sw" style={{ background: p.accent }} aria-hidden="true" />
-                            <span className="theme-preset-name">{p.name}</span>
-                          </button>
-                        ))}
-                      </div>
-                      <p className="hint">Pick a preset to fill the two colors below — you can still fine-tune either one.</p>
-                    </div>
-
-                    <ColorField
-                      id="ce-primary"
-                      label="Primary color"
-                      sub="(background)"
-                      value={primaryColor}
-                      fallback={defaultCampaignPrimary(accentColor)}
-                      unsetLabel="Using the default background"
-                      onChange={setPrimaryColor}
-                      hint="Tints the giving screen's background — a soft wash of this color behind the amount tiles."
-                    />
-                    <ColorField
-                      id="ce-accent"
-                      label="Accent color"
-                      sub="(buttons)"
-                      value={accentColor}
-                      fallback={DEFAULT_CAMPAIGN_ACCENT}
-                      // "the", not "your": a blank accent is the kiosk's fixed default, not the
-                      // dashboard's accent — tablets are not themed from OpenMasjidOS.
-                      unsetLabel="Using the default accent"
-                      onChange={setAccentColor}
-                      hint="The color of the “Donate” band on each amount tile, and the buttons."
-                    />
-
-                    <div className="field">
-                      <label className="label" htmlFor="c-theme">Appearance</label>
-                      <select id="c-theme" className="input" value={theme} onChange={(e) => setTheme(e.target.value as CampaignTheme)}>
-                        <option value="auto">Auto — bright, or dark over a dark background image</option>
-                        <option value="light">Bright (light)</option>
-                        <option value="dark">Dark</option>
-                      </select>
-                      <p className="hint">The kiosk defaults to a bright, vibrant look. Choose Dark for a calm night-time screen.</p>
-                    </div>
-
-                    <ImageField id="c-bg" label="Background image (optional)" hint="This tab's full-screen background. Leave empty for the default look." value={backgroundImage} onChange={setBackgroundImage} />
-                    {/* The hint used to promise "Leave empty to use your masjid logo", but neither the tablet
-                        nor the preview has ever fallen back to one — a blank logo shows nothing and the
-                        title leads. Say what actually happens. */}
-                    <ImageField id="c-logo" label="Appeal logo (optional)" hint="Shown at the top of this appeal. Leave empty for no logo — the title leads." value={logo} onChange={setLogo} />
-                  </>
-                )}
-
-                {tab === 'amounts' && (type === 'tuition' ? (
+                <>
+                  <fieldset className="ce-theirs" disabled={!!shared}>
                   <div className="field">
-                    <span className="label">Amounts</span>
-                    <p className="hint" style={{ lineHeight: 1.55 }}>
-                      Tuition amounts come from <strong>OpenMasjid Students</strong> — a parent types their child's
-                      Student ID, confirms the name, and pays the balance (or picks specific months). There are no
-                      preset amounts to set here.
+                    <span className="label">Suggested amounts <span className="faint">({currency})</span></span>
+                    <div className="preset-grid" ref={presetGridRef}>
+                      {presets.map((p, i) => (
+                        <div className="preset-input" key={i}>
+                          <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
+                          <input className="c-input" dir="ltr" value={p} inputMode="decimal" aria-label={`Suggested amount ${i + 1}`} onChange={(e) => setPreset(i, e.target.value)} />
+                          {/* Numbered like the box beside it: six buttons all called "Remove amount" could not be told apart. */}
+                          <button className="preset-rm" onClick={() => removePreset(i)} aria-label={`Remove amount ${i + 1}`} title="Remove">
+                            <X size={13} strokeWidth={3} aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                    {presets.length < MAX_PRESETS && (
+                      <button ref={addPresetRef} className="c-btn c-btn--quiet c-btn--sm" onClick={addPreset} style={{ marginBlockStart: '0.5rem' }}>
+                        <Plus size={14} aria-hidden="true" /> Add amount
+                      </button>
+                    )}
+                  </div>
+
+                  <Toggle label="Allow donors to enter their own amount" hint="Shows a “Choose your own amount” number pad on the kiosk." checked={allowCustom} onChange={setAllowCustom} />
+                  {allowCustom && (
+                    <div className="row row--top" style={{ gap: '0.8rem', flexWrap: 'wrap' }}>
+                      <div className="field" style={{ flex: 1, minWidth: '8rem' }}>
+                        <label className="label" htmlFor="c-min">Minimum custom amount</label>
+                        <input id="c-min" className="c-input" dir="ltr" value={customMin} inputMode="decimal" onChange={(e) => setCustomMin(e.target.value.replace(/[^\d.,]/g, ''))} />
+                      </div>
+                      <div className="field" style={{ flex: 1, minWidth: '8rem' }}>
+                        <label className="label" htmlFor="c-max">Maximum custom amount</label>
+                        <input id="c-max" className="c-input" dir="ltr" value={customMax} inputMode="decimal" onChange={(e) => setCustomMax(e.target.value.replace(/[^\d.,]/g, ''))} />
+                      </div>
+                    </div>
+                  )}
+
+                  <Toggle
+                    label="Offer a monthly option"
+                    hint="Monthly giving is taken on the card reader, so a donor needs the reader (not a typed card) to set one up."
+                    checked={monthlyEnabled}
+                    onChange={setMonthlyEnabled}
+                  />
+                  </fieldset>
+
+                  <Toggle
+                    label="Require donor details for larger gifts"
+                    hint="The donor must give a name and email before paying, even if those are optional or not asked for in Kiosk settings. Update your kiosks and phones first — older versions can’t ask, so they can’t take these gifts."
+                    checked={donorInfoOn}
+                    onChange={setDonorInfoOn}
+                  />
+                  {donorInfoOn && (
+                    <div className="field" style={{ maxWidth: '20rem' }}>
+                      <label className="label" htmlFor="c-donor-info">Require name and email at or above <span className="faint">({currency})</span></label>
+                      <div className="preset-input">
+                        <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
+                        <input
+                          id="c-donor-info"
+                          className="c-input"
+                          dir="ltr"
+                          value={donorInfoAt}
+                          inputMode="decimal"
+                          placeholder="e.g. 250"
+                          onChange={(e) => setDonorInfoAt(e.target.value.replace(/[^\d.,]/g, ''))}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
+              ))}
+
+              {tab === 'type' && (
+                <fieldset className="ce-theirs" disabled={!!shared}>
+                  <div className="field">
+                    <label className="label" htmlFor="c-type">Type</label>
+                    <select id="c-type" className="c-input" value={type} disabled={tuitionOnly} onChange={(e) => setType(e.target.value as CampaignType)}>
+                      <option value="donation">Donation</option>
+                      <option value="zakat">Zakat</option>
+                      <option value="tuition">Tuition</option>
+                    </select>
+                    <p className="hint">
+                      {type === 'zakat'
+                        ? 'Zakat always covers the card fee, so the full Zakat reaches the masjid.'
+                        : type === 'tuition'
+                          ? 'Parents pay their child’s balance at the kiosk.'
+                          : 'For a donation you can offer donors the option to cover the card fee.'}
                     </p>
                   </div>
-                ) : (
-                  <>
-                    <fieldset className="ce-theirs" disabled={!!shared}>
+
+                  {type === 'tuition' && (
+                    <>
+                      {tuition && <TuitionStatusLine link={tuition} />}
+                      {tuition?.account === 'different' && (
+                        <p className="note-danger" style={{ marginBlock: '0.6rem' }}>
+                          <MismatchText link={tuition} />
+                          {campaign?.type !== 'tuition' && ' You can add a tuition appeal once they match.'}
+                        </p>
+                      )}
+                      <p className="hint">
+                        The parent types their child’s Student ID (it’s on their statement), confirms the child’s name, and
+                        pays the balance on the card reader. OpenMasjid Students keeps the balances and receipts.
+                      </p>
+                    </>
+                  )}
+
+                  {/* Card-fee control, driven by the campaign type (the server re-derives + enforces it). */}
+                  {type === 'zakat' ? (
+                    <p className="hint">
+                      Card fees are covered by the donor (required for Zakat) — the masjid receives the full Zakat. The kiosk
+                      tells the donor the fee is added because it's Zakat.
+                    </p>
+                  ) : type === 'tuition' ? (
+                    <p className="hint">
+                      {tuition?.state === 'ready'
+                        ? `Card fee: ${tuition.payerCoversFee ? 'added to what the parent pays' : 'paid by the school'}. `
+                        : ''}
+                      Who pays the card fee is set in OpenMasjid Students.
+                    </p>
+                  ) : (
+                    <Toggle
+                      label="Offer donors the option to cover card fees"
+                      hint="Shows a toggle on the tablet so the donor can add an estimated card fee (≈2.9% + a small fixed fee) — their choice."
+                      checked={coverFees}
+                      onChange={setCoverFees}
+                    />
+                  )}
+                </fieldset>
+              )}
+
+              {tab === 'payments' && type === 'tuition' && (
+                <>
+                  <p className="hint">
+                    Tuition is always taken with the card reader’s account
+                    {tuition?.accountLabel ? <>, “<bdi>{tuition.accountLabel}</bdi>”</> : ''}, and only while it is the one
+                    OpenMasjid Students chose. You can change it in Settings.
+                  </p>
+                  {tuition?.account === 'different' && (
+                    <p className="note-danger" style={{ marginBlockStart: '0.6rem' }}><MismatchText link={tuition} /></p>
+                  )}
+                </>
+              )}
+
+              {tab === 'payments' && type !== 'tuition' && (
+                <>
+                  {shared?.hold === 'account' && (
+                    <p className="note-danger shared-note">
+                      This appeal isn’t on your kiosks yet. In OpenMasjid Donations it is paid into a Stripe account that isn’t the one your card readers use, or that we can’t check.
+                      Choose where gifts at your kiosks should go, then save.
+                    </p>
+                  )}
+                  {showAccountPicker ? (
                     <div className="field">
-                      <span className="label">Suggested amounts <span className="faint">({currency})</span></span>
-                      <div className="preset-grid" ref={presetGridRef}>
-                        {presets.map((p, i) => (
-                          <div className="preset-input" key={i}>
-                            <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
-                            <input className="input" dir="ltr" value={p} inputMode="decimal" aria-label={`Suggested amount ${i + 1}`} onChange={(e) => setPreset(i, e.target.value)} />
-                            {/* Numbered like the box beside it: six buttons all called "Remove amount" could not be told apart. */}
-                            <button className="preset-rm" onClick={() => removePreset(i)} aria-label={`Remove amount ${i + 1}`} title="Remove">
-                              <X size={13} strokeWidth={3} aria-hidden="true" />
-                            </button>
-                          </div>
+                      <label className="label" htmlFor="c-acct">Stripe account</label>
+                      <select id="c-acct" className="c-input" value={stripeAccountId} onChange={(e) => setStripeAccountId(e.target.value)}>
+                        {openedAccount === CHOOSE && <option value={CHOOSE} disabled>Choose an account…</option>}
+                        <option value="">Primary account — the card reader's (recommended)</option>
+                        {accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.label}
+                          </option>
                         ))}
-                      </div>
-                      {presets.length < MAX_PRESETS && (
-                        <button ref={addPresetRef} className="btn btn--ghost btn--sm" onClick={addPreset} style={{ marginBlockStart: '0.5rem' }}>
-                          <Plus size={14} aria-hidden="true" /> Add amount
-                        </button>
+                      </select>
+                      {crossAccount && (
+                        <p className="hint">
+                          The card reader works for this appeal too — it moves onto this account when someone donates,
+                          which takes a few seconds the first time. Your main appeal is unaffected.
+                        </p>
                       )}
                     </div>
-
-                    <Toggle label="Allow donors to enter their own amount" hint="Shows a “Choose your own amount” number pad on the kiosk." checked={allowCustom} onChange={setAllowCustom} />
-                    {allowCustom && (
-                      <div className="row row--top" style={{ gap: '0.8rem', flexWrap: 'wrap' }}>
-                        <div className="field" style={{ flex: 1, minWidth: '8rem' }}>
-                          <label className="label" htmlFor="c-min">Minimum custom amount</label>
-                          <input id="c-min" className="input" dir="ltr" value={customMin} inputMode="decimal" onChange={(e) => setCustomMin(e.target.value.replace(/[^\d.,]/g, ''))} />
-                        </div>
-                        <div className="field" style={{ flex: 1, minWidth: '8rem' }}>
-                          <label className="label" htmlFor="c-max">Maximum custom amount</label>
-                          <input id="c-max" className="input" dir="ltr" value={customMax} inputMode="decimal" onChange={(e) => setCustomMax(e.target.value.replace(/[^\d.,]/g, ''))} />
-                        </div>
-                      </div>
-                    )}
-
-                    <Toggle
-                      label="Offer a monthly option"
-                      hint="Monthly giving is taken on the card reader, so a donor needs the reader (not a typed card) to set one up."
-                      checked={monthlyEnabled}
-                      onChange={setMonthlyEnabled}
-                    />
-                    </fieldset>
-
-                    <Toggle
-                      label="Require donor details for larger gifts"
-                      hint="The donor must give a name and email before paying, even if those are optional or not asked for in Kiosk settings. Update your kiosks and phones first — older versions can’t ask, so they can’t take these gifts."
-                      checked={donorInfoOn}
-                      onChange={setDonorInfoOn}
-                    />
-                    {donorInfoOn && (
-                      <div className="field" style={{ maxWidth: '20rem' }}>
-                        <label className="label" htmlFor="c-donor-info">Require name and email at or above <span className="faint">({currency})</span></label>
-                        <div className="preset-input">
-                          <span className="preset-sym" aria-hidden="true">{symbolFor(currency)}</span>
-                          <input
-                            id="c-donor-info"
-                            className="input"
-                            dir="ltr"
-                            value={donorInfoAt}
-                            inputMode="decimal"
-                            placeholder="e.g. 250"
-                            onChange={(e) => setDonorInfoAt(e.target.value.replace(/[^\d.,]/g, ''))}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </>
-                ))}
-
-                {tab === 'type' && (
-                  <fieldset className="ce-theirs" disabled={!!shared}>
-                    <div className="field">
-                      <label className="label" htmlFor="c-type">Type</label>
-                      <select id="c-type" className="input" value={type} disabled={tuitionOnly} onChange={(e) => setType(e.target.value as CampaignType)}>
-                        <option value="donation">Donation</option>
-                        <option value="zakat">Zakat</option>
-                        <option value="tuition">Tuition</option>
-                      </select>
-                      <p className="hint">
-                        {type === 'zakat'
-                          ? 'Zakat always covers the card fee, so the full Zakat reaches the masjid.'
-                          : type === 'tuition'
-                            ? 'Parents pay their child’s balance at the kiosk.'
-                            : 'For a donation you can offer donors the option to cover the card fee.'}
-                      </p>
-                    </div>
-
-                    {type === 'tuition' && (
-                      <>
-                        {tuition && <TuitionStatusLine link={tuition} />}
-                        {tuition?.account === 'different' && (
-                          <p className="note-danger" style={{ marginBlock: '0.6rem' }}>
-                            <MismatchText link={tuition} />
-                            {campaign?.type !== 'tuition' && ' You can add a tuition appeal once they match.'}
-                          </p>
-                        )}
-                        <p className="hint">
-                          The parent types their child’s Student ID (it’s on their statement), confirms the child’s name, and
-                          pays the balance on the card reader. OpenMasjid Students keeps the balances and receipts.
-                        </p>
-                      </>
-                    )}
-
-                    {/* Card-fee control, driven by the campaign type (the server re-derives + enforces it). */}
-                    {type === 'zakat' ? (
-                      <p className="hint">
-                        Card fees are covered by the donor (required for Zakat) — the masjid receives the full Zakat. The kiosk
-                        tells the donor the fee is added because it's Zakat.
-                      </p>
-                    ) : type === 'tuition' ? (
-                      <p className="hint">
-                        {tuition?.state === 'ready'
-                          ? `Card fee: ${tuition.payerCoversFee ? 'added to what the parent pays' : 'paid by the school'}. `
-                          : ''}
-                        Who pays the card fee is set in OpenMasjid Students.
-                      </p>
-                    ) : (
-                      <Toggle
-                        label="Offer donors the option to cover card fees"
-                        hint="Shows a toggle on the tablet so the donor can add an estimated card fee (≈2.9% + a small fixed fee) — their choice."
-                        checked={coverFees}
-                        onChange={setCoverFees}
-                      />
-                    )}
-                  </fieldset>
-                )}
-
-                {tab === 'payments' && type === 'tuition' && (
-                  <>
-                    <p className="hint">
-                      Tuition is always taken with the card reader’s account
-                      {tuition?.accountLabel ? <>, “<bdi>{tuition.accountLabel}</bdi>”</> : ''}, and only while it is the one
-                      OpenMasjid Students chose. You can change it in Settings.
-                    </p>
-                    {tuition?.account === 'different' && (
-                      <p className="note-danger" style={{ marginBlockStart: '0.6rem' }}><MismatchText link={tuition} /></p>
-                    )}
-                  </>
-                )}
-
-                {tab === 'payments' && type !== 'tuition' && (
-                  <>
-                    {shared?.hold === 'account' && (
-                      <p className="note-danger shared-note">
-                        This appeal isn’t on your kiosks yet. In OpenMasjid Donations it is paid into a Stripe account that isn’t the one your card readers use, or that we can’t check.
-                        Choose where gifts at your kiosks should go, then save.
-                      </p>
-                    )}
-                    {showAccountPicker ? (
-                      <div className="field">
-                        <label className="label" htmlFor="c-acct">Stripe account</label>
-                        <select id="c-acct" className="input" value={stripeAccountId} onChange={(e) => setStripeAccountId(e.target.value)}>
-                          {openedAccount === CHOOSE && <option value={CHOOSE} disabled>Choose an account…</option>}
-                          <option value="">Primary account — the card reader's (recommended)</option>
-                          {accounts.map((a) => (
-                            <option key={a.id} value={a.id}>
-                              {a.label}
-                            </option>
-                          ))}
-                        </select>
-                        {crossAccount && (
-                          <p className="hint">
-                            The card reader works for this appeal too — it moves onto this account when someone donates,
-                            which takes a few seconds the first time. Your main appeal is unaffected.
-                          </p>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="hint">
-                        <OsText
-                          text={
-                            accountsProblem === 'unreachable'
-                              ? 'OpenMasjidOS didn’t answer, so we can’t show its Stripe accounts. Check it’s running, then reload this page.'
-                              : accountsProblem === 'none'
-                                ? 'OpenMasjidOS hasn’t given Kiosk a Stripe account yet. Give it one in OpenMasjidOS → Settings → Payments, then choose it here.'
-                                : 'No Stripe account is linked yet. Enter your Stripe keys in Settings first.'
-                          }
-                        />
-                      </p>
-                    )}
-                    {/* Two different truths. Linked through OpenMasjidOS, the keys stay in the platform; on a
-                        standalone install they were typed into this app's own Settings → Payments and are
-                        kept here, so "they never live in this app" would be false. */}
-                    {hasLocal ? (
-                      <p className="hint">
-                        This app is using the Stripe keys entered in <strong>Settings → Payments</strong>. Here you just
-                        choose which account this appeal’s donations are paid into.
-                      </p>
-                    ) : (
-                      <p className="hint">
-                        <OsText text="Stripe accounts and secret keys are managed in OpenMasjidOS → Settings → Payments — they never live in this app. Here you just choose which linked account this appeal’s donations are paid into." />
-                      </p>
-                    )}
-                  </>
-                )}
-
-                {tab === 'kiosks' && (
-                  <>
-                    {isMain ? (
-                      <p className="hint">Your main appeal always shows on every kiosk.</p>
-                    ) : devices.length === 0 ? (
-                      <p className="hint">Pair a kiosk (Kiosks tab) to choose which kiosks show this appeal.</p>
-                    ) : (
-                      <div className="field">
-                        <span className="label">Show on which kiosks</span>
-                        <label className="toggle-row" style={{ marginBlockStart: '0.2rem' }}>
-                          <span className="toggle-text"><span className="toggle-label">All kiosks</span></span>
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={deviceIds.length === 0}
-                            aria-label="Show on all kiosks"
-                            className={`switch${deviceIds.length === 0 ? ' switch--on' : ''}`}
-                            onClick={() => setDeviceIds(deviceIds.length === 0 ? devices.map((d) => d.id) : [])}
-                          >
-                            <span className="switch-knob" />
-                          </button>
-                        </label>
-                        {deviceIds.length > 0 && (
-                          <div className="device-pick">
-                            {devices.map((d) => {
-                              const on = deviceIds.includes(d.id);
-                              // The last one stays: an empty list MEANS all kiosks, so unticking it quietly
-                              // put the appeal on every kiosk — the opposite of what the admin was doing.
-                              const last = on && deviceIds.length === 1;
-                              return (
-                                <button
-                                  key={d.id}
-                                  type="button"
-                                  className={`device-chip${on ? ' device-chip--on' : ''}`}
-                                  aria-pressed={on}
-                                  aria-disabled={last || undefined}
-                                  title={last ? 'At least one kiosk has to show it — or turn on All kiosks above.' : undefined}
-                                  onClick={() => {
-                                    if (last) return;
-                                    setDeviceIds(on ? deviceIds.filter((x) => x !== d.id) : [...deviceIds, d.id]);
-                                  }}
-                                >
-                                  {d.name || 'Kiosk'}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                        <p className="hint">New appeals show on <strong>all kiosks</strong> by default. Turn that off to pick only the kiosks that should show this appeal — the rest never see it.</p>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {tab === 'message' && (
-                  <>
-                    <div className="field">
-                      <label className="label" htmlFor="c-desc">Description <span className="faint">(optional)</span></label>
-                      <textarea id="c-desc" className="input" readOnly={!!shared} rows={3} maxLength={DESC_MAX} value={description} placeholder="A short line about this appeal." onChange={(e) => setDescription(e.target.value)} />
-                      {!shared && <span className={`char-count ${description.length > DESC_MAX ? 'form-error' : 'hint'}`}><span className="num">{description.length}/{DESC_MAX}</span> — keep it brief so it fits the kiosk screen without being cut off.</span>}
-                    </div>
-
-                    <div className="field">
-                      <label className="label" htmlFor="c-thanks">Custom thank-you for this appeal <span className="faint">(optional)</span></label>
-                      <textarea id="c-thanks" className="input" rows={2} maxLength={500} value={thankYou} placeholder={shared?.theirs.thankYouMessage || 'Leave blank for the usual thank-you.'} onChange={(e) => setThankYou(e.target.value)} />
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {!shared && <Toggle
-                label="Live (visible to donors)"
-                hint={isMain ? 'Your main appeal is always shown, so this stays on.' : 'Hidden appeals stay off the kiosk until you turn them on.'}
-                checked={isMain ? true : live}
-                onChange={setLive}
-                disabled={isMain}
-              />}
-
-              {err && <ResultLine ok={false}>{err}</ResultLine>}
-
-              <div className="row-between" style={{ marginBlockStart: '0.6rem' }}>
-                {editing && !isMain && !shared ? (
-                  confirmingDel ? (
-                    <div className="row" style={{ gap: '0.4rem' }}>
-                      <button className="btn btn--sm device-danger" onClick={() => void remove()} aria-disabled={del}>
-                        {del ? 'Deleting…' : 'Yes, delete this appeal'}
-                      </button>
-                      {/* Focus lands on the harmless choice, so a double press of Delete cannot delete. */}
-                      <button className="btn btn--ghost btn--sm" onClick={() => setConfirmingDel(false)} disabled={del} autoFocus>
-                        Cancel
-                      </button>
-                    </div>
                   ) : (
-                    <button ref={deleteRef} className="btn btn--ghost btn--sm device-remove-btn" onClick={() => setConfirmingDel(true)}>
-                      <Trash2 size={14} aria-hidden="true" /> Delete
-                    </button>
-                  )
-                ) : (
-                  <span />
-                )}
-                <div className="row" style={{ gap: '0.4rem' }}>
-                  <button className="btn btn--ghost btn--sm" onClick={() => okToLeave() && onClose()} disabled={busy || del}>
-                    Cancel
-                  </button>
-                  <button className="btn btn--primary btn--sm" onClick={() => void save()} aria-disabled={busy || del}>
-                    {busy ? 'Saving…' : editing ? 'Save appeal' : 'Create appeal'}
-                  </button>
-                </div>
-              </div>
+                    <p className="hint">
+                      <OsText
+                        text={
+                          accountsProblem === 'unreachable'
+                            ? 'OpenMasjidOS didn’t answer, so we can’t show its Stripe accounts. Check it’s running, then reload this page.'
+                            : accountsProblem === 'none'
+                              ? 'OpenMasjidOS hasn’t given Kiosk a Stripe account yet. Give it one in OpenMasjidOS → Settings → Payments, then choose it here.'
+                              : 'No Stripe account is linked yet. Enter your Stripe keys in Settings first.'
+                        }
+                      />
+                    </p>
+                  )}
+                  {/* Two different truths. Linked through OpenMasjidOS, the keys stay in the platform; on a
+                      standalone install they were typed into this app's own Settings → Payments and are
+                      kept here, so "they never live in this app" would be false. */}
+                  {hasLocal ? (
+                    <p className="hint">
+                      This app is using the Stripe keys entered in <strong>Settings → Payments</strong>. Here you just
+                      choose which account this appeal’s donations are paid into.
+                    </p>
+                  ) : (
+                    <p className="hint">
+                      <OsText text="Stripe accounts and secret keys are managed in OpenMasjidOS → Settings → Payments — they never live in this app. Here you just choose which linked account this appeal’s donations are paid into." />
+                    </p>
+                  )}
+                </>
+              )}
+
+              {tab === 'kiosks' && (
+                <>
+                  {isMain ? (
+                    <p className="hint">Your main appeal always shows on every kiosk.</p>
+                  ) : devices.length === 0 ? (
+                    <p className="hint">Pair a kiosk (Kiosks tab) to choose which kiosks show this appeal.</p>
+                  ) : (
+                    <div className="field">
+                      <span className="label">Show on which kiosks</span>
+                      <label className="toggle-row" style={{ marginBlockStart: '0.2rem' }}>
+                        <span className="toggle-text"><span className="toggle-label">All kiosks</span></span>
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          aria-label="Show on all kiosks"
+                          className="c-toggle"
+                          checked={deviceIds.length === 0}
+                          onChange={() => setDeviceIds(deviceIds.length === 0 ? devices.map((d) => d.id) : [])}
+                        />
+                      </label>
+                      {deviceIds.length > 0 && (
+                        <div className="device-pick">
+                          {devices.map((d) => {
+                            const on = deviceIds.includes(d.id);
+                            // The last one stays: an empty list MEANS all kiosks, so unticking it quietly
+                            // put the appeal on every kiosk — the opposite of what the admin was doing.
+                            const last = on && deviceIds.length === 1;
+                            return (
+                              <button
+                                key={d.id}
+                                type="button"
+                                className={`device-chip${on ? ' device-chip--on' : ''}`}
+                                aria-pressed={on}
+                                aria-disabled={last || undefined}
+                                title={last ? 'At least one kiosk has to show it — or turn on All kiosks above.' : undefined}
+                                onClick={() => {
+                                  if (last) return;
+                                  setDeviceIds(on ? deviceIds.filter((x) => x !== d.id) : [...deviceIds, d.id]);
+                                }}
+                              >
+                                {d.name || 'Kiosk'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                      <p className="hint">New appeals show on <strong>all kiosks</strong> by default. Turn that off to pick only the kiosks that should show this appeal — the rest never see it.</p>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {tab === 'message' && (
+                <>
+                  <div className="field">
+                    <label className="label" htmlFor="c-desc">Description <span className="faint">(optional)</span></label>
+                    <textarea id="c-desc" className="c-input" readOnly={!!shared} rows={3} maxLength={DESC_MAX} value={description} placeholder="A short line about this appeal." onChange={(e) => setDescription(e.target.value)} />
+                    {!shared && <span className={`char-count ${description.length > DESC_MAX ? 'form-error' : 'hint'}`}><span className="num">{description.length}/{DESC_MAX}</span> — keep it brief so it fits the kiosk screen without being cut off.</span>}
+                  </div>
+
+                  <div className="field">
+                    <label className="label" htmlFor="c-thanks">Custom thank-you for this appeal <span className="faint">(optional)</span></label>
+                    <textarea id="c-thanks" className="c-input" rows={2} maxLength={500} value={thankYou} placeholder={shared?.theirs.thankYouMessage || 'Leave blank for the usual thank-you.'} onChange={(e) => setThankYou(e.target.value)} />
+                  </div>
+                </>
+              )}
             </div>
+
+            {!shared && <Toggle
+              label="Live (visible to donors)"
+              hint={isMain ? 'Your main appeal is always shown, so this stays on.' : 'Hidden appeals stay off the kiosk until you turn them on.'}
+              checked={isMain ? true : live}
+              onChange={setLive}
+              disabled={isMain}
+            />}
+
+            {editing && !isMain && !shared && (
+              <div className="row" style={{ marginBlockStart: '0.6rem' }}>
+                {confirmingDel ? (
+                  <>
+                    <button className="c-btn c-btn--confirm" onClick={() => void remove()} aria-disabled={del}>
+                      {del ? 'Deleting…' : 'Yes, delete this appeal'}
+                    </button>
+                    {/* Focus lands on the harmless choice, so a double press of Delete cannot delete. */}
+                    <button className="c-btn c-btn--quiet" onClick={() => setConfirmingDel(false)} disabled={del} autoFocus>
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button ref={deleteRef} className="c-btn c-btn--danger" onClick={() => setConfirmingDel(true)}>
+                    <Trash2 className="c-icon" aria-hidden="true" /> Delete
+                  </button>
+                )}
+              </div>
+            )}
           </div>
-        </div>,
+        </div>
+      </div>
+      <SaveBar dirty={form !== opened.current} saving={busy || del} label={editing ? 'Save appeal' : 'Create appeal'} onSave={() => void save()} onUndo={onUndo}>
+        {err && <ResultLine ok={false}>{err}</ResultLine>}
+      </SaveBar>
+    </Page>
   );
 }
 
 /**
- * The campaign editor as a PAGE, for its own browser tab (`#campaign/<id>`, or `#campaign/new`).
+ * The campaign editor as a PAGE (`#campaign/<id>`, or `#campaign/new`).
  *
- * A new tab starts with no React state, so this loads the campaign list itself and picks its one
- * campaign out of it — which also means the URL is shareable and survives a refresh, and an admin can
- * keep several appeals open side by side while comparing them.
+ * It loads the campaign list itself and picks its one campaign out of it, so the URL is shareable and
+ * survives a refresh, and an admin can keep several appeals open in tabs side by side to compare them.
  */
 export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
   const [data, setData] = useState<CampaignsData | null>(null);
   const [err, setErr] = useState('');
   const [retrying, setRetrying] = useState(false);
+  /** Goes up with every "Undo changes", which opens the editor afresh. */
+  const [round, setRound] = useState(0);
   const isNew = campaignId === 'new';
 
   useEffect(() => {
@@ -1526,55 +1457,45 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
     }
   };
 
-  // Closing or saving returns this tab to the campaign list. window.close() only works for a tab the
-  // page opened itself, so it is never relied on — navigating always works, whether this is a second
-  // tab or the admin followed the link in place.
   const backToList = () => {
-    // The editor lives in its own tab, so "Cancel"/"Save" should close it rather than leave the admin
-    // staring at a second copy of the dashboard. window.close() is refused for a tab the browser
-    // opened itself (a middle-click, or a pasted URL) — so check whether we are still here a moment
-    // later and fall back to the campaign list, which is the only sensible place left to be.
-    window.close();
-    window.setTimeout(() => {
-      if (!window.closed) location.hash = 'appeals';
-    }, 150);
+    location.hash = 'appeals';
   };
+  const back = <a className="c-btn c-btn--quiet" href="#appeals">Back to appeals</a>;
 
   if (err) {
     return (
-      <section className="panel glass">
+      <Page title="Appeal" actions={back}>
         <ResultLine ok={false}>We couldn’t open this appeal. {err}</ResultLine>
         <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap', marginBlockStart: '0.6rem' }}>
-          <button type="button" className="btn btn--ghost btn--sm" aria-disabled={retrying} onClick={() => void retry()}>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" aria-disabled={retrying} onClick={() => void retry()}>
             {retrying ? 'Trying again…' : 'Try again'}
           </button>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={backToList}>Back to appeals</button>
         </div>
-      </section>
+      </Page>
     );
   }
   if (!data) {
     return (
-      <section className="panel glass" aria-busy="true">
+      <Page title={isNew ? 'New appeal' : 'Edit appeal'} actions={back}>
         {/* Shaped like the editor: its heading, the wide preview, then the first fields. */}
         <Skeleton rows={4} height="3rem" widths={['40%', '100%', '100%', '70%']} label="Opening the appeal…" />
-      </section>
+      </Page>
     );
   }
 
   const campaign = isNew ? null : data.campaigns.find((c) => c.id === campaignId || c.shared?.appealId === campaignId) ?? null; // Donations links here by its own id
   if (!isNew && !campaign) {
     return (
-      <section className="panel glass">
+      <Page title="Appeal" actions={back}>
         <p className="empty-title">That appeal no longer exists</p>
         <p className="muted">It may have been deleted in another tab.</p>
-        <button className="btn btn--ghost btn--sm" onClick={backToList}>Back to appeals</button>
-      </section>
+      </Page>
     );
   }
 
   return (
     <CampaignEditor
+      key={round}
       campaign={campaign}
       currency={data.currency}
       accounts={data.accounts}
@@ -1584,7 +1505,7 @@ export function CampaignEditorPage({ campaignId }: { campaignId: string }) {
       hasLocal={data.hasLocal}
       footerText={data.footerText}
       own={data.appeals.own}
-      onClose={backToList}
+      onUndo={() => setRound((n) => n + 1)}
       onSaved={backToList}
     />
   );
@@ -1654,7 +1575,7 @@ function ColorField({
         <input
           id={id}
           ref={hexRef}
-          className="input color-hex"
+          className="c-input color-hex"
           dir="ltr"
           value={draft}
           spellCheck={false}
@@ -1668,7 +1589,7 @@ function ColorField({
         {value ? (
           <button
             type="button"
-            className="btn btn--ghost btn--sm"
+            className="c-btn c-btn--quiet c-btn--sm"
             // The button goes once the value is cleared; focus stays in this field rather than the page.
             onClick={() => {
               onChange('');
@@ -1695,7 +1616,7 @@ function PolicyField({ id, label, value, onChange, hint }: { id: string; label: 
   return (
     <div className="field" style={{ flex: 1, minWidth: '10rem' }}>
       <label className="label" htmlFor={id}>{label}</label>
-      <select id={id} className="input" value={value} onChange={(e) => onChange(e.target.value as PromptPolicy)}>
+      <select id={id} className="c-input" value={value} onChange={(e) => onChange(e.target.value as PromptPolicy)}>
         <option value="off">Don't ask</option>
         <option value="optional">Optional</option>
         <option value="required">Required</option>
@@ -1741,7 +1662,7 @@ function ImageField({ id, label, hint, value, onChange }: { id: string; label: s
             host (or on the masjid's network reaching one). A pasted address still works. */}
         <input
           id={id}
-          className="input"
+          className="c-input"
           dir="ltr"
           value={value}
           maxLength={IMAGE_URL_MAX}
@@ -1750,7 +1671,7 @@ function ImageField({ id, label, hint, value, onChange }: { id: string; label: s
         />
         <button
           type="button"
-          className="btn btn--ghost btn--sm"
+          className="c-btn c-btn--quiet c-btn--sm"
           aria-label={busy ? `Uploading ${name}…` : `Upload ${name}`}
           // aria-disabled, not disabled: focus comes back here from the file picker, and a disabled
           // button would drop it while the upload runs.

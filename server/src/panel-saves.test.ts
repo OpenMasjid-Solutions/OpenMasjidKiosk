@@ -30,21 +30,18 @@ test('a change made while another is saving waits its turn, and builds on the fi
   assert.deepEqual(server, ['a', 'b', 'c']);
 });
 
-test('what the browser scrolls to stops above the floating dock', () => {
-  const css = readFileSync(new URL('../../web/src/styles/app.css', import.meta.url), 'utf8');
-  const rem = (rule: RegExp) => Number(rule.exec(css)?.[1] ?? 0);
-  const dock = rem(/\.dock-wrap \{[^}]*inset-block-end: calc\(([\d.]+)rem/) + 2 * rem(/\.dock \{[^}]*padding: ([\d.]+)rem/) + rem(/\.dock \.nav-item \{[^}]*height: ([\d.]+)rem/);
-  assert.ok(dock > 4, 'the dock rules were found');
-  assert.ok(rem(/html \{ scroll-padding-block: [\d.]+rem calc\(([\d.]+)rem/) > dock);
+test('what the browser scrolls to stops clear of a table’s header, which stays in view', () => {
+  const css = readFileSync(new URL('../../web/src/styles/console.css', import.meta.url), 'utf8');
+  const header = Number(/\.c-table th \{[^}]*block-size: (\d+)px/.exec(css)?.[1]);
+  const clear = Number(/\.c-page__content \{[^}]*scroll-padding-block-start: (\d+)px/.exec(css)?.[1]);
+  assert.ok(header > 0 && clear >= header, `${clear}px clear of a header ${header}px high`);
 });
 
-test('the figure tiles are never see-through, not even while they move in', () => {
-  const css = readFileSync(new URL('../../web/src/styles/app.css', import.meta.url), 'utf8');
-  const [, name, fill] = /\.stagger > \* \{ animation: (\w+) .* (\w+);/.exec(css) ?? [];
-  assert.equal(fill, 'backwards');
-  const frames = css.split(`@keyframes ${name} {`)[1]?.split('\n')[0];
-  assert.ok(frames, 'the keyframes were found');
-  assert.doesNotMatch(frames, /opacity/);
+test('the save bar is never see-through: the form goes on under it', () => {
+  const css = readFileSync(new URL('../../web/src/styles/console.css', import.meta.url), 'utf8');
+  const rule = /\.c-savebar \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(rule, /position: sticky/);
+  assert.match(rule, /background: var\(--bg\)/);
 });
 
 test('unsaved edits ask before leaving, and only then', () => {

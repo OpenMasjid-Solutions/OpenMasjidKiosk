@@ -20,10 +20,8 @@
  *  rule), and turning a press away silently left alerts off that the admin believed were on. */
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  BellRing,
   Check,
   Clock3,
-  Gauge,
   Loader2,
   Mail,
   MessageCircle,
@@ -248,7 +246,7 @@ function SuspectBanner({ w, onDismiss }: { w: SuspectWindow; onDismiss: () => vo
           ? 'Your masjid’s WhatsApp connection was refused — whoever set up WhatsApp in OpenMasjidOS will need to look at it.'
           : 'Your masjid’s WhatsApp connection had dropped.';
   return (
-    <div className="glass panel suspect">
+    <div className="c-card suspect">
       <div className="card-head">
         <ShieldAlert size={18} className="panel-ico text-warn" aria-hidden="true" />
         <div className="card-head__main">
@@ -272,7 +270,7 @@ function SuspectBanner({ w, onDismiss }: { w: SuspectWindow; onDismiss: () => vo
       </p>
       <button
         type="button"
-        className="btn btn--ghost btn--sm"
+        className="c-btn c-btn--quiet c-btn--sm"
         onClick={onDismiss}
       >
         I’ve checked — dismiss
@@ -405,7 +403,7 @@ function RecipientRow({
       <td className="mx-cell">
         <button
           type="button"
-          className="btn btn--ghost btn--sm"
+          className="c-btn c-btn--quiet c-btn--sm"
           title="Remove"
           aria-label={`Remove ${who}`}
           data-remove={r.id}
@@ -513,7 +511,7 @@ function AddRecipient({
           <button
             key={k}
             type="button"
-            className={`btn btn--sm${kind === k ? ' btn--primary' : ' btn--ghost'}`}
+            className={`c-btn c-btn--sm${kind === k ? '' : ' c-btn--quiet'}`}
             aria-pressed={kind === k}
             onClick={() => !busy && setKind(k)}
             aria-disabled={busy || undefined}
@@ -540,7 +538,7 @@ function AddRecipient({
               <input
                 ref={addressRef}
                 id="rcp-email"
-                className="input"
+                className="c-input"
                 type="email"
                 dir="ltr"
                 placeholder="office@example.org"
@@ -559,7 +557,7 @@ function AddRecipient({
                 </label>
                 <select
                   id="rcp-country"
-                  className="input"
+                  className="c-input"
                   value={country.code}
                   aria-disabled={busy || undefined}
                   onChange={(e) => {
@@ -582,7 +580,7 @@ function AddRecipient({
                 <input
                   ref={addressRef}
                   id="rcp-phone"
-                  className="input"
+                  className="c-input"
                   type="tel"
                   inputMode="tel"
                   /* A phone number reads left to right in every language, and the mask's spaces
@@ -608,7 +606,7 @@ function AddRecipient({
                 <select
                   ref={addressRef}
                   id="rcp-group"
-                  className="input"
+                  className="c-input"
                   value={group}
                   aria-disabled={busy || undefined}
                   onChange={(e) => !busy && setGroup(e.target.value)}
@@ -629,7 +627,7 @@ function AddRecipient({
                   Couldn’t read your approved groups just now.{' '}
                   <button
                     type="button"
-                    className="btn btn--ghost btn--sm"
+                    className="c-btn c-btn--quiet c-btn--sm"
                     onClick={onRecheck}
                     aria-disabled={refreshing || undefined}
                   >
@@ -652,7 +650,7 @@ function AddRecipient({
                 rather than the server quietly trimming a name they never saw cut. */}
             <input
               id="rcp-label"
-              className="input"
+              className="c-input"
               placeholder="e.g. Treasurer"
               maxLength={80}
               value={label}
@@ -663,7 +661,7 @@ function AddRecipient({
 
           <button
             type="button"
-            className="btn btn--primary"
+            className="c-btn c-btn--solid"
             onClick={() => void submit()}
             aria-disabled={busy || undefined}
             disabled={!canAdd}
@@ -718,7 +716,6 @@ function PacingPanel({
   return (
     <div className="mx-pacing">
       <div className="card-head">
-        <Gauge size={16} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
           <h3 className="section-title-inline">WhatsApp limits</h3>
           <p className="muted">
@@ -735,7 +732,7 @@ function PacingPanel({
           </label>
           <input
             id="pace-hour"
-            className="input"
+            className="c-input"
             type="number"
             inputMode="numeric"
             dir="ltr"
@@ -753,7 +750,7 @@ function PacingPanel({
           </label>
           <input
             id="pace-day"
-            className="input"
+            className="c-input"
             type="number"
             inputMode="numeric"
             dir="ltr"
@@ -771,7 +768,7 @@ function PacingPanel({
           </label>
           <input
             id="pace-gap"
-            className="input"
+            className="c-input"
             type="number"
             inputMode="numeric"
             dir="ltr"
@@ -963,26 +960,18 @@ export function NotificationsSection() {
   const waNote = view ? whatsappNote(view.whatsapp) : '';
 
   return (
-    <section className="glass panel" aria-busy={loading}>
-      <div className="card-head">
-        <BellRing size={18} className="panel-ico" aria-hidden="true" />
-        <div className="card-head__main">
-          <h2 className="section-title-inline" ref={headingRef} tabIndex={-1}>
-            Notifications
-          </h2>
-          <p className="muted">
-            Who to tell when something happens. Add an address, a WhatsApp number, or a WhatsApp group — then tick what
-            each one hears about. Adding someone grants no access to the app.
-          </p>
-        </div>
-      </div>
+    <section className="c-card" aria-busy={loading}>
+      <p className="muted" ref={headingRef} tabIndex={-1}>
+        Add an address, a WhatsApp number, or a WhatsApp group — then tick what each one hears about. Adding someone grants
+        no access to the app.
+      </p>
 
       {/* Shaped like the table it stands in for: a row per destination. */}
       {loading && !view && !loadErr && <Skeleton rows={4} height="2.4rem" label="Loading your notification settings…" />}
       {loadErr && !view && (
         <>
           <ResultLine ok={false}>{loadErr}</ResultLine>
-          <button type="button" className="btn btn--sm" onClick={() => load(true)} aria-disabled={loading || undefined}>
+          <button type="button" className="c-btn c-btn--sm" onClick={() => load(true)} aria-disabled={loading || undefined}>
             <RefreshCw size={13} className={loading ? 'spin' : ''} aria-hidden="true" /> Try again
           </button>
         </>
@@ -1007,7 +996,7 @@ export function NotificationsSection() {
               <MessageCircle size={14} aria-hidden="true" /> <OsText text={waNote} />{' '}
               <button
                 type="button"
-                className="btn btn--ghost btn--sm"
+                className="c-btn c-btn--quiet c-btn--sm"
                 onClick={() => void recheck()}
                 aria-disabled={refreshing || undefined}
               >
@@ -1111,7 +1100,7 @@ export function NotificationsSection() {
           </p>
 
           <div className="row" style={{ alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button type="button" className="btn" onClick={() => void test()} aria-disabled={testing || undefined}>
+            <button type="button" className="c-btn" onClick={() => void test()} aria-disabled={testing || undefined}>
               {testing ? (
                 <Loader2 size={15} className="spin" aria-hidden="true" />
               ) : (

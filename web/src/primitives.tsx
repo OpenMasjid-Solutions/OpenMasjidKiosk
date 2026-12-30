@@ -6,10 +6,7 @@
  * the outcome line, the switch, and tabular figures inside a line of text.
  *
  * A module of their own, with nothing heavier than React and the icon set, because both ui.tsx (the
- * shell) and whatsnew.tsx need them and ui.tsx also opens the What's-new window: kept in ui.tsx they
- * made the two import each other. That cycle is harmless in a production bundle and not in Vite's
- * hot reload, and the next module to join it would not have been harmless at all. ui.tsx re-exports
- * everything here, so existing imports keep working.
+ * sections) and console.tsx need them. ui.tsx re-exports everything here.
  */
 import { useEffect, useId, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { CheckCircle2, Info, TriangleAlert } from 'lucide-react';
@@ -116,7 +113,7 @@ export function ResultLine({
 }
 
 /**
- * An on/off switch with its label and hint. A real button with role="switch", described by its hint,
+ * An on/off switch with its label and hint. A checkbox with role="switch", described by its hint,
  * so a screen reader hears what the setting does, not just its name.
  *
  * `disabled` is for a setting that genuinely cannot change (the main campaign is always live).
@@ -150,19 +147,17 @@ export function Toggle({
           </span>
         )}
       </span>
-      <button
-        type="button"
+      <input
+        type="checkbox"
         role="switch"
-        aria-checked={checked}
+        className="c-toggle"
+        checked={checked}
         aria-label={label}
         aria-describedby={hint ? hintId : undefined}
         disabled={disabled}
         aria-disabled={busy || undefined}
-        className={`switch${checked ? ' switch--on' : ''}`}
-        onClick={() => !disabled && !busy && onChange(!checked)}
-      >
-        <span className="switch-knob" />
-      </button>
+        onChange={() => !busy && onChange(!checked)}
+      />
     </label>
   );
 }

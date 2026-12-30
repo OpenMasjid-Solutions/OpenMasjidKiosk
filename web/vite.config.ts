@@ -4,30 +4,23 @@
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
-import { ACCENTS, accentVars } from './src/accents';
-import { RTL_LANGS, WALLPAPER_IDS } from './src/appearance';
+import { ACCENTS } from './src/accents';
+import { RTL_LANGS } from './src/appearance';
 
 const version = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string;
 
 /**
- * The tables the pre-paint script in index.html needs, written into it at build time.
+ * The lists the pre-paint script in index.html needs, written into it at build time.
  *
  * That script runs before ANY module has loaded — it is what stops a light-theme masjid seeing a
- * dark flash, or a gold accent seeing cyan — so it cannot import accents.ts. Copying the table into
+ * dark flash, or a gold accent seeing cyan — so it cannot import accents.ts. Copying the lists into
  * the HTML by hand would be a second copy that drifts; generating it from the same module the app
  * uses means there is only ever one. A placeholder left unreplaced fails the build rather than
  * shipping a page that silently skips its own theme.
  */
 function prepaintTables(): Plugin {
-  const accentTable: Record<string, { dark: Record<string, string>; light: Record<string, string> }> = {};
-  for (const id of Object.keys(ACCENTS)) {
-    const dark = accentVars(id, 'dark');
-    const light = accentVars(id, 'light');
-    if (dark && light) accentTable[id] = { dark, light };
-  }
   const replacements: [string, string][] = [
-    ['/*__ACCENT_VARS__*/{}', JSON.stringify(accentTable)],
-    ['/*__WALLPAPER_IDS__*/[]', JSON.stringify(WALLPAPER_IDS)],
+    ['/*__ACCENT_IDS__*/[]', JSON.stringify(Object.keys(ACCENTS))],
     ['/*__RTL_LANGS__*/[]', JSON.stringify(RTL_LANGS)],
   ];
   return {

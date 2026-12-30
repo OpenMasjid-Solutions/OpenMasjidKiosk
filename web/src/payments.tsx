@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 OpenMasjid-Solutions
 
-/** The in-app Stripe setup screen, shown as the first card in the Settings tab. It lets a
- *  volunteer: pick a Stripe account from the OpenMasjidOS Fabric (or enter keys manually
- *  when running standalone), choose a currency, record the masjid's details — including the
- *  masjid's clock, which every date on the panel is shown in — and register the card reader's
- *  Terminal Location, then test the whole thing. No secret key is ever shown or sent here: a
+/** Settings → Payments, the in-app Stripe setup: pick a Stripe account from the OpenMasjidOS Fabric (or
+ *  enter keys manually when running standalone), choose a currency, register the card reader's Terminal
+ *  Location, then test the whole thing. And Settings → Masjid details: the name and address that location
+ *  is made from, and the masjid's clock, which every date on the panel is shown in. No secret key is ever shown or sent here: a
  *  Fabric key lives in the server's memory only, and a key typed in below is saved on the server
- *  and nowhere else. Every call fails soft to a friendly inline message, never a crash. Matches
- *  the admin design language (panels, design tokens, RTL-safe logical spacing, reduced-motion
- *  respected). */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+ *  and nowhere else. Every call fails soft to a friendly inline message, never a crash. */
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Building2,
   CalendarClock,
-  CheckCircle2,
   ChevronDown,
-  CreditCard,
   Landmark,
   Loader2,
   MapPin,
@@ -44,6 +39,7 @@ import {
   type VerifyResult,
 } from './api';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock, type ClockSettings } from './locale';
+import { SaveBar } from './console';
 import { formatDateTime, formatTime, hijriDate } from './dates';
 import { InheritedField } from './inherited';
 import { OsText } from './osLink';
@@ -83,44 +79,19 @@ function FailureLine({ failure }: { failure: Failure }) {
   );
 }
 
-/** "Saved", as a status that is ALWAYS in the page and only changes its words. A live region that
- *  mounts already holding its text is missed by some screen readers, so the element stays put and
- *  stays empty until there is something to say (WCAG 4.1.3). */
-function SavedNote({ show }: { show: boolean }) {
+/** Whether payments work at all, and whether they are only pretend. */
+function Readiness({ status }: { status: PaymentsStatus }) {
   return (
-    <span role="status" className={show ? 'status-pill status-pill--ok' : 'sr-only'}>
-      {show && (
-        <>
-          <CheckCircle2 size={14} aria-hidden="true" /> Saved
-        </>
+    <p className="row" style={{ flexWrap: 'wrap', marginBlockEnd: 'calc(var(--gap) * 2)' }}>
+      {status.resolved?.configured ? (
+        <span className="status-pill status-pill--ok">
+          <i className="c-dot c-dot--ok" aria-hidden="true" /> Ready to take payments
+        </span>
+      ) : (
+        <span className="status-pill">Not set up yet</span>
       )}
-    </span>
-  );
-}
-
-/** Header: title, TEST MODE badge, and a ready / not-set-up status pill. */
-function Header({ status }: { status: PaymentsStatus }) {
-  const ready = !!status.resolved?.configured;
-  return (
-    <div className="card-head">
-      <CreditCard size={18} className="panel-ico" aria-hidden="true" />
-      <div className="card-head__main">
-        <div className="row" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-          <h2 className="section-title-inline">Payments</h2>
-          {status.testMode && <span className="badge badge--test">Test mode</span>}
-          {ready ? (
-            <span className="status-pill status-pill--ok">
-              <span className="status-dot" aria-hidden="true" /> Ready to take payments
-            </span>
-          ) : (
-            <span className="status-pill">Not set up yet</span>
-          )}
-        </div>
-        <p className="muted" style={{ marginBlockStart: '0.35rem' }}>
-          Connect Stripe so your kiosks can take card donations.
-        </p>
-      </div>
-    </div>
+      {status.testMode && <span className="badge badge--test">Test mode</span>}
+    </p>
   );
 }
 
@@ -163,12 +134,12 @@ function ManualKeys({ status, onStatus }: { status: PaymentsStatus; onStatus: (s
   };
 
   return (
-    <div className="pay-manual glass-inset">
+    <div className="pay-manual c-card">
       <div className="field">
         <label className="label" htmlFor="pay-pk">Publishable key</label>
         <input
           id="pay-pk"
-          className="input"
+          className="c-input"
           dir="ltr"
           value={pk}
           onChange={(e) => setPk(e.target.value)}
@@ -181,7 +152,7 @@ function ManualKeys({ status, onStatus }: { status: PaymentsStatus; onStatus: (s
         <label className="label" htmlFor="pay-sk">Secret key</label>
         <input
           id="pay-sk"
-          className="input"
+          className="c-input"
           type="password"
           dir="ltr"
           value={sk}
@@ -212,7 +183,7 @@ function ManualKeys({ status, onStatus }: { status: PaymentsStatus; onStatus: (s
         </ResultLine>
       )}
       <button
-        className="btn btn--primary btn--sm"
+        className="c-btn c-btn--solid c-btn--sm"
         style={{ marginBlockStart: '0.6rem' }}
         onClick={() => void save()}
         aria-disabled={busy || undefined}
@@ -281,7 +252,7 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
             <label className="label" htmlFor="pay-acct">Choose a Stripe account</label>
             <select
               id="pay-acct"
-              className="input"
+              className="c-input"
               value={fabric.chosenId}
               aria-disabled={busy || undefined}
               onChange={(e) => void choose(e.target.value)}
@@ -316,7 +287,7 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
           </ResultLine>
           <button
             type="button"
-            className="btn btn--ghost btn--sm pay-disclose"
+            className="c-btn c-btn--quiet c-btn--sm pay-disclose"
             style={{ marginInlineEnd: '0.5rem' }}
             onClick={() => void recheck()}
             aria-disabled={busy}
@@ -334,7 +305,7 @@ function StripeAccount({ status, onStatus }: { status: PaymentsStatus; onStatus:
 
       {status.embedded && (
         <button
-          className="btn btn--ghost btn--sm pay-disclose"
+          className="c-btn c-btn--quiet c-btn--sm pay-disclose"
           onClick={() => setShowManual((v) => !v)}
           aria-expanded={showManual}
         >
@@ -381,7 +352,7 @@ function Currency({ status, onStatus }: { status: PaymentsStatus; onStatus: (s: 
       </div>
       <div className="field">
         <label className="label" htmlFor="pay-cur">Donation currency</label>
-        <select id="pay-cur" className="input" value={cur} aria-disabled={busy || undefined} onChange={(e) => void change(e.target.value)}>
+        <select id="pay-cur" className="c-input" value={cur} aria-disabled={busy || undefined} onChange={(e) => void change(e.target.value)}>
           {opts.map((c) => (
             <option key={c} value={c}>{c.toUpperCase()}</option>
           ))}
@@ -429,23 +400,33 @@ const offsetLabel = (n: number) => (n === 0 ? 'None' : `${n > 0 ? '+' : '−'}${
  *  masjid's clock: the time zone, 12/24-hour and Hijri adjustment every date on the panel, on a
  *  receipt and in the CSV is written with. */
 function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: () => Promise<void> }) {
-  const [name, setName] = useState(status.masjid.name);
-  const [addr, setAddr] = useState<MasjidAddress>(status.masjid.address);
   // `||`/`=== true`/`?? 0` rather than trusting the type: a server a release behind sends none of
   // these, and the form should still open on sensible values rather than `undefined`.
-  const [tz, setTz] = useState(status.masjid.timeZone || '');
-  const [clock24h, setClock24h] = useState(status.masjid.clock24h === true);
-  const [hijriOffset, setHijriOffset] = useState(status.masjid.hijriOffset ?? 0);
+  const [saved, setSaved] = useState(() => ({
+    name: status.masjid.name,
+    addr: status.masjid.address,
+    tz: status.masjid.timeZone || '',
+    clock24h: status.masjid.clock24h === true,
+    hijriOffset: status.masjid.hijriOffset ?? 0,
+  }));
+  const [form, setForm] = useState(saved);
+  const { name, addr, tz, clock24h, hijriOffset } = form;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Failure>(null);
   const [done, setDone] = useState(false);
+  const edit = (part: Partial<typeof form>) => {
+    setForm((f) => ({ ...f, ...part }));
+    setDone(false);
+  };
 
   const clock = useClock();
   // App.tsx saves this computer's zone as the masjid's on the very first sign-in, and that can land a
   // moment AFTER this form read the details. Adopt it, so the picker shows what is really in use —
   // and see save(), which never sends an empty zone back over it.
   useEffect(() => {
-    if (!tz && clock.timeZone) setTz(clock.timeZone);
+    if (tz || !clock.timeZone) return;
+    setForm((f) => ({ ...f, tz: clock.timeZone }));
+    setSaved((f) => ({ ...f, tz: clock.timeZone }));
   }, [clock.timeZone, tz]);
 
   // This computer's zone — only ever OFFERED (the button below), never used to format anything.
@@ -461,14 +442,7 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
   const hijriToday = hijriDate(now, draft);
 
   const os = status.masjid.inherited;
-  const editName = (v: string) => {
-    setName(v);
-    setDone(false);
-  };
-  const set = (k: keyof MasjidAddress, v: string) => {
-    setAddr((a) => ({ ...a, [k]: v }));
-    setDone(false);
-  };
+  const set = (k: keyof MasjidAddress, v: string) => edit({ addr: { ...addr, [k]: v } });
 
   const save = async () => {
     if (busy) return;
@@ -480,17 +454,19 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
       // Only a real zone is sent: '' can only mean "this form never had one", and sending it would
       // wipe a zone saved meanwhile (see the effect above).
       if (tz) patch.timeZone = tz;
-      const saved = await saveMasjid(patch);
+      const kept = await saveMasjid(patch);
       // What the SERVER kept, not what was typed — it refuses a zone it can't format in — pushed to
       // the whole panel at once, so every date on every tab re-renders in the new settings. The
       // country decides the locale ("30 Sept 2026" for GB, "Sep 30, 2026" for US).
       setClock({
-        timeZone: saved.timeZone,
-        clock24h: saved.clock24h,
-        hijriOffset: saved.hijriOffset,
-        locale: localeForCountry(saved.address?.country ?? addr.country),
+        timeZone: kept.timeZone,
+        clock24h: kept.clock24h,
+        hijriOffset: kept.hijriOffset,
+        locale: localeForCountry(kept.address?.country ?? addr.country),
       });
-      if (saved.timeZone) setTz(saved.timeZone);
+      const now = { ...form, tz: kept.timeZone || tz };
+      setForm(now);
+      setSaved(now);
       await refresh();
       setDone(true);
     } catch (e) {
@@ -501,17 +477,18 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
   };
 
   return (
-    <div className="pay-group">
+    <>
+      <div className="pay-group">
       <div className="pay-group-title">
-        <Building2 size={16} aria-hidden="true" /> Masjid details
+        <Building2 size={16} aria-hidden="true" /> Name and address
       </div>
       <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
         Your masjid’s name and address register your card reader’s location with Stripe. The clock settings below decide how every date is shown.
         {os && <OsText text=" Anything you leave blank comes from OpenMasjidOS → Settings → Masjid profile." />}
       </p>
 
-      <InheritedField id="mj-name" label="Masjid name" value={name} inherited={os?.name} onChange={editName}>
-        <input id="mj-name" className="input" value={name} onChange={(e) => editName(e.target.value)} autoComplete="organization" />
+      <InheritedField id="mj-name" label="Masjid name" value={name} inherited={os?.name} onChange={(v) => edit({ name: v })}>
+        <input id="mj-name" className="c-input" value={name} onChange={(e) => edit({ name: e.target.value })} autoComplete="organization" />
       </InheritedField>
       {os?.address && !addr.line1 && (
         <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
@@ -520,28 +497,28 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
       )}
       <div className="field">
         <label className="label" htmlFor="mj-l1">Address line 1</label>
-        <input id="mj-l1" className="input" value={addr.line1} onChange={(e) => set('line1', e.target.value)} autoComplete="address-line1" />
+        <input id="mj-l1" className="c-input" value={addr.line1} onChange={(e) => set('line1', e.target.value)} autoComplete="address-line1" />
       </div>
       <div className="field">
         <label className="label" htmlFor="mj-l2">
           Address line 2 <span className="faint">(optional)</span>
         </label>
-        <input id="mj-l2" className="input" value={addr.line2} onChange={(e) => set('line2', e.target.value)} autoComplete="address-line2" />
+        <input id="mj-l2" className="c-input" value={addr.line2} onChange={(e) => set('line2', e.target.value)} autoComplete="address-line2" />
       </div>
       <div className="grid2">
         <div className="field">
           <label className="label" htmlFor="mj-city">City</label>
-          <input id="mj-city" className="input" value={addr.city} onChange={(e) => set('city', e.target.value)} autoComplete="address-level2" />
+          <input id="mj-city" className="c-input" value={addr.city} onChange={(e) => set('city', e.target.value)} autoComplete="address-level2" />
         </div>
         <div className="field">
           <label className="label" htmlFor="mj-state">State / region</label>
-          <input id="mj-state" className="input" value={addr.state} onChange={(e) => set('state', e.target.value)} autoComplete="address-level1" />
+          <input id="mj-state" className="c-input" value={addr.state} onChange={(e) => set('state', e.target.value)} autoComplete="address-level1" />
         </div>
       </div>
       <div className="grid2">
         <div className="field">
           <label className="label" htmlFor="mj-pc">Postal code</label>
-          <input id="mj-pc" className="input" value={addr.postalCode} onChange={(e) => set('postalCode', e.target.value)} autoComplete="postal-code" />
+          <input id="mj-pc" className="c-input" value={addr.postalCode} onChange={(e) => set('postalCode', e.target.value)} autoComplete="postal-code" />
         </div>
         <div className="field">
           <label className="label" htmlFor="mj-cc">
@@ -549,7 +526,7 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
           </label>
           <input
             id="mj-cc"
-            className="input"
+            className="c-input"
             value={addr.country}
             maxLength={2}
             placeholder="US"
@@ -561,7 +538,9 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
         </div>
       </div>
 
-      <div className="pay-group-title" style={{ marginBlockStart: '0.4rem' }}>
+      </div>
+      <div className="pay-group">
+      <div className="pay-group-title">
         <CalendarClock size={16} aria-hidden="true" /> Dates and times
       </div>
 
@@ -570,13 +549,10 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
         <select
           id="mj-tz"
           ref={tzRef}
-          className="input"
+          className="c-input"
           value={tz}
           aria-describedby="mj-tz-hint"
-          onChange={(e) => {
-            setTz(e.target.value);
-            setDone(false);
-          }}
+          onChange={(e) => edit({ tz: e.target.value })}
         >
           {/* Only while nothing is set yet, and not choosable: an empty zone is never saved. */}
           {!tz && (
@@ -595,11 +571,10 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
           <button
             key={words}
             type="button"
-            className="btn btn--ghost btn--sm"
+            className="c-btn c-btn--quiet c-btn--sm"
             style={{ alignSelf: 'flex-start' }}
             onClick={() => {
-              setTz(zone);
-              setDone(false);
+              edit({ tz: zone });
               // This button disappears once its zone is chosen, which would drop focus to the page;
               // the picker now showing that zone is where a keyboard user expects to be.
               tzRef.current?.focus();
@@ -617,17 +592,13 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
         <span className="label" id="mj-clock-label">Clock</span>
         {/* Two pressed/not-pressed buttons in a group rather than a tablist: there is no panel to
             switch between, so the tab keyboard model would promise something that isn't there. */}
-        <div className="seg" role="group" aria-labelledby="mj-clock-label" style={{ marginBlockEnd: 0, alignSelf: 'flex-start' }}>
+        <div className="c-seg" role="group" aria-labelledby="mj-clock-label" style={{ marginBlockEnd: 0, alignSelf: 'flex-start' }}>
           {[false, true].map((h24) => (
             <button
               key={h24 ? '24' : '12'}
               type="button"
-              className={`seg__opt${clock24h === h24 ? ' seg__opt--on' : ''}`}
               aria-pressed={clock24h === h24}
-              onClick={() => {
-                setClock24h(h24);
-                setDone(false);
-              }}
+              onClick={() => edit({ clock24h: h24 })}
             >
               {/* One flex item: loose text beside the span would swap round under dir=rtl. */}
               <span>
@@ -642,13 +613,10 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
         <label className="label" htmlFor="mj-hijri">Hijri date adjustment</label>
         <select
           id="mj-hijri"
-          className="input"
+          className="c-input"
           value={hijriOffset}
           aria-describedby="mj-hijri-hint"
-          onChange={(e) => {
-            setHijriOffset(Number(e.target.value));
-            setDone(false);
-          }}
+          onChange={(e) => edit({ hijriOffset: Number(e.target.value) })}
         >
           {HIJRI_OFFSETS.map((n) => (
             <option key={n} value={n}>{offsetLabel(n)}</option>
@@ -663,14 +631,19 @@ function MasjidDetails({ status, refresh }: { status: PaymentsStatus; refresh: (
         Dates will look like this: <span className="muted">{formatDateTime(now, draft)}</span>
       </p>
 
-      <FailureLine failure={err} />
-      <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap', marginBlockStart: '0.6rem' }}>
-        <button className="btn btn--primary btn--sm" onClick={() => void save()} aria-disabled={busy || undefined}>
-          {busy ? 'Saving…' : 'Save details'}
-        </button>
-        <SavedNote show={done} />
       </div>
-    </div>
+      <SaveBar
+        dirty={JSON.stringify(form) !== JSON.stringify(saved)}
+        saving={busy}
+        onSave={() => void save()}
+        onUndo={() => {
+          setForm(saved);
+          setErr(null);
+        }}
+      >
+        {err ? <FailureLine failure={err} /> : done && <ResultLine ok>Saved.</ResultLine>}
+      </SaveBar>
+    </>
   );
 }
 
@@ -753,19 +726,19 @@ function ReaderLocation({ status, refresh }: { status: PaymentsStatus; refresh: 
         {/* `disabled` only for the standing reason (no address yet), which the hint below explains;
             while a request runs it is aria-disabled so the button pressed keeps focus. */}
         <button
-          className="btn btn--primary btn--sm"
+          className="c-btn c-btn--solid c-btn--sm"
           onClick={() => void create()}
           disabled={!canCreate}
           aria-disabled={busy !== null || undefined}
         >
           {busy === 'create' ? 'Creating…' : 'Create location'}
         </button>
-        <button className="btn btn--ghost btn--sm" onClick={() => void loadExisting()} aria-disabled={busy !== null || undefined}>
+        <button className="c-btn c-btn--quiet c-btn--sm" onClick={() => void loadExisting()} aria-disabled={busy !== null || undefined}>
           {busy === 'list' ? 'Loading…' : 'Use existing'}
         </button>
       </div>
       {!canCreate && (
-        <p className="hint" style={{ marginBlockStart: '0.5rem' }}>Save your masjid’s address (line 1 and country) above first.</p>
+        <p className="hint" style={{ marginBlockStart: '0.5rem' }}>Save your masjid’s address (line 1 and country) in <a href="#settings/masjid">Masjid details</a> first.</p>
       )}
 
       {existing && (
@@ -774,7 +747,7 @@ function ReaderLocation({ status, refresh }: { status: PaymentsStatus; refresh: 
           {existing.length ? (
             <select
               id="loc-pick"
-              className="input"
+              className="c-input"
               value={pick}
               aria-disabled={busy === 'choose' || undefined}
               onChange={(e) => void choose(e.target.value)}
@@ -822,7 +795,7 @@ function TestConnection() {
       <p className="hint" style={{ marginBlockEnd: '0.7rem' }}>
         Checks that Stripe accepts your account and that your card reader will be able to connect.
       </p>
-      <button className="btn btn--ghost btn--sm" onClick={() => void run()} aria-disabled={busy || undefined}>
+      <button className="c-btn c-btn--quiet c-btn--sm" onClick={() => void run()} aria-disabled={busy || undefined}>
         {busy ? (
           <>
             <Loader2 size={15} className="spin" aria-hidden="true" /> Checking…
@@ -845,10 +818,8 @@ function TestConnection() {
   );
 }
 
-/** The Payments card for the Settings tab: loads status once, then renders the setup
- *  groups. Sub-sections that return a fresh status update it directly; those that don't
- *  refetch via `load`. */
-export function PaymentsSection() {
+/** Both pages read the same answer. Parts that get a fresh one back hand it on; the others ask again. */
+function PaymentsPage({ children }: { children: (status: PaymentsStatus, setStatus: (s: PaymentsStatus) => void, load: () => Promise<void>) => ReactNode }) {
   const [status, setStatus] = useState<PaymentsStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<Failure>(null);
@@ -863,59 +834,46 @@ export function PaymentsSection() {
       setLoading(false);
     }
   }, []);
-
   useEffect(() => {
     void load();
   }, [load]);
 
-  if (loading) {
-    return (
-      <section className="glass panel" aria-busy="true">
-        <div className="card-head">
-          <CreditCard size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Payments</h2>
-          </div>
-        </div>
-        {/* Shaped like the account picker, the currency and the first address fields. */}
-        <Skeleton rows={4} height="2.3rem" label="Loading your Stripe setup…" widths={['100%', '60%', '100%', '100%']} />
-      </section>
-    );
-  }
-
-  if (!status) {
-    return (
-      <section className="glass panel">
-        <div className="card-head">
-          <CreditCard size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Payments</h2>
-            <p className="muted">We couldn't load your payment settings.</p>
-          </div>
-        </div>
-        <FailureLine failure={err} />
-        <button
-          className="btn btn--ghost btn--sm"
-          style={{ marginBlockStart: '0.6rem' }}
-          onClick={() => {
-            setLoading(true);
-            void load();
-          }}
-        >
-          Try again
-        </button>
-      </section>
-    );
-  }
-
+  if (status) return <>{children(status, setStatus, load)}</>;
+  if (loading) return <Skeleton rows={4} height="2.3rem" label="Loading these settings…" widths={['100%', '60%', '100%', '100%']} />;
   return (
-    <section className="glass panel">
-      <Header status={status} />
-      <StripeAccount status={status} onStatus={setStatus} />
-      <Currency status={status} onStatus={setStatus} />
-      <MasjidDetails status={status} refresh={load} />
-      <ReaderLocation status={status} refresh={load} />
-      <TestConnection />
-    </section>
+    <>
+      <p>We couldn’t load these settings.</p>
+      <FailureLine failure={err} />
+      <button
+        className="c-btn c-btn--quiet c-btn--sm"
+        style={{ marginBlockStart: '0.6rem' }}
+        onClick={() => {
+          setLoading(true);
+          void load();
+        }}
+      >
+        Try again
+      </button>
+    </>
   );
+}
+
+export function PaymentsSection() {
+  return (
+    <PaymentsPage>
+      {(status, setStatus, load) => (
+        <>
+          <Readiness status={status} />
+          <StripeAccount status={status} onStatus={setStatus} />
+          <Currency status={status} onStatus={setStatus} />
+          <ReaderLocation status={status} refresh={load} />
+          <TestConnection />
+        </>
+      )}
+    </PaymentsPage>
+  );
+}
+
+export function MasjidSection() {
+  return <PaymentsPage>{(status, _set, load) => <MasjidDetails status={status} refresh={load} />}</PaymentsPage>;
 }

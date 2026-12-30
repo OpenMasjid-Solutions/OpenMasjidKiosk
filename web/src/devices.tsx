@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 OpenMasjid-Solutions
 
-/** The Kiosks (fleet) screen for the admin panel. A volunteer pairs a tablet by generating
- *  a short code, then sees each kiosk's live status (online, reader, app version),
- *  renames or removes them, flashes one to spot it, reads its recent activity, and sets the
- *  PIN staff use to leave the giving screen. Polls every ~10s. Every call fails soft to a
- *  friendly inline message — the page never crashes. Matches the admin design language
- *  (glass cards, tokens, RTL-safe logical spacing, reduced-motion respected).
+/** The Kiosks (fleet) page. A volunteer pairs a tablet by generating a short code, then sees each kiosk's
+ *  live status in the list, and in its side panel flashes it to spot it, reads its recent activity,
+ *  renames, turns or removes it. The PIN staff use to leave the giving screen is a panel here too. Polls
+ *  every ~10s. Every call fails soft to a friendly inline message — the page never crashes.
  *
  *  The server address box lives in serverAddress.tsx, because the public /new page shows it too
  *  and must not load this whole screen to do so. */
@@ -17,25 +15,22 @@ import {
   useRef,
   useState,
   type MouseEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import {
   Download,
   Globe,
+  LayoutList,
   Loader2,
-  Lock,
   MonitorSmartphone,
   MonitorUp,
   OctagonAlert,
-  Pencil,
   Plus,
   ScrollText,
-  Smartphone,
+  SlidersHorizontal,
   Trash2,
   TriangleAlert,
   Wifi,
-  X,
   Zap,
 } from 'lucide-react';
 import {
@@ -67,15 +62,14 @@ import {
 } from './api';
 import { BASE, withBase } from './base';
 import { versionNewer } from './changelog';
+import { DataTable, Facts, Page, Panel, type Column } from './console';
 import { DEFAULT_CAMPAIGN_ACCENT } from './contrast';
 import { formatDate, formatDateTime, relativeTime } from './dates';
-import { bringIntoView } from './jump';
-import { Modal } from './modal';
 import { OsText } from './osLink';
 import { RemoteScreenModal } from './remoteScreen';
 import type { Ready } from './routes';
 import { CopyableAddress, ServerAddress } from './serverAddress';
-import { figures, ResultLine, Skeleton, Toggle, useClock } from './ui';
+import { figures, ResultLine, Skeleton, Toggle, useClock, useReturnFocus } from './ui';
 
 /** Which campaigns a given kiosk is currently showing — mirrors the server's getKioskConfig filter: the
  *  main campaign always shows; others show when live AND targeted at all kiosks ([]) or this device. */
@@ -117,6 +111,8 @@ function readerLabel(s: string): string {
   const key = (s || '').toLowerCase();
   return own(map, key) ? map[key] : s.replace(/_/g, ' ');
 }
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** A key of THIS table, not of every object: the status and event strings come from the tablet, and
  *  a plain `map[s]` hands back Object.prototype for "__proto__" — an object React refuses to render,
@@ -213,38 +209,22 @@ function eventWords(event: string, level: DeviceLog['level']): string {
   if (event === 'reader_update_finished' && level === 'error') return 'Card reader update didn’t finish';
   if (own(EVENT_WORDS, event)) return EVENT_WORDS[event];
   const words = event.replace(/_/g, ' ').trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : 'Unnamed event';
+  return words ? sentence(words) : 'Unnamed event';
 }
 
 // ── Add a kiosk ────────────────────────────────────────────────────────────────
-function AddKiosk({ jump }: { jump: KioskJump }) {
-  const [mode, setMode] = useState<'local' | 'remote'>('local');
-  // From a jump link. The button is only given focus: making a code is for whoever presses it.
-  useEffect(() => {
-    if (!jump.remote && jump.ready !== 'pair') return;
-    setMode(jump.remote ? 'remote' : 'local');
-    return bringIntoView(
-      () => document.getElementById('add-kiosk'),
-      (el) => (jump.remote ? el : el.querySelector<HTMLElement>('[data-add-kiosk]') ?? el),
-    );
-  }, [jump]);
+function AddKiosk({ remote }: { /** A link asked for the "another site" half. */ remote: boolean }) {
+  const [mode, setMode] = useState<'local' | 'remote'>(remote ? 'remote' : 'local');
   return (
-    <section className="glass panel jump-target" id="add-kiosk" tabIndex={-1} aria-label="Add a kiosk">
-      <div className="card-head">
-        <Smartphone size={18} className="panel-ico" aria-hidden="true" />
-        <div className="card-head__main">
-          <h2 className="section-title-inline">Add a kiosk</h2>
-          <p className="muted">Link a tablet on this network, or a tablet at another site over the internet.</p>
-        </div>
-      </div>
+    <>
+      <p className="muted">Link a tablet on this network, or a tablet at another site over the internet.</p>
 
       {/* Two pressed-or-not buttons, not tabs: this used to claim role="tablist", which promises
           arrow keys, a roving tab stop and a tabpanel — none of which it had (spec §7). */}
-      <div className="seg" role="group" aria-label="Where is the tablet?">
+      <div className="c-seg" role="group" aria-label="Where is the tablet?">
         <button
           type="button"
           aria-pressed={mode === 'local'}
-          className={`seg__opt${mode === 'local' ? ' seg__opt--on' : ''}`}
           onClick={() => setMode('local')}
         >
           <Wifi size={15} aria-hidden="true" /> On this network
@@ -252,7 +232,6 @@ function AddKiosk({ jump }: { jump: KioskJump }) {
         <button
           type="button"
           aria-pressed={mode === 'remote'}
-          className={`seg__opt${mode === 'remote' ? ' seg__opt--on' : ''}`}
           onClick={() => setMode('remote')}
         >
           <Globe size={15} aria-hidden="true" /> Remote (another site)
@@ -260,7 +239,7 @@ function AddKiosk({ jump }: { jump: KioskJump }) {
       </div>
 
       {mode === 'local' ? <LocalAdopt /> : <RemoteAdopt />}
-    </section>
+    </>
   );
 }
 
@@ -285,7 +264,7 @@ function LocalAdopt() {
   };
   return (
     <>
-      <p className="muted" style={{ lineHeight: 1.55, marginBlockEnd: '0.9rem' }}>
+      <p>
         First install the app from the{' '}
         <a href={withBase('/new')} onClick={goNew}>
           setup page
@@ -310,7 +289,7 @@ function LocalAdopt() {
       {pair ? (
         <PairCodeDisplay pair={pair} onNew={() => void generate()} busy={busy} />
       ) : (
-        <button data-add-kiosk className="btn btn--primary" onClick={() => void generate()} aria-disabled={busy}>
+        <button data-add-kiosk className="c-btn c-btn--solid" onClick={() => void generate()} aria-disabled={busy}>
           {busy ? (
             <>
               <Loader2 size={16} className="spin" aria-hidden="true" /> Preparing…
@@ -408,7 +387,7 @@ function RemoteAdopt() {
     body = loadErr ? (
       <>
         <p className="hint">We couldn’t check remote access just now. {loadErr}</p>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={() => void recheck()} aria-disabled={checking}>
+        <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => void recheck()} aria-disabled={checking}>
           {checking ? 'Checking…' : 'Try again'}
         </button>
       </>
@@ -425,7 +404,7 @@ function RemoteAdopt() {
         <p className="muted" style={{ maxWidth: '32rem', lineHeight: 1.55 }}>
           <OsText text="To pair a tablet at another site, first turn it on in OpenMasjidOS → Settings → Remote access, and switch it on for OpenMasjid Kiosk there. Then check again here — the internet address to type on the tablet will appear." />
         </p>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={() => void recheck()} aria-disabled={checking}>
+        <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => void recheck()} aria-disabled={checking}>
           {checking ? 'Checking…' : 'Check again'}
         </button>
       </div>
@@ -463,7 +442,7 @@ function RemoteAdopt() {
             {pair ? (
               <PairCodeDisplay pair={pair} onNew={() => void generate()} busy={busy} />
             ) : (
-              <button className="btn btn--primary" onClick={() => void generate()} aria-disabled={busy}>
+              <button className="c-btn c-btn--solid" onClick={() => void generate()} aria-disabled={busy}>
                 {busy ? (
                   <>
                     <Loader2 size={16} className="spin" aria-hidden="true" /> Preparing…
@@ -525,7 +504,7 @@ function PairCodeDisplay({ pair, onNew, busy }: { pair: PairCode; onNew: () => v
       {expired ? (
         <>
           <p className="hint">This code has expired. Make a new one to try again.</p>
-          <button className="btn btn--primary btn--sm" onClick={onNew} aria-disabled={busy}>
+          <button className="c-btn c-btn--solid c-btn--sm" onClick={onNew} aria-disabled={busy}>
             {busy ? 'Preparing…' : 'Make a new code'}
           </button>
         </>
@@ -541,335 +520,170 @@ function PairCodeDisplay({ pair, onNew, busy }: { pair: PairCode; onNew: () => v
   );
 }
 
-// ── Your kiosks (the fleet) ─────────────────────────────────────────────────────
-function DeviceList({
-  devices,
-  foundId,
-  campaigns,
-  serverVersion,
-  remoteAllowed,
-  onChange,
-  onRemoved,
-}: {
-  devices: Device[];
-  /** The kiosk a jump link named. */
-  foundId: string;
-  campaigns: Campaign[];
-  serverVersion: string;
-  remoteAllowed: boolean;
-  onChange: () => void;
-  onRemoved: (name: string) => void;
-}) {
-  if (!devices.length) {
-    return (
-      <div className="empty-state">
-        <div className="empty-emblem" aria-hidden="true">
-          <MonitorSmartphone size={26} />
-        </div>
-        <p className="empty-title">No kiosks paired yet</p>
-        <p className="muted">When you pair a tablet it will show up here with its status, reader and app version.</p>
-      </div>
-    );
-  }
+// ── One kiosk, in its panel ─────────────────────────────────────────────────────
+const outdated = (device: Device, serverVersion: string): boolean => {
+  const outOfDate = !!serverVersion && !!device.appVersion && versionNewer(serverVersion, device.appVersion);
+  return outOfDate;
+};
+
+/** "Online", or how long since it wasn't. */
+function Seen({ device }: { device: Device }) {
+  const clock = useClock();
+  const ago = relativeTime(device.lastSeen);
+  if (device.online) return <>Online</>;
+  if (!ago) return <>Hasn’t checked in (a volunteer’s phone never does)</>;
   return (
-    <div className="stack">
-      {devices.map((d) => (
-        <DeviceRow
-          key={d.id}
-          device={d}
-          found={d.id === foundId}
-          campaigns={campaigns}
-          serverVersion={serverVersion}
-          remoteAllowed={remoteAllowed}
-          onChange={onChange}
-          onRemoved={onRemoved}
-        />
-      ))}
-    </div>
+    <span>
+      Offline · last seen{' '}
+      <time dateTime={device.lastSeen} title={formatDateTime(device.lastSeen, clock)}>
+        {figures(ago)}
+      </time>
+    </span>
   );
 }
 
-function DeviceRow({
-  device,
-  found,
-  campaigns,
-  serverVersion,
-  remoteAllowed,
-  onChange,
-  onRemoved,
-}: {
+function OverviewTab({ device, campaigns, serverVersion, remoteAllowed, onChange, onScreen }: {
   device: Device;
-  found: boolean;
   campaigns: Campaign[];
   serverVersion: string;
   remoteAllowed: boolean;
   onChange: () => void;
-  onRemoved: (name: string) => void;
+  onScreen: () => void;
 }) {
   const clock = useClock();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(device.name);
-  const [room, setRoom] = useState(device.room);
-  const [savingName, setSavingName] = useState(false);
-  const [busy, setBusy] = useState<'identify' | 'update' | 'remove' | null>(null);
-  const [confirming, setConfirming] = useState(false);
-  const [showLogs, setShowLogs] = useState(false);
+  const [busy, setBusy] = useState<'identify' | 'update' | null>(null);
   const [showUpdateHelp, setShowUpdateHelp] = useState(false);
-  const [showScreen, setShowScreen] = useState(false);
   const [showScreenHelp, setShowScreenHelp] = useState(false);
   const [note, setNote] = useState('');
   const [err, setErr] = useState('');
-  const confirmHintId = useId();
-
-  // Renaming and removing both swap the pressed button for another stage (a text box, a Yes/Cancel
-  // pair), and swap back. Without this, focus goes down with the button that disappeared and lands
-  // on <body> (spec §7). Set just before the swap back; acted on once it has rendered.
-  const nameBtnRef = useRef<HTMLButtonElement>(null);
-  const removeBtnRef = useRef<HTMLButtonElement>(null);
-  const refocus = useRef<'name' | 'remove' | null>(null);
-  useEffect(() => {
-    const target = refocus.current;
-    if (!target) return;
-    refocus.current = null;
-    (target === 'name' ? nameBtnRef : removeBtnRef).current?.focus();
-  }, [editing, confirming]);
 
   const screenReady = device.remoteScreen === 'ready';
-  const outOfDate = !!serverVersion && !!device.appVersion && versionNewer(serverVersion, device.appVersion);
+  const outOfDate = outdated(device, serverVersion);
   const updatable = device.isDeviceOwner !== null;
   const updating = !!device.update && UPDATE_UNDER_WAY.includes(device.update);
   const shown = campaignsForDevice(campaigns, device.id);
-  // Removing this kiosk leaves these aimed at no kiosk, which means every kiosk (server revokeDevice).
-  const onlyHere = campaigns.filter((c) => !c.isMain && c.deviceIds.length === 1 && c.deviceIds[0] === device.id);
-  const lastSeen = relativeTime(device.lastSeen);
-  const pairedOn = formatDate(device.createdAt, clock);
 
-  const cancelEdit = () => {
-    refocus.current = 'name';
-    setEditing(false);
-  };
-
-  const saveName = async () => {
-    if (savingName) return;
-    const next = name.trim() || device.name; // a kiosk keeps its name; a room can be cleared
-    const nextRoom = room.trim();
-    if (next === device.name && nextRoom === device.room) return cancelEdit();
-    setErr('');
-    setSavingName(true);
-    try {
-      await renameDevice(device.id, next, nextRoom);
-      refocus.current = 'name';
-      setEditing(false);
-      onChange();
-    } catch (e) {
-      setErr(errorText(e));
-    } finally {
-      setSavingName(false);
-    }
-  };
-
-  const changeOrientation = async (orientation: DeviceOrientation) => {
-    setErr('');
-    try {
-      await setDeviceOrientation(device.id, orientation);
-      onChange();
-    } catch (e) {
-      setErr(errorText(e));
-    }
-  };
-
-  const changeNfcSide = async (nfcSide: DeviceNfcSide) => {
-    setErr('');
-    try {
-      await setDeviceNfcSide(device.id, nfcSide);
-      onChange();
-    } catch (e) {
-      setErr(errorText(e));
-    }
-  };
-
-  const identify = async () => {
+  const act = async (what: 'identify' | 'update', call: () => Promise<unknown>, done: () => void) => {
     if (busy) return;
     setErr('');
     setNote('');
-    setBusy('identify');
+    setBusy(what);
     try {
-      await identifyDevice(device.id);
-      // The server only raises a flag; the kiosk sees it on its next check-in (about every 10 s).
-      // So this says what we did, not what the kiosk has done — nobody here watched it flash.
-      setNote('Asked the kiosk to flash — it should within about 10 seconds.');
+      await call();
+      done();
     } catch (e) {
       setErr(errorText(e));
     } finally {
       setBusy(null);
     }
   };
-
-  const update = async () => {
-    if (busy || updating) return;
-    setErr('');
-    setNote('');
-    setBusy('update');
-    try {
-      await updateDevice(device.id);
-      onChange();
-    } catch (e) {
-      setErr(errorText(e));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const remove = async () => {
-    if (busy) return;
-    setErr('');
-    setBusy('remove');
-    try {
-      await revokeDevice(device.id);
-      onRemoved(device.name); // this row unmounts on the refreshed list
-    } catch (e) {
-      setErr(errorText(e));
-      setBusy(null);
-      refocus.current = 'remove';
-      setConfirming(false);
-    }
-  };
+  // The server only raises a flag; the kiosk sees it on its next check-in (about every 10 s).
+  // So this says what we did, not what the kiosk has done — nobody here watched it flash.
+  const identify = () => act('identify', () => identifyDevice(device.id), () => setNote('Asked the kiosk to flash — it should within about 10 seconds.'));
+  const update = () => (updating ? undefined : act('update', () => updateDevice(device.id), onChange));
 
   return (
-    <div
-      className={`device-row glass-inset jump-target${found ? ' device-row--found' : ''}`}
-      id={`kiosk-${device.id}`}
-      tabIndex={-1}
-      role="group"
-      aria-label={device.name || 'Unnamed kiosk'}
-    >
-      <div className="device-row__head">
-        <span className={`status-dot${device.online ? '' : ' status-dot--idle'}`} aria-hidden="true" />
-        <div className="device-row__id">
-          {editing ? (
-            <div className="row" style={{ gap: '0.4rem', flexWrap: 'wrap' }}>
-              <input
-                className="input device-name-input"
-                value={name}
-                autoFocus
-                aria-label="Kiosk name"
-                onChange={(e) => setName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void saveName();
-                  if (e.key === 'Escape') cancelEdit();
-                }}
-              />
-              <input
-                className="input device-name-input"
-                value={room}
-                maxLength={80}
-                placeholder="Room (optional)"
-                aria-label="Room (optional)"
-                onChange={(e) => setRoom(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void saveName();
-                  if (e.key === 'Escape') cancelEdit();
-                }}
-              />
-              <button className="btn btn--primary btn--sm" onClick={() => void saveName()} aria-disabled={savingName}>
-                {savingName ? 'Saving…' : 'Save'}
-              </button>
-              <button
-                className="btn btn--ghost btn--sm"
-                onClick={() => {
-                  if (!savingName) cancelEdit();
-                }}
-                aria-disabled={savingName}
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              ref={nameBtnRef}
-              className="device-name"
-              // From the name as it is NOW: renamed elsewhere since this card mounted, the box opened on
-              // the old name, and pressing Enter quietly put it back.
-              onClick={() => {
-                setName(device.name);
-                setRoom(device.room);
-                setEditing(true);
-              }}
-              title="Change the name or room"
-            >
-              {device.name || 'Unnamed kiosk'} <Pencil size={13} aria-hidden="true" />
-            </button>
-          )}
-          <span className="device-sub muted">
-            {device.room && <>{device.room} · </>}
-            {device.online ? (
-              'Online'
-            ) : lastSeen ? (
-              <>
-                Offline · last seen{' '}
-                <time dateTime={device.lastSeen} title={formatDateTime(device.lastSeen, clock)}>
-                  {figures(lastSeen)}
-                </time>
-              </>
-            ) : (
-              'Hasn’t checked in (a volunteer’s phone never does)'
-            )}
-            {pairedOn && <> · paired on {figures(pairedOn)}</>}
-          </span>
-        </div>
-      </div>
-
-      <div className="device-meta">
-        {/* Battery / charging removed: kiosk tablets are wall-powered, so it's just noise (and many
-            report "not charging" at 100% while plugged in). Reader + app version are what matter. */}
-        <span className="status-pill">Reader: {readerLabel(device.readerStatus)}</span>
-        <span className="status-pill">App v{device.appVersion || '—'}</span>
-        <label className="device-orient" title="Rotate this kiosk's screen. Pick whichever angle looks upright on your mount.">
-          Rotate screen:
-          <select
-            className="device-orient-select"
-            value={device.orientation || '0'}
-            onChange={(e) => void changeOrientation(e.target.value as DeviceOrientation)}
-          >
-            <option value="0">Default (0°)</option>
-            <option value="90">90° ↻</option>
-            <option value="180">180°</option>
-            <option value="270">270° (−90°) ↺</option>
-          </select>
-        </label>
-        {/* Left and right here are PHYSICAL — where the reader is bolted to the wall, as the donor
-            faces it — so these labels and arrows deliberately do not mirror under a right-to-left
-            layout. The tablet draws its hint with absolute alignment for the same reason. */}
-        <label className="device-orient" title="Which side of the giving screen the card reader sits on, as the donor sees it. The kiosk points donors to it during payment — arrows march sideways for left/right, and up/down for top/bottom (usually what a portrait-mounted tablet needs).">
-          Reader side:
-          <select
-            className="device-orient-select"
-            value={device.nfcSide || 'off'}
-            onChange={(e) => void changeNfcSide(e.target.value as DeviceNfcSide)}
-          >
-            <option value="off">No hint</option>
-            <option value="left">Left ←</option>
-            <option value="right">Right →</option>
-            <option value="top">Top ↑</option>
-            <option value="bottom">Bottom ↓</option>
-          </select>
-        </label>
-        {outOfDate && (
+    <>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <button
+          data-identify
+          className="c-btn"
+          onClick={() => void identify()}
+          disabled={!device.online}
+          aria-disabled={busy !== null}
+          title={device.online ? 'Flash this kiosk so you can find it' : 'Only works while the kiosk is online'}
+        >
+          <Zap className="c-icon" aria-hidden="true" /> Identify
+        </button>
+        {remoteAllowed && (
           <button
-            type="button"
-            className="status-pill device-warn"
-            onClick={() => setShowUpdateHelp((v) => !v)}
-            aria-expanded={showUpdateHelp}
-            title={`Latest is v${serverVersion}. Click for how to update this kiosk.`}
+            className="c-btn c-btn--quiet"
+            onClick={() => (screenReady ? onScreen() : setShowScreenHelp((v) => !v))}
+            disabled={!device.online}
+            aria-expanded={screenReady ? undefined : showScreenHelp}
+            title={device.online ? 'See and control this kiosk’s screen' : 'Only works while the kiosk is online'}
           >
-            <span className="status-dot status-dot--warn" aria-hidden="true" /> Update available (v{serverVersion})
+            <MonitorUp className="c-icon" aria-hidden="true" /> View screen
+          </button>
+        )}
+        {outOfDate && device.online && (
+          <button
+            className="c-btn c-btn--quiet"
+            onClick={() => (updatable ? void update() : setShowUpdateHelp((v) => !v))}
+            aria-disabled={busy !== null || updating}
+            aria-expanded={updatable ? undefined : showUpdateHelp}
+          >
+            <Download className="c-icon" aria-hidden="true" /> Update tablet
           </button>
         )}
       </div>
 
+      {note && (
+        <ResultLine ok tone="info">
+          {note}
+        </ResultLine>
+      )}
+      {err && <ResultLine ok={false}>{err}</ResultLine>}
+      {remoteAllowed && !screenReady && showScreenHelp && <RemoteScreenHelp why={device.remoteScreen} />}
+
+      {outOfDate && device.online && updatable && !device.update && (
+        <p className="hint">
+          {device.isDeviceOwner
+            ? 'Update tablet installs the new app by itself, once nobody is using the kiosk. The kiosk is back in a minute or two.'
+            : `Update tablet opens Android’s Update prompt on the tablet, once nobody is using the kiosk. Someone then has to tap Update there${remoteAllowed && screenReady ? ', or from here with View screen' : ''}.`}
+        </p>
+      )}
+      {outOfDate && device.update && (
+        <UpdateProgress state={device.update} onOpenScreen={remoteAllowed && screenReady && device.online ? onScreen : null} />
+      )}
+      {device.playProtect === 'on' && (
+        <p className="note-amber">
+          Play Protect is on — sideloaded updates may be blocked. Turn it off in Kiosk Settings → Permissions.
+        </p>
+      )}
+
+      <Facts
+        rows={[
+          {
+            k: 'Status',
+            v: (
+              <span className="c-status">
+                <i className={`c-dot${device.online ? ' c-dot--ok' : ''}`} aria-hidden="true" />
+                <Seen device={device} />
+              </span>
+            ),
+          },
+          { k: 'Room', v: device.room || '—' },
+          { k: 'Card reader', v: sentence(readerLabel(device.readerStatus)) },
+          { k: 'App', v: device.appVersion ? `v${device.appVersion}` : '—' },
+          { k: 'Paired on', v: formatDate(device.createdAt, clock) || '—' },
+        ]}
+      />
+      {outOfDate && (
+        <div>
+          <button type="button" className="c-link text-warn" onClick={() => setShowUpdateHelp((v) => !v)} aria-expanded={showUpdateHelp}>
+            Update available (v{serverVersion}). How to update at the tablet
+          </button>
+          {showUpdateHelp && (
+            <div className="update-help">
+              <p className="hint" style={{ marginBlockEnd: '0.5rem' }}>
+                This kiosk is on <strong>v{device.appVersion}</strong>; the latest is <strong>v{serverVersion}</strong>. The app
+                updates itself from this server. To start it <strong>at the tablet</strong>:
+              </p>
+              <ol className="update-steps">
+                <li>On the tablet, tap the giving screen <strong>10 times quickly</strong> (anywhere on the background), then enter the kiosk PIN.</li>
+                <li>Open <strong>App &amp; tablet</strong> and tap <strong>Update app</strong>. It downloads the new version from this server and hands it straight to Android — no browser.</li>
+                <li>Tap <strong>Update</strong> when Android asks. The first time, it will also ask you to allow this app to install apps; the <strong>Permissions</strong> tab on that same screen has a button for it. A fully locked tablet installs without asking.</li>
+                <li>The kiosk relaunches on the new version and re-locks itself automatically.</li>
+              </ol>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Which campaigns this kiosk is showing right now (set per appeal in Appeals → Kiosks). */}
-      <div className="device-campaigns">
-        <span className="device-campaigns__label">Showing:</span>
+      <h3 className="list-title">Showing</h3>
+      <div className="device-pick" style={{ marginBlockStart: 0 }}>
         {campaigns.length === 0 ? (
           <span className="faint">—</span>
         ) : shown.length === 0 ? (
@@ -891,130 +705,167 @@ function DeviceRow({
           ))
         )}
       </div>
+    </>
+  );
+}
 
-      <div className="device-actions">
-        <button
-          data-identify
-          className="btn btn--ghost btn--sm"
-          onClick={() => void identify()}
-          disabled={!device.online}
-          aria-disabled={busy !== null}
-          title={device.online ? 'Flash this kiosk so you can find it' : 'Only works while the kiosk is online'}
-        >
-          <Zap size={14} aria-hidden="true" /> Identify
+function SettingsTab({ device, campaigns, onChange, onRemoved }: {
+  device: Device;
+  campaigns: Campaign[];
+  onChange: () => void;
+  onRemoved: (name: string) => void;
+}) {
+  const [name, setName] = useState(device.name);
+  const [room, setRoom] = useState(device.room);
+  const [busy, setBusy] = useState<'name' | 'remove' | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [err, setErr] = useState('');
+  const confirmHintId = useId();
+  const removeBtn = useReturnFocus(confirming);
+  // Removing this kiosk leaves these aimed at no kiosk, which means every kiosk (server revokeDevice).
+  const onlyHere = campaigns.filter((c) => !c.isMain && c.deviceIds.length === 1 && c.deviceIds[0] === device.id);
+
+  const nextName = name.trim() || device.name; // a kiosk keeps its name; a room can be cleared
+  const nextRoom = room.trim();
+  const changed = nextName !== device.name || nextRoom !== device.room;
+
+  const saveName = async () => {
+    if (busy || !changed) return;
+    setErr('');
+    setSaved(false);
+    setBusy('name');
+    try {
+      await renameDevice(device.id, nextName, nextRoom);
+      setSaved(true);
+      onChange();
+    } catch (e) {
+      setErr(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const change = async (call: Promise<unknown>) => {
+    setErr('');
+    try {
+      await call;
+      onChange();
+    } catch (e) {
+      setErr(errorText(e));
+    }
+  };
+
+  const remove = async () => {
+    if (busy) return;
+    setErr('');
+    setBusy('remove');
+    try {
+      await revokeDevice(device.id);
+      onRemoved(device.name);
+    } catch (e) {
+      setErr(errorText(e));
+      setBusy(null);
+      setConfirming(false);
+    }
+  };
+
+  return (
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void saveName();
+        }}
+      >
+        <div className="field">
+          <label className="label" htmlFor="kiosk-name">Kiosk name</label>
+          <input id="kiosk-name" className="c-input" value={name} onChange={(e) => { setName(e.target.value); setSaved(false); }} />
+        </div>
+        <div className="field">
+          <label className="label" htmlFor="kiosk-room">Room <span className="faint">(optional)</span></label>
+          <input id="kiosk-room" className="c-input" value={room} maxLength={80} onChange={(e) => { setRoom(e.target.value); setSaved(false); }} />
+        </div>
+        <button type="submit" className="c-btn c-btn--solid" aria-disabled={busy !== null || !changed}>
+          {busy === 'name' ? 'Saving…' : 'Save'}
         </button>
-        <button className="btn btn--ghost btn--sm" onClick={() => setShowLogs(true)}>
-          <ScrollText size={14} aria-hidden="true" /> Logs
-        </button>
-        {remoteAllowed && (
-          <button
-            className="btn btn--ghost btn--sm"
-            onClick={() => (screenReady ? setShowScreen(true) : setShowScreenHelp((v) => !v))}
-            disabled={!device.online}
-            aria-expanded={screenReady ? undefined : showScreenHelp}
-            title={device.online ? 'See and control this kiosk’s screen' : 'Only works while the kiosk is online'}
+        {saved && <ResultLine ok>Saved.</ResultLine>}
+      </form>
+      {err && <ResultLine ok={false}>{err}</ResultLine>}
+
+      <div className="plan-actions">
+        <div className="field">
+          <label className="label" htmlFor="kiosk-turn">Rotate screen</label>
+          <select
+            id="kiosk-turn"
+            className="c-input"
+            value={device.orientation || '0'}
+            aria-describedby="kiosk-turn-hint"
+            onChange={(e) => void change(setDeviceOrientation(device.id, e.target.value as DeviceOrientation))}
           >
-            <MonitorUp size={14} aria-hidden="true" /> View screen
-          </button>
-        )}
-        {outOfDate && device.online && (
-          <button
-            className="btn btn--ghost btn--sm"
-            onClick={() => (updatable ? void update() : setShowUpdateHelp((v) => !v))}
-            aria-disabled={busy !== null || updating}
-            aria-expanded={updatable ? undefined : showUpdateHelp}
+            <option value="0">Default (0°)</option>
+            <option value="90">90° ↻</option>
+            <option value="180">180°</option>
+            <option value="270">270° (−90°) ↺</option>
+          </select>
+          <p className="hint" id="kiosk-turn-hint">Pick whichever angle looks upright on your mount.</p>
+        </div>
+        {/* Left and right here are PHYSICAL — where the reader is bolted to the wall, as the donor
+            faces it — so these labels and arrows deliberately do not mirror under a right-to-left
+            layout. The tablet draws its hint with absolute alignment for the same reason. */}
+        <div className="field">
+          <label className="label" htmlFor="kiosk-side">Reader side</label>
+          <select
+            id="kiosk-side"
+            className="c-input"
+            value={device.nfcSide || 'off'}
+            aria-describedby="kiosk-side-hint"
+            onChange={(e) => void change(setDeviceNfcSide(device.id, e.target.value as DeviceNfcSide))}
           >
-            <Download size={14} aria-hidden="true" /> Update tablet
-          </button>
-        )}
+            <option value="off">No hint</option>
+            <option value="left">Left ←</option>
+            <option value="right">Right →</option>
+            <option value="top">Top ↑</option>
+            <option value="bottom">Bottom ↓</option>
+          </select>
+          <p className="hint" id="kiosk-side-hint">
+            Which side of the giving screen the card reader sits on, as the donor sees it. The kiosk points donors to it
+            during payment. A tablet mounted upright usually needs Top or Bottom.
+          </p>
+        </div>
+      </div>
+
+      <div className="plan-actions">
         {confirming ? (
           <>
-            <button
-              className="btn btn--sm device-danger"
-              onClick={() => void remove()}
-              aria-disabled={busy === 'remove'}
-              aria-describedby={confirmHintId}
-            >
-              {busy === 'remove' ? 'Removing…' : 'Yes, remove this kiosk'}
-            </button>
-            {/* The harmless choice takes focus, so a second press of Enter or Space backs out
-                rather than removing the kiosk. */}
-            <button
-              className="btn btn--ghost btn--sm"
-              autoFocus
-              onClick={() => {
-                if (busy === 'remove') return;
-                refocus.current = 'remove';
-                setConfirming(false);
-              }}
-              aria-disabled={busy === 'remove'}
-            >
-              Cancel
-            </button>
+            <p className="note-danger" id={confirmHintId}>
+              Removing unlinks this kiosk — the tablet returns to its pairing screen until you add it again.
+              {onlyHere.length > 0 && (
+                <>
+                  {' '}
+                  <strong>{onlyHere.map((c) => c.title || 'Untitled appeal').join(', ')}</strong> is set to show only here, so it
+                  will show on every kiosk instead. To avoid that, change it in Appeals first.
+                </>
+              )}
+            </p>
+            <div className="plan-act__row" style={{ marginBlockStart: '0.6rem' }}>
+              <button className="c-btn c-btn--confirm" onClick={() => void remove()} aria-disabled={busy !== null} aria-describedby={confirmHintId}>
+                {busy === 'remove' ? 'Removing…' : 'Yes, remove this kiosk'}
+              </button>
+              {/* The harmless choice takes focus, so a second press of Enter or Space backs out
+                  rather than removing the kiosk. */}
+              <button className="c-btn c-btn--quiet" autoFocus onClick={() => busy !== 'remove' && setConfirming(false)} aria-disabled={busy !== null}>
+                Cancel
+              </button>
+            </div>
           </>
         ) : (
-          <button ref={removeBtnRef} className="btn btn--ghost btn--sm device-remove-btn" onClick={() => setConfirming(true)}>
-            <Trash2 size={14} aria-hidden="true" /> Remove
+          <button ref={removeBtn} className="c-btn c-btn--danger" onClick={() => setConfirming(true)}>
+            <Trash2 className="c-icon" aria-hidden="true" /> Remove
           </button>
         )}
       </div>
-
-      {confirming && (
-        <p className="hint" id={confirmHintId}>
-          Removing unlinks this kiosk — the tablet returns to its pairing screen until you add it again.
-          {onlyHere.length > 0 && (
-            <>
-              {' '}
-              <strong>{onlyHere.map((c) => c.title || 'Untitled appeal').join(', ')}</strong> is set to show only here, so it
-              will show on every kiosk instead. To avoid that, change it in Appeals first.
-            </>
-          )}
-        </p>
-      )}
-
-      {outOfDate && device.online && updatable && !device.update && (
-        <p className="hint">
-          {device.isDeviceOwner
-            ? 'Update tablet installs the new app by itself, once nobody is using the kiosk. The kiosk is back in a minute or two.'
-            : `Update tablet opens Android’s Update prompt on the tablet, once nobody is using the kiosk. Someone then has to tap Update there${remoteAllowed && screenReady ? ', or from here with View screen' : ''}.`}
-        </p>
-      )}
-      {outOfDate && device.update && (
-        <UpdateProgress state={device.update} onOpenScreen={remoteAllowed && screenReady && device.online ? () => setShowScreen(true) : null} />
-      )}
-      {device.playProtect === 'on' && (
-        <p className="note-amber">
-          Play Protect is on — sideloaded updates may be blocked. Turn it off in Kiosk Settings → Permissions.
-        </p>
-      )}
-
-      {outOfDate && showUpdateHelp && (
-        <div className="update-help">
-          <p className="hint" style={{ marginBlockEnd: '0.5rem' }}>
-            This kiosk is on <strong>v{device.appVersion}</strong>; the latest is <strong>v{serverVersion}</strong>. The app
-            updates itself from this server. To start it <strong>at the tablet</strong>:
-          </p>
-          <ol className="update-steps">
-            <li>On the tablet, tap the giving screen <strong>10 times quickly</strong> (anywhere on the background), then enter the kiosk PIN.</li>
-            <li>Open <strong>App &amp; tablet</strong> and tap <strong>Update app</strong>. It downloads the new version from this server and hands it straight to Android — no browser.</li>
-            <li>Tap <strong>Update</strong> when Android asks. The first time, it will also ask you to allow this app to install apps; the <strong>Permissions</strong> tab on that same screen has a button for it. A fully locked tablet installs without asking.</li>
-            <li>The kiosk relaunches on the new version and re-locks itself automatically.</li>
-          </ol>
-        </div>
-      )}
-
-      {remoteAllowed && !screenReady && showScreenHelp && <RemoteScreenHelp why={device.remoteScreen} />}
-
-      {note && (
-        <ResultLine ok tone="info">
-          {note}
-        </ResultLine>
-      )}
-      {err && <ResultLine ok={false}>{err}</ResultLine>}
-
-      {showLogs && <LogsModal device={device} onClose={() => setShowLogs(false)} />}
-      {showScreen && <RemoteScreenModal device={device} onClose={() => setShowScreen(false)} />}
-    </div>
+    </>
   );
 }
 
@@ -1026,7 +877,7 @@ const UPDATE_WORDS: Record<DeviceUpdate, string> = {
   installing: 'Installing. The kiosk closes and comes back by itself.',
   prompt: 'Android is asking on the tablet. Someone has to tap Update there. (The first time it asks to allow installs: turn that on and go back.)',
   closed: 'The update wasn’t installed: the Update prompt was closed. Press Update tablet to try again.',
-  failed: 'The update didn’t work, and the kiosk is still on the old version. Logs says why.',
+  failed: 'The update didn’t work, and the kiosk is still on the old version. Activity says why.',
   expired: 'The tablet didn’t finish the update in time. Check it is on and on the Wi-Fi, then try again.',
 };
 
@@ -1039,7 +890,7 @@ function UpdateProgress({ state, onOpenScreen }: { state: DeviceUpdate; onOpenSc
         {UPDATE_WORDS[state]}
       </ResultLine>
       {state === 'prompt' && onOpenScreen && (
-        <button className="btn btn--primary btn--sm" style={{ alignSelf: 'flex-start' }} onClick={onOpenScreen}>
+        <button className="c-btn c-btn--solid c-btn--sm" style={{ alignSelf: 'flex-start' }} onClick={onOpenScreen}>
           <MonitorUp size={14} aria-hidden="true" /> Open Remote screen
         </button>
       )}
@@ -1069,12 +920,11 @@ function RemoteScreenHelp({ why }: { why: Device['remoteScreen'] }) {
   );
 }
 
-/** A window showing a kiosk's recent activity, newest first, color-coded by level — and, since colour
- *  alone says nothing to a colour-blind trustee or a screen reader, marked by shape and in words too. */
-function LogsModal({ device, onClose }: { device: Device; onClose: () => void }) {
+/** A kiosk's recent activity, newest first, color-coded by level — and, since colour alone says nothing
+ *  to a colour-blind trustee or a screen reader, marked by shape and in words too. */
+function ActivityTab({ device }: { device: Device }) {
   const clock = useClock();
-  const titleId = useId();
-  const headRef = useRef<HTMLHeadingElement>(null);
+  const headRef = useRef<HTMLParagraphElement>(null);
   const [logs, setLogs] = useState<DeviceLog[] | null>(null);
   const [err, setErr] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -1092,73 +942,19 @@ function LogsModal({ device, onClose }: { device: Device; onClose: () => void })
   const retry = () => {
     setErr('');
     setAttempt((n) => n + 1);
-    // The Try again button is about to disappear under the loading skeleton; the heading is the
-    // nearest thing that stays, and it names the window focus is still inside.
+    // The Try again button is about to disappear under the loading skeleton; this line stays.
     headRef.current?.focus();
-  };
-
-  // Draggable window: the title bar (traffic lights) is the drag handle; we translate the window
-  // from its centered position. Pointer capture keeps the drag going outside the bar.
-  //
-  // Through the CSS `translate` property, NOT `transform`. Every dialog plays the `enter` entrance,
-  // which animates `transform` with fill-mode both and ends on `transform: none` — and an animation's
-  // value outranks an inline style. A `transform: translate(…)` here would be pinned at none the
-  // moment the entrance finished, and the window would stop following the pointer for anyone who has
-  // not asked for reduced motion (the one case where it would seem to work). `translate` is a separate
-  // property the entrance never touches, and it composes with it. Physical x/y on purpose: it follows
-  // the pointer, which does not mirror in right-to-left.
-  const [pos, setPos] = useState({ x: 0, y: 0 });
-  const dragRef = useRef<{ sx: number; sy: number; bx: number; by: number } | null>(null);
-  const onDragStart = (e: ReactPointerEvent) => {
-    dragRef.current = { sx: e.clientX, sy: e.clientY, bx: pos.x, by: pos.y };
-    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
-  };
-  const onDragMove = (e: ReactPointerEvent) => {
-    const d = dragRef.current;
-    if (!d) return;
-    setPos({ x: d.bx + (e.clientX - d.sx), y: d.by + (e.clientY - d.sy) });
-  };
-  const onDragEnd = () => {
-    dragRef.current = null;
   };
 
   const sorted = logs ? [...logs].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts)) : null;
 
-  // The shared <Modal> is a native <dialog> in the browser's top layer: it traps focus, closes on
-  // Escape and on a backdrop click, and puts focus back on the Logs button that opened it. The top
-  // layer is also why the portal this used to need (to escape a panel's backdrop-filter) is gone.
   return (
-    <Modal
-      titleId={titleId}
-      onClose={onClose}
-      className="modal--window modal--drag"
-      style={{ translate: `${pos.x}px ${pos.y}px` }}
-    >
-      <div className="tl-bar" onPointerDown={onDragStart} onPointerMove={onDragMove} onPointerUp={onDragEnd} onPointerCancel={onDragEnd}>
-        <button
-          type="button"
-          className="tl tl--red"
-          onClick={onClose}
-          onPointerDown={(e) => e.stopPropagation()}
-          aria-label="Close"
-        >
-          <X size={9} strokeWidth={3} aria-hidden="true" />
-        </button>
-        <span className="tl tl--amber" aria-hidden="true" />
-      </div>
-      <div className="modal-head">
-        <div className="card-head__main">
-          <h3 className="section-title-inline" id={titleId} ref={headRef} tabIndex={-1}>
-            {device.name || 'Kiosk'} — activity
-          </h3>
-          <p className="muted">Recent events from this kiosk, newest first.</p>
-        </div>
-      </div>
-      <div className="modal-body">
+    <>
+      <p className="muted" ref={headRef} tabIndex={-1}>Recent events from this kiosk, newest first.</p>
         {err && (
           <>
             <ResultLine ok={false}>We couldn’t load this kiosk’s activity. {err}</ResultLine>
-            <button type="button" className="btn btn--ghost btn--sm" style={{ marginBlockStart: '0.6rem' }} onClick={retry}>
+            <button type="button" className="c-btn c-btn--quiet c-btn--sm" style={{ marginBlockStart: '0.6rem' }} onClick={retry}>
               Try again
             </button>
           </>
@@ -1201,8 +997,7 @@ function LogsModal({ device, onClose }: { device: Device; onClose: () => void })
             ))}
           </ul>
         )}
-      </div>
-    </Modal>
+    </>
   );
 }
 
@@ -1242,11 +1037,10 @@ function PinCard() {
   };
 
   return (
-    <section className="glass panel">
+    <section className="c-card">
       <div className="card-head">
-        <Lock size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
-          <h2 className="section-title-inline">Kiosk exit PIN</h2>
+          <h3 className="section-title-inline">Kiosk exit PIN</h3>
           <p className="muted">Staff type this PIN on the tablet to open its settings or leave the giving screen.</p>
         </div>
       </div>
@@ -1261,7 +1055,7 @@ function PinCard() {
         {/* Digits only, so always left to right: a mirrored PIN box would fill from the wrong end. */}
         <input
           id="kiosk-pin"
-          className="input pin-input"
+          className="c-input pin-input"
           dir="ltr"
           value={pin}
           inputMode="numeric"
@@ -1286,11 +1080,11 @@ function PinCard() {
         </p>
       )}
       <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
-        <button className={`btn btn--sm ${removing ? 'device-danger' : 'btn--primary'}`} onClick={() => void save()} aria-disabled={busy}>
+        <button className={`c-btn c-btn--sm ${removing ? 'c-btn--confirm' : 'c-btn--solid'}`} onClick={() => void save()} aria-disabled={busy}>
           {busy ? 'Saving…' : removing ? 'Yes, remove the PIN' : 'Save PIN'}
         </button>
         {removing && (
-          <button className="btn btn--ghost btn--sm" onClick={() => setRemoving(false)}>
+          <button className="c-btn c-btn--quiet c-btn--sm" onClick={() => setRemoving(false)}>
             Keep the PIN
           </button>
         )}
@@ -1319,11 +1113,10 @@ function RemoteScreenCard({ allowed, onChange }: { allowed: RemoteAllowed; onCha
     }
   };
   return (
-    <section className="glass panel">
+    <section className="c-card">
       <div className="card-head">
-        <MonitorUp size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
-          <h2 className="section-title-inline">Remote screen</h2>
+          <h3 className="section-title-inline">Remote screen</h3>
           <p className="muted">See and control a kiosk from here, with nobody standing at it.</p>
         </div>
       </div>
@@ -1352,10 +1145,10 @@ function RemoteScreenCard({ allowed, onChange }: { allowed: RemoteAllowed; onCha
             </span>
           </div>
           <div className="row" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => void change({ full: true })}>
+            <button type="button" className="c-btn c-btn--solid c-btn--sm" onClick={() => void change({ full: true })}>
               Allow full control
             </button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setAsking(false)}>
+            <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => setAsking(false)}>
               Cancel
             </button>
           </div>
@@ -1375,7 +1168,14 @@ export interface KioskJump {
   ready: Ready;
 }
 
+/** The panel a link asks for: a kiosk's own, or the one that adds one. */
+const panelFor = (jump: KioskJump) => (jump.remote || jump.ready === 'pair' ? 'add' : jump.kioskId);
+
 export function DevicesSection({ jump }: { jump: KioskJump }) {
+  /** '', 'add', 'tools', or a kiosk's id. */
+  const [open, setOpen] = useState(() => panelFor(jump));
+  /** The kiosk whose screen is up. Held here, so it outlives the panel it was opened from. */
+  const [screenId, setScreenId] = useState('');
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [serverVersion, setServerVersion] = useState('');
@@ -1383,7 +1183,6 @@ export function DevicesSection({ jump }: { jump: KioskJump }) {
   const [err, setErr] = useState('');
   const [announce, setAnnounce] = useState('');
   const [removed, setRemoved] = useState('');
-  const headRef = useRef<HTMLHeadingElement>(null);
   // Which kiosks were online at the last successful poll — null until the first one, so the page
   // opening is never announced as a dozen kiosks "coming online".
   const seen = useRef<Map<string, boolean> | null>(null);
@@ -1435,81 +1234,169 @@ export function DevicesSection({ jump }: { jump: KioskJump }) {
   }, [load]);
 
   const loaded = devices !== null;
+  useEffect(() => setOpen(panelFor(jump)), [jump]);
+  // From a jump link. The button is only given focus, never pressed: making a code, or making a tablet in
+  // another room flash, is for a person. After the panel has taken the focus for its own heading.
+  const pointed = useRef<KioskJump | null>(null);
   useEffect(() => {
-    if (!loaded || !jump.kioskId) return;
-    return bringIntoView(
-      () => document.getElementById(`kiosk-${jump.kioskId}`),
-      (row) => (jump.ready === 'flash' && row.querySelector<HTMLElement>('[data-identify]:enabled')) || row,
-    );
-  }, [loaded, jump]);
+    if (!jump.ready || pointed.current === jump) return;
+    const button = document.querySelector<HTMLElement>(jump.ready === 'pair' ? '[data-add-kiosk]' : '[data-identify]:enabled');
+    if (!button) return;
+    pointed.current = jump;
+    button.focus();
+  }, [jump, open, loaded]);
   const wanted = devices?.find((d) => d.id === jump.kioskId);
+  const device = devices?.find((d) => d.id === open);
+  const screen = devices?.find((d) => d.id === screenId);
 
-  // A removed kiosk's row — and the button that removed it — vanish on the refresh, so focus goes to
-  // the list's heading, with the outcome said right under it.
+  // A removed kiosk's row vanishes on the refresh, so focus goes to the page, with the outcome on it.
   const onRemoved = useCallback(
     (name: string) => {
       setRemoved(name || 'The kiosk');
-      void load().then(() => headRef.current?.focus());
+      setOpen('');
+      void load().then(() => document.querySelector<HTMLElement>('.c-page__content')?.focus());
     },
     [load],
   );
 
+  const columns: Column<Device>[] = [
+    {
+      id: 'name',
+      header: 'Name',
+      phone: true,
+      sort: (d) => d.name,
+      cell: (d) => (
+        <span className="c-cell">
+          <i className={`c-dot${d.online ? ' c-dot--ok' : ''}`} aria-hidden="true" />
+          <bdi>{d.name || 'Unnamed kiosk'}</bdi>
+        </span>
+      ),
+    },
+    { id: 'status', header: 'Status', phone: true, sort: (d) => (d.online ? Infinity : Date.parse(d.lastSeen)), cell: (d) => (d.online || !d.lastSeen ? (d.online ? 'Online' : 'Hasn’t checked in') : <>Offline · {figures(relativeTime(d.lastSeen))}</>) },
+    { id: 'room', header: 'Room', sort: (d) => d.room, cell: (d) => d.room || '—' },
+    { id: 'reader', header: 'Card reader', sort: (d) => readerLabel(d.readerStatus), cell: (d) => sentence(readerLabel(d.readerStatus)) },
+    {
+      id: 'app',
+      header: 'App',
+      sort: (d) => d.appVersion,
+      cell: (d) => (
+        <span className="c-cell">
+          <bdi dir="ltr">{figures(d.appVersion ? `v${d.appVersion}` : '—')}</bdi>
+          {outdated(d, serverVersion) && <span className="badge badge--test">Update available</span>}
+        </span>
+      ),
+    },
+    { id: 'showing', header: 'Showing', spare: true, cell: (d) => campaignsForDevice(campaigns, d.id).map((c) => c.title || 'Untitled appeal').join(', ') || '—' },
+  ];
+
+  const change = () => void load();
+  const panel =
+    open === 'add' ? (
+      <Panel id="add" title="Add a kiosk" onClose={() => setOpen('')}>
+        <AddKiosk key={String(jump.remote)} remote={jump.remote} />
+      </Panel>
+    ) : open === 'tools' ? (
+      <Panel id="tools" title="PIN and remote screen" onClose={() => setOpen('')}>
+        <PinCard />
+        {loaded && <RemoteScreenCard allowed={remoteAllowed} onChange={setRemoteAllowed} />}
+      </Panel>
+    ) : device ? (
+      <Panel
+        id={device.id}
+        title={device.name || 'Unnamed kiosk'}
+        onClose={() => setOpen('')}
+        tabs={[
+          {
+            id: 'overview',
+            label: 'Overview',
+            icon: LayoutList,
+            content: (
+              <>
+                {jump.ready === 'flash' && wanted === device && (
+                  <p className="hint" role="status">
+                    {device.online ? <>Press <b>Identify</b> to make {device.name || 'this kiosk'} flash.</> : <>{device.name || 'This kiosk'} is offline, so it can’t flash just now.</>}
+                  </p>
+                )}
+                <OverviewTab
+                  device={device}
+                  campaigns={campaigns}
+                  serverVersion={serverVersion}
+                  remoteAllowed={remoteAllowed.remoteScreenAllowed}
+                  onChange={change}
+                  onScreen={() => setScreenId(device.id)}
+                />
+              </>
+            ),
+          },
+          { id: 'activity', label: 'Activity', icon: ScrollText, content: <ActivityTab device={device} /> },
+          { id: 'settings', label: 'Settings', icon: SlidersHorizontal, content: <SettingsTab device={device} campaigns={campaigns} onChange={change} onRemoved={onRemoved} /> },
+        ]}
+      />
+    ) : null;
+
+  const addButton = (
+    <button type="button" className="c-btn c-btn--solid" data-opens="add" onClick={() => setOpen('add')}>
+      <Plus className="c-icon" aria-hidden="true" /> Add a kiosk
+    </button>
+  );
+
   return (
     <>
-      <AddKiosk jump={jump} />
-
-      <section className="glass panel" aria-busy={devices === null && !err}>
-        <div className="card-head">
-          <MonitorSmartphone size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline" ref={headRef} tabIndex={-1}>
-              Your kiosks
-            </h2>
-            <p className="muted">The tablets running your giving screen.</p>
-          </div>
-        </div>
+      <Page
+        title="Kiosks"
+        sub="The tablets running your giving screen."
+        actions={
+          <>
+            <button type="button" className="c-btn c-btn--quiet" data-opens="tools" onClick={() => setOpen('tools')}>
+              PIN and remote screen
+            </button>
+            {devices?.length !== 0 && addButton}
+          </>
+        }
+        panel={panel}
+      >
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {announce}
         </p>
-
         {removed && (
           <ResultLine ok>
             {removed} was removed. Its tablet goes back to the pairing screen the next time it checks in.
           </ResultLine>
         )}
-
         {loaded && jump.kioskId && !wanted && !removed && <ResultLine ok={false}>That kiosk isn’t here any more.</ResultLine>}
-        {jump.ready === 'flash' && wanted && (
-          <p className="hint" role="status" style={{ marginBlockEnd: '0.6rem' }}>
-            {wanted.online ? <>Press <b>Identify</b> to make {wanted.name || 'this kiosk'} flash.</> : <>{wanted.name || 'This kiosk'} is offline, so it can’t flash just now.</>}
-          </p>
-        )}
+        {err && <p className="hint">{loaded ? 'Couldn’t refresh just now — showing the last known status.' : 'We couldn’t load your kiosks just now — trying again shortly.'}</p>}
 
-        {devices === null ? (
-          err ? (
-            <p className="hint">We couldn't load your kiosks just now — trying again shortly.</p>
-          ) : (
-            <Skeleton rows={3} height="5rem" label="Loading your kiosks…" />
-          )
+        {devices?.length === 0 ? (
+          <div className="empty-state">
+            <div className="empty-emblem" aria-hidden="true">
+              <MonitorSmartphone size={26} />
+            </div>
+            <p className="empty-title">No kiosks paired yet</p>
+            <p className="muted">When you pair a tablet it will show up here with its status, reader and app version.</p>
+            {addButton}
+          </div>
         ) : (
-          <>
-            {err && <p className="hint">Couldn't refresh just now — showing the last known status.</p>}
-            <DeviceList
-              devices={devices}
-              foundId={jump.kioskId}
-              campaigns={campaigns}
-              serverVersion={serverVersion}
-              remoteAllowed={remoteAllowed.remoteScreenAllowed}
-              onChange={() => void load()}
-              onRemoved={onRemoved}
+          (loaded || !err) && (
+            <DataTable
+              label="Your kiosks"
+              rows={devices ?? []}
+              columns={columns}
+              rowId={(d) => d.id}
+              selectedId={open}
+              onOpen={(d) => setOpen(d.id)}
+              loading={!loaded}
             />
-          </>
+          )
         )}
-      </section>
-
-      {devices !== null && <RemoteScreenCard allowed={remoteAllowed} onChange={setRemoteAllowed} />}
-
-      <PinCard />
+        <p className="hint devices-note">
+          First time?{' '}
+          <a href={withBase('/new')} onClick={goNew}>
+            Install the kiosk app
+          </a>{' '}
+          on your tablet.
+        </p>
+      </Page>
+      {screen && <RemoteScreenModal device={screen} onClose={() => setScreenId('')} />}
     </>
   );
 }

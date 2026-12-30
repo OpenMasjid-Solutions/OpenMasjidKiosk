@@ -4,7 +4,6 @@
 /** Showing the appeals kept in OpenMasjid Donations instead of Kiosk's own: switching to them and back,
  *  and what an admin has to know meanwhile. The rules are the server's (server/src/shared-appeals.ts). */
 import { useState } from 'react';
-import { HeartHandshake } from 'lucide-react';
 import { errorText, previewAppeals, setAppealsSource, setMainCampaign, syncAppeals, type AppealsPreview, type Campaign, type CampaignsData } from './api';
 import { formatDateTime } from './dates';
 import { Modal } from './modal';
@@ -56,7 +55,7 @@ export function AppealsWarnings({ data, reload }: { data: CampaignsData; reload:
             Your main appeal, “<bdi>{lostMain}</bdi>”, can’t be shown any more, so the kiosks now start with “<bdi>{main.title}</bdi>”. Choose a new main appeal: press
             Make main on another one in <a href="#appeals">Appeals</a>, or keep this one.
           </p>
-          <button type="button" className="btn btn--ghost btn--sm" aria-disabled={busy} onClick={() => void keep()}>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" aria-disabled={busy} onClick={() => void keep()}>
             {busy ? 'Saving…' : <span>Keep “<bdi>{main.title}</bdi>”</span>}
           </button>
           {err && <ResultLine ok={false}>{err}</ResultLine>}
@@ -109,9 +108,8 @@ export function SharedAppealsCard({ data, reload }: { data: CampaignsData; reloa
   };
 
   return (
-    <section className="glass panel">
+    <section className="c-card">
       <div className="card-head">
-        <HeartHandshake size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
           <h2 className="section-title-inline">Appeals from OpenMasjid Donations</h2>
           {source === 'donations' && sync ? (
@@ -143,7 +141,7 @@ export function SharedAppealsCard({ data, reload }: { data: CampaignsData; reloa
         {source === 'local' ? (
           <button
             type="button"
-            className="btn btn--primary btn--sm"
+            className="c-btn c-btn--solid c-btn--sm"
             aria-disabled={!!busy}
             onClick={() => void run('preview', async () => setPreview(await previewAppeals()))}
           >
@@ -153,7 +151,7 @@ export function SharedAppealsCard({ data, reload }: { data: CampaignsData; reloa
           <>
             <button
               type="button"
-              className="btn btn--primary btn--sm"
+              className="c-btn c-btn--solid c-btn--sm"
               aria-disabled={!!busy}
               onClick={() =>
                 void run('back', async () => {
@@ -165,7 +163,7 @@ export function SharedAppealsCard({ data, reload }: { data: CampaignsData; reloa
             >
               {busy === 'back' ? 'Switching…' : 'Yes, show Kiosk’s own appeals'}
             </button>
-            <button type="button" className="btn btn--ghost btn--sm" onClick={() => setLeaving(false)} disabled={!!busy} autoFocus>
+            <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => setLeaving(false)} disabled={!!busy} autoFocus>
               Cancel
             </button>
           </>
@@ -173,7 +171,7 @@ export function SharedAppealsCard({ data, reload }: { data: CampaignsData; reloa
           <>
             <button
               type="button"
-              className="btn btn--ghost btn--sm"
+              className="c-btn c-btn--quiet c-btn--sm"
               aria-disabled={!!busy}
               onClick={() =>
                 void run('check', async () => {
@@ -184,7 +182,7 @@ export function SharedAppealsCard({ data, reload }: { data: CampaignsData; reloa
             >
               {busy === 'check' ? 'Checking…' : 'Check now'}
             </button>
-            <button ref={leaveRef} type="button" className="btn btn--ghost btn--sm" onClick={() => setLeaving(true)}>
+            <button ref={leaveRef} type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => setLeaving(true)}>
               Use Kiosk’s own appeals
             </button>
           </>
@@ -247,7 +245,7 @@ function PreviewModal({
         <TestModeText theirs={preview.theirTestMode} ours={preview.testMode} />
         <ul className="shared-list">
           {preview.appeals.map((c) => (
-            <li key={c.id} className="glass-inset shared-row">
+            <li key={c.id} className="c-card shared-row">
               <div>
                 <strong><bdi>{c.title}</bdi></strong> {c.type === 'zakat' && <span className="status-pill">Zakat</span>}
                 <p className="hint">{amounts(c, currency)}</p>
@@ -261,7 +259,7 @@ function PreviewModal({
                   <label className="label" htmlFor={`copy-${c.id}`}>Look and kiosks</label>
                   <select
                     id={`copy-${c.id}`}
-                    className="input"
+                    className="c-input"
                     value={copy[c.id] ?? ''}
                     onChange={(e) => setCopy(({ [c.id]: _, ...rest }) => (e.target.value ? { ...rest, [c.id]: e.target.value } : rest))}
                   >
@@ -278,7 +276,7 @@ function PreviewModal({
         {ready.length > 0 && (
           <div className="field">
             <label className="label" htmlFor="shared-main">Main appeal</label>
-            <select id="shared-main" className="input" value={main} onChange={(e) => setMain(e.target.value)}>
+            <select id="shared-main" className="c-input" value={main} onChange={(e) => setMain(e.target.value)}>
               {ready.map((c) => (
                 <option key={c.id} value={c.id}>{c.title}</option>
               ))}
@@ -289,8 +287,8 @@ function PreviewModal({
         <p className="hint">Past donations and monthly plans don’t change. A tuition appeal you made here stays on the kiosks.</p>
         {err && <ResultLine ok={false}>{err}</ResultLine>}
         <div className="row" style={{ gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'flex-end', marginBlockStart: '0.8rem' }}>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="button" className="btn btn--primary btn--sm" aria-disabled={busy} onClick={() => onConfirm(main, copy)}>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={onClose} disabled={busy}>Cancel</button>
+          <button type="button" className="c-btn c-btn--solid c-btn--sm" aria-disabled={busy} onClick={() => onConfirm(main, copy)}>
             {busy ? 'Switching…' : 'Use these appeals'}
           </button>
         </div>

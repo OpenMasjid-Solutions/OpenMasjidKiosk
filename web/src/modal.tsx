@@ -11,8 +11,7 @@
  *
  * `showModal()` gives the first two from the platform rather than from code of ours: everything
  * outside the dialog becomes inert (Tab cannot leave it), Escape fires `cancel`, and the dialog sits
- * in the TOP LAYER — above the sticky top bar and the dock with no z-index at all, and no longer
- * needing the portals that used to escape an ancestor's backdrop-filter. Focus return is ours: the
+ * in the TOP LAYER — above the bars and the side panel with no z-index at all. Focus return is ours: the
  * element that had focus when the dialog opened is remembered and re-focused on close, unless the
  * caller names a better target (the account menu item that opened "What's new" is gone by then).
  *
@@ -102,7 +101,7 @@ export function Modal({
       }
     };
     // Nor is the page behind it inert there, so a click on the dim reached the control under it (the
-    // dock switched tabs behind an open window). Caught on the way down and treated as the backdrop
+    // rail changed the page behind an open window). Caught on the way down and treated as the backdrop
     // click it looks like.
     const onOutside = (e: MouseEvent) => {
       if (e.target instanceof Node && dialog.contains(e.target)) return;
@@ -136,7 +135,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className={`modal glass-raised${className ? ` ${className}` : ''}`}
+      className={`modal${className ? ` ${className}` : ''}`}
       style={style}
       aria-labelledby={titleId}
       aria-label={titleId ? undefined : label}

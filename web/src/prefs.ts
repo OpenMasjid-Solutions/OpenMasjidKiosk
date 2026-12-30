@@ -2,7 +2,7 @@
 // Copyright (C) 2026 OpenMasjid-Solutions
 
 /**
- * Per-browser presentation preferences (theme, wallpaper, accent, writing direction), persisted in
+ * Per-browser presentation preferences (theme, accent, writing direction), persisted in
  * localStorage and applied live. This is NOT masjid config — it mirrors how OpenMasjidOS treats
  * appearance, so the panel looks like the dashboard it was opened from.
  *
@@ -17,13 +17,13 @@
  * presentation is ever read from it, every value is checked against a fixed list, and nothing
  * security-relevant can be steered by it.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { withBase } from './base';
-import { ACCENT_PROPS, accentVars, DEFAULT_ACCENT, isAccentId } from './accents';
-import { appearancePatch, isRtlLang, isWallpaperId, normTheme, type OmosAppearance, type Prefs } from './appearance';
+import { DEFAULT_ACCENT, isAccentId } from './accents';
+import { appearancePatch, isRtlLang, normTheme, type OmosAppearance, type Prefs } from './appearance';
 
 const KEY = 'omkiosk-prefs';
-const DEFAULTS: Prefs = { theme: 'system', wallpaper: 'aurora', wallpaperImage: '', accent: DEFAULT_ACCENT, lang: 'en', followOmos: true };
+const DEFAULTS: Prefs = { theme: 'system', accent: DEFAULT_ACCENT, lang: 'en', followOmos: true };
 
 export function resolveTheme(theme: Prefs['theme']): 'dark' | 'light' {
   if (theme === 'system') {
@@ -32,29 +32,15 @@ export function resolveTheme(theme: Prefs['theme']): 'dark' | 'light' {
   return theme;
 }
 
-/** The accent's custom properties for the RESOLVED theme. Re-run whenever either changes: in light
- *  theme the accent's foreground is a darker shade than its fill (accents.ts explains why), so a
- *  theme flip alone changes what the accent writes. */
-export function applyAccent(id: string, theme: 'dark' | 'light' = currentTheme()): void {
-  const el = document.documentElement;
-  const vars = accentVars(id, theme);
-  for (const p of ACCENT_PROPS) el.style.removeProperty(p);
-  if (vars) for (const [k, v] of Object.entries(vars)) el.style.setProperty(k, v);
-}
-
-function currentTheme(): 'dark' | 'light' {
-  return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+export function applyAccent(id: string): void {
+  document.documentElement.setAttribute('data-accent', isAccentId(id) ? id : DEFAULT_ACCENT);
 }
 
 export function applyTheme(theme: Prefs['theme']): void {
   const resolved = resolveTheme(theme);
   document.documentElement.setAttribute('data-theme', resolved);
   // The browser's own chrome (a phone's address bar) takes the page colour too.
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'light' ? '#F0F9FF' : '#030D1A');
-}
-
-export function applyWallpaper(id: string): void {
-  document.documentElement.setAttribute('data-wallpaper', isWallpaperId(id) ? id : 'aurora');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', resolved === 'light' ? '#ffffff' : '#131416');
 }
 
 /**
@@ -108,8 +94,6 @@ function load(): Prefs {
     // dashboard's theme passes through on open + refresh. A manual light/dark toggle sets it false for
     // this session only; a refresh returns to following the OS.
     return {
-      ...DEFAULTS,
-      ...saved,
       theme: normTheme(saved.theme ?? DEFAULTS.theme),
       accent: isAccentId(saved.accent) ? saved.accent : DEFAULT_ACCENT,
       lang: typeof saved.lang === 'string' ? saved.lang : DEFAULTS.lang,
@@ -143,8 +127,6 @@ export const prefsStore = {
     state = { ...state, ...part };
     if (
       before.theme === state.theme &&
-      before.wallpaper === state.wallpaper &&
-      before.wallpaperImage === state.wallpaperImage &&
       before.accent === state.accent &&
       before.lang === state.lang &&
       before.followOmos === state.followOmos
@@ -153,8 +135,7 @@ export const prefsStore = {
     }
     persist();
     if (part.theme !== undefined) applyTheme(state.theme);
-    if (part.wallpaper !== undefined) applyWallpaper(state.wallpaper);
-    if (part.theme !== undefined || part.accent !== undefined) applyAccent(state.accent);
+    if (part.accent !== undefined) applyAccent(state.accent);
     if (part.lang !== undefined) applyDir(state.lang);
     for (const l of listeners) l();
   },
@@ -174,14 +155,10 @@ export const prefsStore = {
       if (next) prefsStore.patch({ ...appearancePatch(next), followOmos: true });
     });
     applyTheme(state.theme);
-    applyWallpaper(state.wallpaper);
     applyAccent(state.accent);
     applyDir(state.lang);
     window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
-      if (state.theme === 'system') {
-        applyTheme('system');
-        applyAccent(state.accent);
-      }
+      if (state.theme === 'system') applyTheme('system');
     });
   },
 };
@@ -212,9 +189,8 @@ export async function fetchOmosAppearance(): Promise<void> {
     if (!res.ok) return;
     const body = (await res.json()) as OmosAppearance & { logo?: unknown };
     const patch = appearancePatch(body);
-    // The panel only lets you override light/dark (there's no wallpaper/accent picker — those belong
-    // to OpenMasjidOS). So wallpaper, image, accent and direction ALWAYS follow the dashboard; only
-    // the THEME is held back once you've picked one by hand this session (followOmos = false).
+    // The panel only lets you override light/dark (the accent belongs to OpenMasjidOS). So the accent
+    // and direction ALWAYS follow the dashboard; only the THEME is held back once you've picked one by hand this session (followOmos = false).
     if (!prefsStore.get().followOmos) delete patch.theme;
     prefsStore.patch(patch);
     // The relay rewrites the platform's logo to our own same-origin path; anything else is refused.
@@ -228,69 +204,7 @@ export async function fetchOmosAppearance(): Promise<void> {
   }
 }
 
-// ── Background-aware readability ──────────────────────────────────────────────
-// Sample a background image's average luminance so text on top of it stays readable
-// (dark text on light images, light text on dark). Works for same-origin / CORS-enabled
-// images and data: URLs; if the canvas is tainted (host sent no CORS header) we can't
-// read the pixels, so we fall back to the caller's default theme.
-const lumCache = new Map<string, 'light' | 'dark'>();
-
-function sampleLuminance(url: string): Promise<'light' | 'dark' | null> {
-  const cached = lumCache.get(url);
-  if (cached) return Promise.resolve(cached);
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const n = 16;
-        const canvas = document.createElement('canvas');
-        canvas.width = n;
-        canvas.height = n;
-        const ctx = canvas.getContext('2d', { willReadFrequently: true });
-        if (!ctx) return resolve(null);
-        ctx.drawImage(img, 0, 0, n, n);
-        const { data } = ctx.getImageData(0, 0, n, n);
-        let sum = 0;
-        let count = 0;
-        for (let i = 0; i < data.length; i += 4) {
-          sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
-          count++;
-        }
-        const avg = count ? sum / count : 0; // 0..255
-        const res: 'light' | 'dark' = avg > 140 ? 'light' : 'dark';
-        lumCache.set(url, res);
-        resolve(res);
-      } catch {
-        resolve(null); // tainted canvas — image host sent no CORS header
-      }
-    };
-    img.onerror = () => resolve(null);
-    img.src = url;
-  });
-}
-
-/** The theme ('light'|'dark') that reads best over a background image. Returns
- *  `fallback` when there's no image or it can't be sampled (cross-origin). */
-export function useReadableTheme(imageUrl: string | undefined, fallback: 'light' | 'dark'): 'light' | 'dark' {
-  const [theme, setTheme] = useState<'light' | 'dark'>(fallback);
-  useEffect(() => {
-    if (!imageUrl) {
-      setTheme(fallback);
-      return;
-    }
-    let live = true;
-    void sampleLuminance(imageUrl).then((r) => {
-      if (live) setTheme(r ?? fallback);
-    });
-    return () => {
-      live = false;
-    };
-  }, [imageUrl, fallback]);
-  return theme;
-}
-
-/** Keep wallpaper, accent and direction (and theme, unless overridden this session) in sync with
+/** Keep accent and direction (and theme, unless overridden this session) in sync with
  *  the dashboard — on load, every 45 s, and whenever the page regains focus or becomes visible.
  *  Deliberately does NOT gate on being embedded: our own relay returns {} when standalone, which is a
  *  harmless no-op, and gating on a possibly-miscomputed flag was a way for inheritance to silently

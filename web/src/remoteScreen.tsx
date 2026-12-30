@@ -254,7 +254,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
               : '';
 
   return (
-    <Modal titleId={titleId} onClose={onClose} initialFocus={headRef} className="modal--window modal--remote">
+    <Modal titleId={titleId} onClose={onClose} initialFocus={headRef} className="modal--remote">
       <div className="modal-head">
         <div className="card-head__main">
           <h3 className="section-title-inline" id={titleId} ref={headRef} tabIndex={-1}>
@@ -275,7 +275,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
                     : 'Connected · paused'}
           </p>
         </div>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={onClose}>
+        <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={onClose}>
           <PlugZap size={14} aria-hidden="true" /> {session ? 'Disconnect' : 'Close'}
         </button>
       </div>
@@ -295,12 +295,12 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
         <div className={banner ? 'remote-banner' : 'sr-only'} role="status">
           {banner && <p>{banner}</p>}
           {!!busyWith && (
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => again(true)}>
+            <button type="button" className="c-btn c-btn--solid c-btn--sm" onClick={() => again(true)}>
               Take over
             </button>
           )}
           {!!over && (
-            <button type="button" className="btn btn--primary btn--sm" onClick={() => again(false)}>
+            <button type="button" className="c-btn c-btn--solid c-btn--sm" onClick={() => again(false)}>
               Connect again
             </button>
           )}
@@ -310,7 +310,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
       {!!session && idleLeft <= 30_000 && (
         <div className="note-amber remote-idle" role="alert">
           <span>Nothing has been pressed for a while, so this will disconnect in a moment.</span>
-          <button type="button" className="btn btn--ghost btn--sm" onClick={() => send({ kind: 'stay' })}>
+          <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => send({ kind: 'stay' })}>
             Stay connected
           </button>
         </div>
@@ -328,7 +328,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
           <button
             key={action}
             type="button"
-            className="btn btn--ghost btn--sm"
+            className="c-btn c-btn--quiet c-btn--sm"
             aria-disabled={!allowed(action)}
             onClick={() => allowed(action) && send({ kind: 'action', picture: shown.current.picture, action })}
           >
@@ -340,7 +340,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
         (window.isSecureContext ? (
           <form className="remote-type" onSubmit={type}>
             <input
-              className="input"
+              className="c-input"
               type="text"
               dir="auto"
               value={typed}
@@ -353,13 +353,13 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
               placeholder={app ? 'Tap a box on the tablet, then type here' : 'Open an app on the tablet to type'}
               onChange={(e) => setTyped(e.target.value)}
             />
-            <button type="submit" className="btn btn--primary btn--sm" aria-disabled={!canType || !typed}>
+            <button type="submit" className="c-btn c-btn--solid c-btn--sm" aria-disabled={!canType || !typed}>
               Type
             </button>
-            <button type="button" className="btn btn--ghost btn--sm" aria-disabled={!canType} onClick={() => canType && send({ kind: 'key', picture: shown.current.picture, key: 'enter' })}>
+            <button type="button" className="c-btn c-btn--quiet c-btn--sm" aria-disabled={!canType} onClick={() => canType && send({ kind: 'key', picture: shown.current.picture, key: 'enter' })}>
               <CornerDownLeft size={14} className="rtl-flip" aria-hidden="true" /> Enter
             </button>
-            <button type="button" className="btn btn--ghost btn--sm" aria-disabled={!canType} onClick={() => canType && send({ kind: 'key', picture: shown.current.picture, key: 'backspace' })}>
+            <button type="button" className="c-btn c-btn--quiet c-btn--sm" aria-disabled={!canType} onClick={() => canType && send({ kind: 'key', picture: shown.current.picture, key: 'backspace' })}>
               <Delete size={14} className="rtl-flip" aria-hidden="true" /> Backspace
             </button>
           </form>

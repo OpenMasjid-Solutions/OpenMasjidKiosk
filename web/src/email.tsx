@@ -14,7 +14,7 @@
 // thing that shows both the provider working and the design as a donor will see it, and its
 // successful send is what switches branded receipts on.
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Info, Mail, Palette, Send, TriangleAlert, Upload } from 'lucide-react';
+import { CheckCircle2, Info, Send, TriangleAlert, Upload } from 'lucide-react';
 import {
   ApiError,
   errorText,
@@ -30,6 +30,7 @@ import {
   type Masjid,
 } from './api';
 import { withBase } from './base';
+import { SaveBar } from './console';
 import { readableOn } from './contrast';
 import { formatDateTime } from './dates';
 import { factor, formatMoney } from './money';
@@ -180,6 +181,18 @@ export function EmailReceiptSection() {
   const [sampleAt] = useState(() => Date.now());
   const clock = useClock();
 
+  /** Fill the design form with what is saved. */
+  const show = (r: EmailReceipt, m: Masjid) => {
+    setSubject(r.subject);
+    setHeading(r.heading);
+    setBody(r.body);
+    setAccent(r.accent);
+    setLogo(m.logo);
+    setCEmail(m.email);
+    setCPhone(m.phone);
+    setCWebsite(m.website);
+  };
+
   useEffect(() => {
     let alive = true;
     // The masjid details must load too: saving used to skip them when they hadn't, and still say "Saved".
@@ -188,15 +201,8 @@ export function EmailReceiptSection() {
         if (!alive) return;
         setCfg(r);
         setEnabled(r.enabled);
-        setSubject(r.subject);
-        setHeading(r.heading);
-        setBody(r.body);
-        setAccent(r.accent);
         setMasjidState(m);
-        setLogo(m.logo);
-        setCEmail(m.email);
-        setCPhone(m.phone);
-        setCWebsite(m.website);
+        show(r, m);
         // The masjid's own contact address is the likeliest place an admin wants the sample.
         setSampleTo((cur) => cur || m.email || m.inherited?.email || '');
         if (g?.currency) setCurrencyCode(g.currency);
@@ -255,8 +261,8 @@ export function EmailReceiptSection() {
       setCfg(r);
       setEnabled(r.enabled);
       setMasjidState(m);
+      show(r, m); // as the server keeps it, so nothing trimmed there reads as a change
       setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
     } catch (e) {
       setErr(failed(e, 'Couldn’t save. Please try again.'));
     } finally {
@@ -297,13 +303,7 @@ export function EmailReceiptSection() {
 
   if (loading) {
     return (
-      <section className="glass panel" aria-busy="true">
-        <div className="card-head">
-          <Mail size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Email receipts</h2>
-          </div>
-        </div>
+      <section className="c-card" aria-busy="true">
         <Skeleton rows={3} height="2.2rem" label="Loading the receipt settings…" widths={['100%', '85%', '60%']} />
       </section>
     );
@@ -313,17 +313,11 @@ export function EmailReceiptSection() {
   // the real template with nothing.
   if (!cfg) {
     return (
-      <section className="glass panel">
-        <div className="card-head">
-          <Mail size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Email receipts</h2>
-            <p className="muted">We couldn’t load the receipt settings.</p>
-          </div>
-        </div>
+      <section className="c-card">
+        <p className="muted">We couldn’t load the receipt settings.</p>
         <OutcomeLine outcome={loadErr} />
         <button
-          className="btn btn--ghost btn--sm"
+          className="c-btn c-btn--quiet c-btn--sm"
           style={{ marginBlockStart: '0.6rem' }}
           onClick={() => {
             setLoadErr(null);
@@ -366,15 +360,8 @@ export function EmailReceiptSection() {
   return (
     <>
       {/* ── Setup: enable + provider status + "Email me a sample receipt" ── */}
-      <section className="glass panel">
-        <div className="card-head">
-          <Mail size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Email receipts</h2>
-            <p className="muted">Send donors a branded receipt when they give their email — through your OpenMasjidOS email provider.</p>
-          </div>
-        </div>
-
+      <section className="c-card">
+        <p className="muted">Send donors a branded receipt when they give their email — through your OpenMasjidOS email provider.</p>
         <Toggle
           label="Send branded receipts to donors"
           hint="When off (or before email is set up), Stripe’s own receipt is used instead — a donor is never left without one."
@@ -399,7 +386,7 @@ export function EmailReceiptSection() {
             <div className="row" style={{ flexWrap: 'wrap', gap: '0.6rem' }}>
               <input
                 id="er-sample-to"
-                className="input"
+                className="c-input"
                 type="email"
                 dir="ltr"
                 autoComplete="email"
@@ -412,7 +399,7 @@ export function EmailReceiptSection() {
               />
               {/* `disabled` only for the standing reason (not connected — the line above says so);
                   while sending it is aria-disabled so the button pressed keeps focus. */}
-              <button type="submit" className="btn btn--ghost btn--sm" disabled={!embedded} aria-disabled={sending || undefined}>
+              <button type="submit" className="c-btn c-btn--quiet c-btn--sm" disabled={!embedded} aria-disabled={sending || undefined}>
                 {sending ? <span className="spinner" aria-hidden="true" /> : <Send size={15} className="rtl-flip" aria-hidden="true" />} Email me a sample receipt
               </button>
             </div>
@@ -426,9 +413,8 @@ export function EmailReceiptSection() {
       </section>
 
       {/* ── Design: masjid branding/contact + template + live preview ── */}
-      <section className="glass panel">
+      <section className="c-card">
         <div className="card-head">
-          <Palette size={18} className="panel-ico" aria-hidden="true" />
           <div className="card-head__main">
             <h2 className="section-title-inline">Receipt design</h2>
             <p className="muted">Your logo, a short thank-you, and how donors can reach you. The amount, date, card and fund are filled in automatically.</p>
@@ -448,7 +434,7 @@ export function EmailReceiptSection() {
                 <button
                   ref={uploadBtnRef}
                   type="button"
-                  className="btn btn--ghost btn--sm"
+                  className="c-btn c-btn--quiet c-btn--sm"
                   aria-disabled={uploading || undefined}
                   aria-describedby="er-logo-hint"
                   onClick={() => {
@@ -460,7 +446,7 @@ export function EmailReceiptSection() {
                 {logo && (
                   <button
                     type="button"
-                    className="btn btn--ghost btn--sm"
+                    className="c-btn c-btn--quiet c-btn--sm"
                     onClick={() => {
                       setLogo('');
                       uploadBtnRef.current?.focus();
@@ -491,15 +477,15 @@ export function EmailReceiptSection() {
 
             <div className="field">
               <label className="label" htmlFor="er-subject">Subject</label>
-              <input id="er-subject" className="input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
+              <input id="er-subject" className="c-input" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} />
             </div>
             <div className="field">
               <label className="label" htmlFor="er-heading">Heading</label>
-              <input id="er-heading" className="input" value={heading} maxLength={200} onChange={(e) => setHeading(e.target.value)} />
+              <input id="er-heading" className="c-input" value={heading} maxLength={200} onChange={(e) => setHeading(e.target.value)} />
             </div>
             <div className="field">
               <label className="label" htmlFor="er-body">Thank-you note</label>
-              <textarea id="er-body" className="input" rows={4} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby="er-body-hint" />
+              <textarea id="er-body" className="c-input" rows={4} maxLength={4000} value={body} onChange={(e) => setBody(e.target.value)} aria-describedby="er-body-hint" />
               <span className="hint" id="er-body-hint">You can use {'{name}'}, {'{amount}'}, {'{campaign}'} (the appeal’s name) and {'{masjid}'}.</span>
             </div>
 
@@ -518,7 +504,7 @@ export function EmailReceiptSection() {
                 {accent && (
                   <button
                     type="button"
-                    className="btn btn--ghost btn--sm"
+                    className="c-btn c-btn--quiet c-btn--sm"
                     onClick={() => {
                       setAccent('');
                       colorRef.current?.focus();
@@ -534,14 +520,14 @@ export function EmailReceiptSection() {
             </div>
 
             <InheritedField id="er-cemail" label={<>Contact email <span className="faint">(optional)</span></>} value={cEmail} inherited={os?.email} onChange={setCEmail}>
-              <input id="er-cemail" className="input" type="email" dir="ltr" value={cEmail} maxLength={200} placeholder="info@yourmasjid.org" onChange={(e) => setCEmail(e.target.value)} />
+              <input id="er-cemail" className="c-input" type="email" dir="ltr" value={cEmail} maxLength={200} placeholder="info@yourmasjid.org" onChange={(e) => setCEmail(e.target.value)} />
             </InheritedField>
             <div className="row row--top" style={{ gap: '0.6rem', flexWrap: 'wrap' }}>
               <InheritedField id="er-cphone" label={<>Contact phone <span className="faint">(optional)</span></>} value={cPhone} inherited={os?.phone} onChange={setCPhone} style={{ flex: 1, minWidth: '10rem' }}>
-                <input id="er-cphone" className="input" type="tel" dir="ltr" value={cPhone} maxLength={60} onChange={(e) => setCPhone(e.target.value)} />
+                <input id="er-cphone" className="c-input" type="tel" dir="ltr" value={cPhone} maxLength={60} onChange={(e) => setCPhone(e.target.value)} />
               </InheritedField>
               <InheritedField id="er-cweb" label={<>Website <span className="faint">(optional)</span></>} value={cWebsite} inherited={os?.website} onChange={setCWebsite} style={{ flex: 1, minWidth: '10rem' }}>
-                <input id="er-cweb" className="input" dir="ltr" inputMode="url" value={cWebsite} maxLength={200} placeholder="https://yourmasjid.org" onChange={(e) => setCWebsite(e.target.value)} />
+                <input id="er-cweb" className="c-input" dir="ltr" inputMode="url" value={cWebsite} maxLength={200} placeholder="https://yourmasjid.org" onChange={(e) => setCWebsite(e.target.value)} />
               </InheritedField>
             </div>
           </div>
@@ -577,22 +563,19 @@ export function EmailReceiptSection() {
           </div>
         </div>
 
-        <OutcomeLine outcome={err} />
-        <div className="row" style={{ marginBlockStart: '0.9rem', alignItems: 'center', gap: '0.6rem' }}>
-          <button className="btn btn--primary" onClick={() => void save()} aria-disabled={saving || undefined}>
-            {saving ? <span className="spinner" aria-hidden="true" /> : null} Save receipt
-          </button>
-          {/* Always in the page, only its words change: some screen readers miss a live region that
-              arrives already holding its text, and this one also clears itself after a moment. */}
-          <span role="status" className={saved ? 'status-pill status-pill--ok' : 'sr-only'}>
-            {saved && (
-              <>
-                <CheckCircle2 size={14} aria-hidden="true" /> Saved
-              </>
-            )}
-          </span>
-        </div>
       </section>
+      <SaveBar
+        dirty={designDirty}
+        saving={saving}
+        label="Save receipt"
+        onSave={() => void save()}
+        onUndo={() => {
+          setErr(null);
+          if (masjid) show(cfg, masjid);
+        }}
+      >
+        {err ? <OutcomeLine outcome={err} /> : saved && !designDirty ? <ResultLine ok>Saved</ResultLine> : null}
+      </SaveBar>
     </>
   );
 }

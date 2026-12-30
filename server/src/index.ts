@@ -628,7 +628,7 @@ async function main(): Promise<void> {
   app.get('/api/admin/shell', { preHandler: requireAdmin }, async (_req, reply) => {
     const shell = await fetchFabricShell();
     reply.header('cache-control', 'no-store');
-    return { data: { os: ssoConfigured(), masjidName: shell?.masjidName || store.getMasjid().name, apps: shell?.apps ?? [] } };
+    return { data: { appId: config.omosAppId, masjidName: shell?.masjidName || store.getMasjid().name, apps: shell?.apps ?? [] } };
   });
 
   // ── "What's new": the release notes THIS build shipped with ─────────────────

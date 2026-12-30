@@ -6,18 +6,18 @@
 // The inline script in web/index.html runs before any module has loaded; it is what stops a
 // light-theme masjid seeing a dark flash, a gold masjid seeing cyan for a moment, or an Arabic
 // dashboard's panel painting left-to-right first. It reads the dashboard's `#omos=` launch fragment
-// (app UI spec §1a), falls back to what this browser saved, and writes theme, wallpaper, accent (fill
-// AND ink) and direction onto <html>.
+// (app UI spec §1a), falls back to what this browser saved, and writes theme, accent and direction
+// onto <html>. The colours themselves are the stylesheet's.
 //
-// This runs THAT script — extracted from the real file, with its three tables filled in the way
+// This runs THAT script — extracted from the real file, with its two lists filled in the way
 // vite.config.ts fills them at build time — against a stub document, so a regression in it fails here
 // rather than as a flash nobody can reproduce.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { ACCENTS, accentVars } from '../../web/src/accents';
-import { appearancePatch, RTL_LANGS, WALLPAPER_IDS } from '../../web/src/appearance';
+import { ACCENTS } from '../../web/src/accents';
+import { appearancePatch, RTL_LANGS } from '../../web/src/appearance';
 
 const html = readFileSync(new URL('../../web/index.html', import.meta.url), 'utf8');
 const viteConfig = readFileSync(new URL('../../web/vite.config.ts', import.meta.url), 'utf8');
@@ -27,15 +27,8 @@ function prepaintSource(): string {
   const m = /<script>([\s\S]*?)<\/script>/.exec(html);
   assert.ok(m, 'no inline script in index.html');
   let src = m[1];
-  const accentTable: Record<string, { dark: Record<string, string>; light: Record<string, string> }> = {};
-  for (const id of Object.keys(ACCENTS)) {
-    const d = accentVars(id, 'dark');
-    const l = accentVars(id, 'light');
-    if (d && l) accentTable[id] = { dark: d, light: l };
-  }
   for (const [marker, value] of [
-    ['/*__ACCENT_VARS__*/{}', JSON.stringify(accentTable)],
-    ['/*__WALLPAPER_IDS__*/[]', JSON.stringify(WALLPAPER_IDS)],
+    ['/*__ACCENT_IDS__*/[]', JSON.stringify(Object.keys(ACCENTS))],
     ['/*__RTL_LANGS__*/[]', JSON.stringify(RTL_LANGS)],
   ] as const) {
     assert.ok(src.includes(marker), `index.html lost its ${marker} marker`);
@@ -50,15 +43,13 @@ function b64url(o: unknown): string {
 }
 
 function run(opts: { hash?: string; search?: string; saved?: unknown; prefersLight?: boolean }) {
-  const attrs: Record<string, string> = { 'data-theme': 'dark', 'data-wallpaper': 'aurora', dir: 'ltr' };
-  const style: Record<string, string> = {};
-  const meta = { content: '#030D1A', setAttribute(_k: string, v: string) { this.content = v; } };
+  const attrs: Record<string, string> = { 'data-theme': 'dark', 'data-accent': 'cyan', dir: 'ltr' };
+  const meta = { content: '#131416', setAttribute(_k: string, v: string) { this.content = v; } };
   const sandbox = {
     document: {
       documentElement: {
         setAttribute: (k: string, v: string) => { attrs[k] = v; },
         getAttribute: (k: string) => attrs[k] ?? null,
-        style: { setProperty: (k: string, v: string) => { style[k] = v; } },
       },
       querySelector: (sel: string) => (sel === 'meta[name="theme-color"]' ? meta : null),
     },
@@ -68,26 +59,23 @@ function run(opts: { hash?: string; search?: string; saved?: unknown; prefersLig
     atob, TextDecoder, URLSearchParams, JSON, Object, String, Uint8Array,
   };
   vm.runInNewContext(prepaintSource(), sandbox);
-  return { attrs, style, meta: meta.content };
+  return { attrs, meta: meta.content };
 }
 
 test('with nothing to go on, it follows the device and stays left-to-right', () => {
   const r = run({ prefersLight: false });
   assert.equal(r.attrs['data-theme'], 'dark');
   assert.equal(r.attrs.dir, 'ltr');
-  assert.deepEqual(r.style, {});
+  assert.equal(r.attrs['data-accent'], 'cyan');
   assert.equal(run({ prefersLight: true }).attrs['data-theme'], 'light');
 });
 
-test('the dashboard’s fragment wins, and brings the accent’s INK with its fill', () => {
-  const r = run({ hash: `#omos=${b64url({ v: 1, theme: 'light', wallpaper: 'ocean', accent: 'gold', lang: 'ar' })}`, saved: { theme: 'dark', accent: 'teal' } });
+test('the dashboard’s fragment wins', () => {
+  const r = run({ hash: `#omos=${b64url({ v: 1, theme: 'light', accent: 'gold', lang: 'ar' })}`, saved: { theme: 'dark', accent: 'teal' } });
   assert.equal(r.attrs['data-theme'], 'light');
-  assert.equal(r.attrs['data-wallpaper'], 'ocean');
+  assert.equal(r.attrs['data-accent'], 'gold');
   assert.equal(r.attrs.dir, 'rtl');
-  assert.equal(r.style['--color-btn'], ACCENTS.gold.primary);
-  assert.equal(r.style['--color-on-primary'], ACCENTS.gold.onPrimary);
-  assert.equal(r.style['--color-primary'], ACCENTS.gold.text, 'light theme uses the darker foreground shade');
-  assert.equal(r.meta, '#F0F9FF');
+  assert.equal(r.meta, '#ffffff', 'the browser’s own bar follows');
 });
 
 test('a fragment after the router’s own hash is still read', () => {
@@ -96,28 +84,23 @@ test('a fragment after the router’s own hash is still read', () => {
 });
 
 test('without a fragment it restores what this browser saved', () => {
-  const r = run({ saved: { theme: 'dark', accent: 'violet', wallpaper: 'forest', lang: 'ur' } });
+  const r = run({ saved: { theme: 'dark', accent: 'violet', lang: 'ur' } });
   assert.equal(r.attrs['data-theme'], 'dark');
-  assert.equal(r.attrs['data-wallpaper'], 'forest');
   assert.equal(r.attrs.dir, 'rtl');
-  assert.equal(r.style['--color-primary'], ACCENTS.violet.primary);
+  assert.equal(r.attrs['data-accent'], 'violet');
 });
 
-test('a plain dashboard is plain from the first frame, and forgets the old wallpaper', () => {
+test('a wallpaper from an older OpenMasjidOS, or from what this browser saved, is not drawn', () => {
   const saved = { wallpaper: 'forest', wallpaperImage: 'https://example.org/a.jpg' };
-  for (const look of [{ theme: 'dark', wallpaper: 'none', wallpaperImage: '' }, { theme: 'dark', accent: 'cyan' }]) {
-    assert.equal(run({ hash: `#omos=${b64url(look)}`, saved }).attrs['data-wallpaper'], 'none');
-  }
-  assert.equal(run({ saved: { wallpaper: 'none' } }).attrs['data-wallpaper'], 'none');
+  const r = run({ hash: `#omos=${b64url({ theme: 'dark', wallpaper: 'ocean' })}`, saved });
+  assert.deepEqual(Object.keys(r.attrs).sort(), ['data-accent', 'data-theme', 'dir']);
+  assert.deepEqual(appearancePatch({ theme: 'dark', ...saved }), { theme: 'dark' });
 });
 
-test('OpenMasjidOS’s look: no wallpaper clears an old picture, and no answer changes nothing', () => {
-  const plain = { wallpaper: 'none', wallpaperImage: '' };
+test('OpenMasjidOS’s look: no answer changes nothing, and nothing off the lists gets in', () => {
   assert.deepEqual(appearancePatch({}), {});
-  assert.deepEqual(appearancePatch({ theme: 'dark', wallpaper: 'none', wallpaperImage: '' }), { theme: 'dark', ...plain });
-  assert.deepEqual(appearancePatch({ theme: 'light' }), { theme: 'light', ...plain });
-  assert.deepEqual(appearancePatch({ wallpaper: 'ocean', wallpaperImage: '' }), { wallpaper: 'ocean', wallpaperImage: '' }, 'an older one keeps its wallpaper');
-  assert.deepEqual(appearancePatch({ wallpaper: 'made-up' }), {});
+  assert.deepEqual(appearancePatch({ theme: 'light', accent: 'gold' }), { theme: 'light', accent: 'gold' });
+  assert.deepEqual(appearancePatch({ theme: 'neon', accent: 'toString', lang: '<b>' }), { theme: 'system', accent: 'cyan' }, 'an unknown one is the default, not what we had');
 });
 
 test('“system” is resolved before it is written', () => {
@@ -125,9 +108,8 @@ test('“system” is resolved before it is written', () => {
 });
 
 test('anything a crafted link sends that is not on the lists is ignored', () => {
-  const r = run({ hash: `#omos=${b64url({ accent: 'toString', wallpaper: '../x', theme: 'neon' })}`, prefersLight: false });
-  assert.deepEqual(r.style, {}, 'no accent written for an inherited property name');
-  assert.equal(r.attrs['data-wallpaper'], 'aurora');
+  const r = run({ hash: `#omos=${b64url({ accent: 'toString', theme: 'neon' })}`, prefersLight: false });
+  assert.equal(r.attrs['data-accent'], 'cyan', 'an inherited property name is not an accent');
   assert.equal(r.attrs['data-theme'], 'dark');
   // A fragment that isn't base64 JSON at all falls back to the saved look.
   assert.equal(run({ hash: '#omos=%%%', saved: { theme: 'light' } }).attrs['data-theme'], 'light');
@@ -137,8 +119,4 @@ test('anything a crafted link sends that is not on the lists is ignored', () => 
 test('?dir= forces the direction for one page load, to test RTL by looking', () => {
   assert.equal(run({ search: '?dir=rtl' }).attrs.dir, 'rtl');
   assert.equal(run({ search: '?dir=ltr', saved: { lang: 'ar' } }).attrs.dir, 'ltr');
-});
-
-test('the default accent writes nothing — the stylesheet carries both themes’ own', () => {
-  assert.deepEqual(run({ saved: { accent: 'cyan', theme: 'light' } }).style, {});
 });

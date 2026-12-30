@@ -56,7 +56,7 @@ export function CopyableAddress({ url }: { url: string }) {
         <code ref={codeRef} className="server-addr__url" dir="ltr">
           {url}
         </code>
-        <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copy()} title="Copy the server address">
+        <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => void copy()} title="Copy the server address">
           {state === 'copied' ? (
             <>
               <CheckCircle2 size={14} aria-hidden="true" /> Copied

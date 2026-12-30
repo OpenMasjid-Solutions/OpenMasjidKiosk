@@ -35,7 +35,7 @@ export function InheritedField({ id, label, value, inherited = '', onChange, chi
         <div className="inherited">
           <bdi className="inherited__value" id={`${id}-from`}>{inherited}</bdi>
           <span className="hint">From OpenMasjidOS</span>
-          <button ref={changeRef} type="button" className="btn btn--ghost btn--sm" aria-describedby={`${id}-from`} onClick={() => { moved.current = true; setChanging(true); }}>
+          <button ref={changeRef} type="button" className="c-btn c-btn--quiet c-btn--sm" aria-describedby={`${id}-from`} onClick={() => { moved.current = true; setChanging(true); }}>
             Change
           </button>
         </div>
@@ -49,7 +49,7 @@ export function InheritedField({ id, label, value, inherited = '', onChange, chi
       {inherited && value.trim() !== inherited && (
         <button
           type="button"
-          className="btn btn--ghost btn--sm"
+          className="c-btn c-btn--quiet c-btn--sm"
           style={{ alignSelf: 'flex-start' }}
           onClick={() => { moved.current = true; setChanging(false); onChange(''); }}
         >

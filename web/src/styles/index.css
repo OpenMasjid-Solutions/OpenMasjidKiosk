@@ -3,17 +3,17 @@
 
 /* Every @import first — CSS ignores an @import that follows any other rule, silently.
  *
- * The two self-hosted families the platform uses (app UI spec §4), bundled by Vite into ./assets —
- * never a CDN: a masjid may have no route to the internet at all. Each ships per-script subsets with a
+ * The platform's self-hosted family (app UI spec §4), bundled by Vite into ./assets —
+ * never a CDN: a masjid may have no route to the internet at all. It ships per-script subsets with a
  * unicode-range, so an English page downloads only the Latin files.
  *
- * Then the token system (mirrors OpenMasjidOS), the surfaces, and our base + components. Tailwind's
+ * Then OpenMasjidOS's tokens, parts and frame, and our own components. Tailwind's
  * additive utilities come last (preflight is disabled in the Tailwind config so it doesn't fight the
  * hand-written base styles). */
 @import '@fontsource-variable/inter';
-@import '@fontsource-variable/space-grotesk';
 @import './tokens.css';
-@import './glass.css';
+@import './console.css';
+@import './shell.css';
 @import './app.css';
 
 /* A proper Naskh for Arabic (spec §11: never let it fall back to a system serif). Anything an admin or

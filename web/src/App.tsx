@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 OpenMasjid-Solutions
 
-/** The admin panel shell + the public /new setup page, with a tiny hand-rolled router.
- *  The shell mirrors the OpenMasjidOS dashboard: an ambient scene with a custom-wallpaper
- *  inheritance, a top bar (brand + clock + profile menu) and a bottom dock for the five
- *  sections (Dashboard, Kiosks, Appeals, Donations, Settings; routes.ts says what each address opens). Auth (first-run setup /
- *  password login / SSO with a local-password fallback) gates everything but the public /new page.
+/** The admin panel + the public /new setup page, with a tiny hand-rolled router. The frame around the
+ *  pages is shell.tsx, what they are built from console.tsx, and routes.ts says what each address opens.
+ *  Auth (first-run setup / password login / SSO with a local-password fallback) gates everything but the
+ *  public /new page.
  *
  *  THE SECTIONS ARE LAZY — each is a chunk of its own, fetched only once someone has signed in. The
  *  public /new page is opened on a tablet's browser before it is paired, and the sign-in card is the
@@ -25,20 +24,18 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  Bell,
+  CreditCard,
   Download,
   ExternalLink,
+  Landmark,
   LayoutDashboard,
-  Megaphone,
-  MonitorSmartphone,
+  Mail,
   Palette,
-  Plus,
   RotateCw,
-  Settings,
   ShieldCheck,
   Smartphone,
   Tablet,
-  TrendingUp,
-  TriangleAlert,
 } from 'lucide-react';
 import {
   errorText,
@@ -54,16 +51,16 @@ import {
   type Session,
 } from './api';
 import { withBase, stripBase } from './base';
-import type { KioskJump } from './devices';
-import { bringIntoView } from './jump';
+import { Facts, Page } from './console';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock } from './locale';
 import { pairLink } from './osAddress';
 import { osUrl, setDashboardUrl } from './osLink';
-import { resolveTheme, useOmosAppearanceSync, useOmosLogo, usePrefs, useReadableTheme } from './prefs';
-import { jumpLink, panelRoute, type Ready, type Route, type Tab } from './routes';
+import { useOmosAppearanceSync, useOmosLogo } from './prefs';
+import { jumpLink, panelRoute, type Ready, type Route } from './routes';
 import { ServerAddress } from './serverAddress';
+import { Rail, TopBar } from './shell';
 import { tuitionStatus, useTuitionLink } from './tuition';
-import { Brand, Clock, Crescent, ProfileMenu, ResultLine, Scene, Skeleton } from './ui';
+import { Crescent, ResultLine, Skeleton } from './ui';
 import { okToLeave } from './unsaved';
 
 const SOURCE_URL = 'https://github.com/OpenMasjid-Solutions/OpenMasjidKiosk';
@@ -82,6 +79,7 @@ const loadAlerts = () => import('./alerts');
 
 const DashboardSection = lazy(() => loadDashboard().then((m) => ({ default: m.DashboardSection })));
 const PaymentsSection = lazy(() => loadPayments().then((m) => ({ default: m.PaymentsSection })));
+const MasjidSection = lazy(() => loadPayments().then((m) => ({ default: m.MasjidSection })));
 const DevicesSection = lazy(() => loadDevices().then((m) => ({ default: m.DevicesSection })));
 const CampaignsSection = lazy(() => loadCampaigns().then((m) => ({ default: m.CampaignsSection })));
 const CampaignEditorPage = lazy(() => loadCampaigns().then((m) => ({ default: m.CampaignEditorPage })));
@@ -117,7 +115,6 @@ export function App() {
   const [app, setApp] = useState<AppInfo | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const prefs = usePrefs();
 
   const reloadSession = useCallback(async () => {
     try {
@@ -159,67 +156,23 @@ export function App() {
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
   }, [reloadSession]);
 
-  // Follow the dashboard's theme/wallpaper/accent live when opened from OpenMasjidOS.
+  // Follow the dashboard's theme and accent live when opened from OpenMasjidOS.
   useOmosAppearanceSync();
 
-  // On-scene text color follows whatever is ACTUALLY behind it, which is not always the theme.
-  // With a preset wallpaper the theme decides (both now have their own light/dark gradient), so
-  // `data-scene` is left off entirely and tokens.css picks the ink from data-theme.
-  //
-  // A CUSTOM wallpaper image overrides both: it is whatever the masjid uploaded, in either theme.
-  // So when one is set we state the sampled tone EXPLICITLY — "dark" as well as "light" — because
-  // the case that breaks otherwise is a dark photo under light theme: light theme would put dark
-  // ink on it, and merely removing the attribute would leave that standing. tokens.css orders the
-  // two data-scene rules after the theme rules so a stated tone always wins.
-  //
-  // The FALLBACK matters as much as the sampling. It used to be a hardcoded 'dark', which was
-  // harmless while light mode kept the dark backdrop and became a real fault the moment it didn't:
-  // an image that cannot be sampled (a decode failure, a cross-origin URL that taints the canvas)
-  // would state `data-scene="dark"` on a light page, putting light ink on light glass — the titles
-  // disappear entirely. Falling back to the CURRENT theme keeps the page self-consistent, which is
-  // exactly the state a preset wallpaper is already in.
-  const hasImage = prefs.wallpaperImage.trim().length > 0;
-  const sceneTone = useReadableTheme(prefs.wallpaperImage.trim() || undefined, resolveTheme(prefs.theme));
-  useEffect(() => {
-    const html = document.documentElement;
-    if (hasImage) html.setAttribute('data-scene', sceneTone);
-    else html.removeAttribute('data-scene');
-  }, [hasImage, sceneTone]);
-
-  return (
-    <>
-      <Scene />
-      {path === '/new' ? (
-        // Public tablet-setup page — no auth, no dock/profile. It waits for the app info because
-        // every button on it depends on which APKs this image carries: rendered before that answer,
-        // it said "not included" for a moment even when both were, and chose the wrong app to lead.
-        <div className="shell">
-          <main className="main">{loaded ? <NewPage app={app} /> : <LoadingCard />}</main>
-        </div>
-      ) : !loaded ? (
-        <div className="shell">
-          <main className="main">
-            <LoadingCard />
-          </main>
-        </div>
-      ) : !session?.authed ? (
-        // Not signed in → show only the auth card (no shell chrome).
-        <div className="shell">
-          <main className="main">
-            <Auth session={session} onDone={reloadSession} />
-          </main>
-        </div>
-      ) : (
-        <AdminShell app={app} session={session} />
-      )}
-    </>
-  );
+  if (path === '/new') {
+    // Public tablet-setup page: no sign-in, no bars. It waits for the app info because every button on it
+    // depends on which APKs this image carries: rendered before that answer, it said "not included" for a
+    // moment even when both were, and chose the wrong app to lead.
+    return <main className="console">{loaded ? <NewPage app={app} /> : <LoadingCard />}</main>;
+  }
+  if (loaded && session?.authed) return <AdminShell app={app} session={session} />;
+  return <main className="console">{loaded ? <Auth session={session} onDone={reloadSession} /> : <LoadingCard />}</main>;
 }
 
 function LoadingCard() {
   return (
     <div className="wrap">
-      <div className="glass-raised hero-card enter" aria-busy="true">
+      <div className="c-card auth-card" aria-busy="true">
         <div className="emblem">
           <Crescent size={30} />
         </div>
@@ -230,10 +183,10 @@ function LoadingCard() {
 }
 
 // ── Section loading and failure ───────────────────────────────────────────────
-/** What a section shows while its chunk is on the way: a panel-shaped skeleton, never a spinner. */
+/** What a section shows while its chunk is on the way: a page-shaped skeleton, never a spinner. */
 function SectionSkeleton() {
   return (
-    <section className="glass panel" aria-busy="true">
+    <section className="c-card" aria-busy="true">
       <Skeleton rows={4} height="1.05rem" widths={['38%', '100%', '92%', '64%']} />
     </section>
   );
@@ -243,13 +196,12 @@ function SectionSkeleton() {
  * A section that could not be shown. The usual cause is the one warmSections() exists to prevent —
  * the app was updated while this page was open and a section's chunk is gone — and the cure for that
  * is a reload, so that is the button. Anything else that throws while a section renders lands here
- * too, rather than taking the whole panel (dock, top bar and all) down to a blank page.
+ * too, rather than taking the whole panel (bars and all) down to a blank page.
  */
 function SectionFailed({ error }: { error: Error }) {
   return (
-    <section className="glass panel">
+    <section className="c-card">
       <div className="card-head">
-        <TriangleAlert size={18} className="panel-ico" aria-hidden="true" />
         <div className="card-head__main">
           <h2 className="section-title-inline">This part of the panel didn’t load</h2>
           <p className="muted" role="alert">
@@ -258,7 +210,7 @@ function SectionFailed({ error }: { error: Error }) {
           </p>
         </div>
       </div>
-      <button type="button" className="btn btn--primary btn--sm" onClick={() => window.location.reload()}>
+      <button type="button" className="c-btn c-btn--solid c-btn--sm" onClick={() => window.location.reload()}>
         <RotateCw size={15} aria-hidden="true" /> Reload the page
       </button>
       {error.message && (
@@ -304,70 +256,34 @@ function applyMasjidClock(m: Masjid) {
  *  sign-out and back in does not ask again. */
 let zoneSuggested = false;
 
-// ── Admin shell: top bar + hash-routed tabs + bottom dock ─────────────────────
-const TABS: { id: Tab; label: string; Icon: typeof LayoutDashboard }[] = [
-  { id: 'dashboard', label: 'Dashboard', Icon: LayoutDashboard },
-  { id: 'kiosks', label: 'Kiosks', Icon: MonitorSmartphone },
-  { id: 'appeals', label: 'Appeals', Icon: Megaphone },
-  { id: 'donations', label: 'Donations', Icon: TrendingUp },
-  { id: 'settings', label: 'Settings', Icon: Settings },
-];
-
-function Dock({ tab, go }: { tab: Tab; go: (to: Tab) => void }) {
-  return (
-    <div className="dock-wrap">
-      <nav className="dock glass-raised" aria-label="Sections">
-        {TABS.map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            className={`nav-item${tab === id ? ' is-active' : ''}`}
-            onClick={() => go(id)}
-            aria-current={tab === id ? 'page' : undefined}
-          >
-            <Icon size={20} aria-hidden="true" />
-            {label}
-          </button>
-        ))}
-      </nav>
-    </div>
-  );
-}
-
+// ── The frame, and the page in it ─────────────────────────────────────────────
 function AdminShell({ app, session }: { app: AppInfo | null; session: Session }) {
   const embedded = !!app?.embedded;
-  // Where we are lives in the URL hash, so the profile menu's "Settings" (→ #settings), the brand
-  // mark (→ #dashboard), refresh/back and an old bookmark all land in the right place.
+  // Where we are lives in the URL hash, so refresh, back and an old bookmark all land in the right place.
   // A jump link ("?go=…") is turned into the same page's own address once someone is signed in.
   const [jump] = useState(() => jumpLink(location.search));
   const [{ route, ready }, setPlace] = useState<{ route: Route; ready: Ready }>(() => jump ?? { route: panelRoute(location.hash), ready: '' });
-  const setRoute = (to: Route) => setPlace({ route: to, ready: '' });
   const { tab, monthly, campaignId } = route;
   useEffect(() => {
     if (jump) history.replaceState(history.state, '', location.pathname + jump.address);
   }, [jump]);
   const kioskJump = useMemo(() => ({ kioskId: route.kioskId, remote: route.section === 'remote', ready }), [route, ready]);
-  const [kiosks, setKiosks] = useState(0);
   useEffect(() => {
     const onHash = (e: HashChangeEvent) => {
       if (!okToLeave()) {
         history.replaceState(null, '', e.oldURL);
         return;
       }
-      setRoute(panelRoute(location.hash));
+      setPlace({ route: panelRoute(location.hash), ready: '' });
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const go = (to: string) => {
-    if (!okToLeave()) return;
-    history.replaceState(null, '', `${location.pathname}#${to}`);
-    setRoute(panelRoute(to)); // replaceState fires no hashchange
-  };
 
   // The masjid's clock, loaded as soon as someone is signed in — every date on every tab waits on it
   // (components re-render through useClock when it lands). The zone is empty only until the first
   // sign-in, and then OpenMasjidOS's zone, else this computer's, is SAVED as ours, once: visibly, on Settings →
-  // Payments → Masjid details, where it can be changed. From then on the browser has no say, so a
+  // Masjid details, where it can be changed. From then on the browser has no say, so a
   // trustee checking in from abroad sees the masjid's times, not their hotel's. If any of this
   // fails, the defaults stand and dates still render — just in this device's zone, as before.
   useEffect(() => {
@@ -396,170 +312,105 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
     return () => clearTimeout(t);
   }, []);
 
-  const meta: Record<Tab, { title: string; sub: string }> = {
-    dashboard: { title: 'Dashboard', sub: `${session.sso.username ? `Signed in as ${session.sso.username}` : 'Signed in'}${embedded ? ' · via OpenMasjidOS' : ''}` },
-    kiosks: { title: 'Kiosks', sub: 'The tablets running your giving screen.' },
-    appeals: { title: 'Appeals', sub: 'The screens people give on, one for each cause.' },
-    donations: { title: 'Donations', sub: 'What your kiosks have taken, and your monthly donors.' },
-    settings: { title: 'Settings', sub: 'Your account, platform connection and this app.' },
-  };
+  const who = `${session.sso.username ? `Signed in as ${session.sso.username}` : 'Signed in'}${embedded ? ' · via OpenMasjidOS' : ''}`;
 
   return (
-    <div className="shell">
-      <header className="topbar">
-        <Brand />
-        <div className="spacer" />
-        <Clock />
-        <ProfileMenu info={app} />
-      </header>
-      <main className="admin">
-        <div className="page-head">
-          <div>
-            <h1 className="page-title">{campaignId ? 'Appeal' : meta[tab].title}</h1>
-            <p className="page-sub">
-              {campaignId ? 'Design one appeal — the giving screen your kiosks show for it.' : meta[tab].sub}
-            </p>
-          </div>
-          {tab === 'dashboard' && kiosks > 0 && (
-            <a className="btn btn--sm" href="#kiosks">
-              <Plus size={15} aria-hidden="true" /> Add kiosk
-            </a>
-          )}
-        </div>
-        {tab === 'donations' && (
-          <nav className="seg" aria-label="Donations sections">
-            {[{ to: 'donations', label: 'All', on: !monthly }, { to: 'donations/monthly', label: 'Monthly', on: monthly }].map(({ to, label, on }) => (
-              <button key={to} type="button" className={`seg__opt${on ? ' seg__opt--on' : ''}`} aria-current={on ? 'page' : undefined} onClick={() => go(to)}>
-                {label}
-              </button>
-            ))}
-          </nav>
-        )}
-
-        {/* Keyed by the route, so a section that failed does not stay failed after moving to another. */}
+    <div className="c-shell">
+      <TopBar info={app} />
+      <Rail tab={tab} />
+      <main className="c-main">
+        {/* Keyed by the route, so a page that failed does not stay failed after moving to another. */}
         <SectionBoundary key={campaignId ? `campaign/${campaignId}` : `${tab}${monthly}`}>
           {campaignId && <CampaignEditorPage key={campaignId} campaignId={campaignId} />}
-          {tab === 'dashboard' && <DashboardSection onSetup={openSetup} onKiosks={setKiosks} />}
-          {tab === 'kiosks' && <DevicesTab jump={kioskJump} />}
+          {tab === 'dashboard' && <DashboardSection who={who} onSetup={openSetup} />}
+          {tab === 'kiosks' && <DevicesSection jump={kioskJump} />}
           {!campaignId && tab === 'appeals' && <CampaignsSection />}
           {tab === 'donations' && (monthly ? <PlansSection /> : <DonationsSection />)}
-          {tab === 'settings' && <SettingsTab app={app} session={session} embedded={embedded} route={route} />}
+          {tab === 'settings' && <SettingsPage app={app} session={session} embedded={embedded} section={route.section} />}
         </SectionBoundary>
       </main>
-      <Dock tab={tab} go={go} />
     </div>
   );
 }
 
-// ── Kiosks tab ───────────────────────────────────────────────────────────────
 const openSetup = () => navigate('/new');
 
-function DevicesTab({ jump }: { jump: KioskJump }) {
+// ── Settings ─────────────────────────────────────────────────────────────────
+/** By the address each has always had, so "whatsapp" and "advanced" keep opening what they did. */
+const SETTINGS = [
+  { id: 'payments', label: 'Payments', Icon: CreditCard, sub: 'Where the money goes, and how your kiosks take it.' },
+  { id: 'masjid', label: 'Masjid details', Icon: Landmark, sub: 'Your name and address on receipts, and the clock this panel uses.' },
+  { id: 'whatsapp', label: 'Notifications', Icon: Bell, sub: 'Who hears about what, and how.' },
+  { id: 'email', label: 'Email receipts', Icon: Mail, sub: 'What a donor gets by email.' },
+  { id: 'appearance', label: 'Appearance', Icon: Palette, sub: 'How this panel looks.' },
+  { id: 'advanced', label: 'Account & platform', Icon: ShieldCheck, sub: 'How this kiosk connects to OpenMasjidOS.' },
+];
+
+function SettingsPage({ app, session, embedded, section }: { app: AppInfo | null; session: Session; embedded: boolean; section: string }) {
+  const at = SETTINGS.find((s) => s.id === section) ?? SETTINGS[0];
+  const version = app?.version ?? __APP_VERSION__;
+  const source = (
+    <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
+      Source code <ExternalLink size={12} aria-hidden="true" />
+    </a>
+  );
   return (
-    <>
-      <DevicesSection jump={jump} />
-      <p className="hint devices-note">
-        First time?{' '}
-        <a href={withBase('/new')} onClick={(e) => { e.preventDefault(); openSetup(); }}>
-          Install the kiosk app
-        </a>{' '}
-        on your tablet.
-      </p>
-    </>
+    <Page
+      title={at.label}
+      sub={at.sub}
+      side={
+        <nav className="st-nav" aria-label="Settings">
+          {SETTINGS.map(({ id, label, Icon }) => (
+            <a key={id} href={`#settings/${id}`} aria-current={id === at.id ? 'page' : undefined}>
+              <Icon className="c-icon" aria-hidden="true" />
+              {label}
+            </a>
+          ))}
+          <p className="st-nav__foot">
+            <span>OpenMasjid Kiosk v{version} · AGPL-3.0</span>
+            <br />
+            {source}
+          </p>
+        </nav>
+      }
+    >
+      <div className={`settings-pane${at.id === 'whatsapp' || at.id === 'email' ? ' settings-pane--wide' : ''}`}>
+        <SectionBoundary key={at.id}>
+          {at.id === 'payments' && <PaymentsSection />}
+          {at.id === 'masjid' && <MasjidSection />}
+          {at.id === 'whatsapp' && <NotificationsSection />}
+          {at.id === 'email' && <EmailReceiptSection />}
+          {at.id === 'appearance' && (
+            <p>
+              {embedded
+                ? 'The panel follows your OpenMasjidOS theme and accent color automatically. Use the account menu to override light/dark on this device.'
+                : 'Not connected to OpenMasjidOS. Use the account menu to switch light/dark on this device.'}
+            </p>
+          )}
+          {at.id === 'advanced' && <Platform version={version} session={session} embedded={embedded} source={source} />}
+        </SectionBoundary>
+      </div>
+    </Page>
   );
 }
 
-// ── Settings tab (account + platform + about) ─────────────────────────────────
-/**
- * Each lazy section has a boundary of its own, so the panels that are plain markup (the account, the
- * appearance note, the footer) show at once and each section fills in as its chunk arrives.
- *
- * There used to be a second "Notifications" panel here with its own "Send a test alert" button,
- * which reached only the OpenMasjidOS bell. The notifications matrix below has the OpenMasjidOS relay
- * as its first row, and its test follows every route the admin set up — so two panels with the same
- * heading and two test buttons of different reach became one of each.
- */
-function SettingsTab({ app, session, embedded, route }: { app: AppInfo | null; session: Session; embedded: boolean; route: Route }) {
-  useEffect(() => (route.section ? bringIntoView(() => document.getElementById(`settings-${route.section}`)) : undefined), [route]);
+function Platform({ version, session, embedded, source }: { version: string; session: Session; embedded: boolean; source: ReactNode }) {
+  const tuition = useTuitionLink(embedded);
   const platform = session.sso.enabled
     ? session.sso.reachable
       ? 'Connected'
       : 'Set up, but not answering right now — check OpenMasjidOS is running'
     : 'Not connected to OpenMasjidOS';
-  const tuition = useTuitionLink(embedded);
-
   return (
-    <>
-      <div id="settings-payments" className="jump-target" tabIndex={-1} role="group" aria-label="Payments">
-        <SectionBoundary>
-          <PaymentsSection />
-        </SectionBoundary>
-      </div>
-
-      <section id="settings-advanced" className="glass panel jump-target" tabIndex={-1} aria-label="Account and platform">
-        <div className="card-head">
-          <ShieldCheck size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Account &amp; platform</h2>
-            <p className="muted">How this kiosk connects to OpenMasjidOS.</p>
-          </div>
-        </div>
-        <div className="kv">
-          <div className="kv-row">
-            <span className="kv-k">Version</span>
-            <span className="kv-v">v{app?.version ?? __APP_VERSION__}</span>
-          </div>
-          <div className="kv-row">
-            <span className="kv-k">OpenMasjidOS</span>
-            <span className="kv-v">{platform}</span>
-          </div>
-          {tuition && (
-            <div className="kv-row">
-              <span className="kv-k">OpenMasjid Students</span>
-              <span className="kv-v">{tuitionStatus(tuition)}</span>
-            </div>
-          )}
-          <div className="kv-row">
-            <span className="kv-k">Signed in as</span>
-            <span className="kv-v">{session.sso.username ?? 'Local admin'}</span>
-          </div>
-        </div>
-      </section>
-
-      <div id="settings-whatsapp" className="jump-target" tabIndex={-1} role="group" aria-label="Notifications">
-        <SectionBoundary>
-          <NotificationsSection />
-        </SectionBoundary>
-      </div>
-
-      <div id="settings-email" className="jump-target" tabIndex={-1} role="group" aria-label="Email receipts">
-        <SectionBoundary>
-          <EmailReceiptSection />
-        </SectionBoundary>
-      </div>
-
-      <section className="glass panel">
-        <div className="card-head">
-          <Palette size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Appearance</h2>
-            <p className="muted">
-              {embedded
-                ? 'The panel follows your OpenMasjidOS theme, accent color and wallpaper automatically. Use the account menu to override light/dark on this device.'
-                : 'Not connected to OpenMasjidOS. Use the account menu to switch light/dark on this device.'}
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <p className="admin-foot faint">
-        OpenMasjid Kiosk v{app?.version ?? __APP_VERSION__} ·{' '}
-        <a href={SOURCE_URL} target="_blank" rel="noreferrer noopener">
-          Source code <ExternalLink size={12} aria-hidden="true" />
-        </a>{' '}
-        · AGPL-3.0
-      </p>
-    </>
+    <Facts
+      rows={[
+        { k: 'Version', v: `v${version}` },
+        { k: 'OpenMasjidOS', v: platform },
+        ...(tuition ? [{ k: 'OpenMasjid Students', v: tuitionStatus(tuition) }] : []),
+        { k: 'Signed in as', v: session.sso.username ?? 'Local admin' },
+        { k: 'License', v: <>AGPL-3.0 · {source}</> },
+      ]}
+    />
   );
 }
 
@@ -598,7 +449,7 @@ function SsoPrompt({ onDone, remote, down }: { onDone: () => Promise<void>; remo
 
   return (
     <div className="wrap">
-      <section className="glass-raised auth-card enter">
+      <section className="c-card auth-card">
         <div className="emblem">
           <ShieldCheck size={26} aria-hidden="true" />
         </div>
@@ -609,7 +460,7 @@ function SsoPrompt({ onDone, remote, down }: { onDone: () => Promise<void>; remo
             : <>Open this app from your <b>OpenMasjidOS dashboard</b> — press <b>Open</b> on the Kiosk app and it signs you in automatically.</>}
           {remote && ' You’re outside the masjid, so Kiosk’s own password won’t work here — it only works on the masjid’s network.'}
         </p>
-        <button className="btn btn--primary btn--block" onClick={() => void check()} aria-disabled={busy}>
+        <button className="c-btn c-btn--solid c-btn--block" onClick={() => void check()} aria-disabled={busy}>
           {busy ? 'Checking…' : down ? 'Try again' : 'I’ve signed in — continue'}
         </button>
         {!down && <DashboardLink />}
@@ -629,7 +480,7 @@ function SsoPrompt({ onDone, remote, down }: { onDone: () => Promise<void>; remo
 function DashboardLink() {
   const href = osUrl();
   return href ? (
-    <a className="btn btn--ghost btn--block" href={href}>
+    <a className="c-btn c-btn--quiet c-btn--block" href={href}>
       <LayoutDashboard size={16} aria-hidden="true" /> OpenMasjidOS dashboard
     </a>
   ) : null;
@@ -661,7 +512,7 @@ function SetupForm({ onDone }: { onDone: () => Promise<void> }) {
 
   return (
     <div className="wrap">
-      <section className="glass-raised auth-card enter">
+      <section className="c-card auth-card">
         <div className="emblem">
           <Crescent size={26} />
         </div>
@@ -674,19 +525,19 @@ function SetupForm({ onDone }: { onDone: () => Promise<void> }) {
             <label className="label" htmlFor="name">
               Your name <span className="faint">(optional)</span>
             </label>
-            <input id="name" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
+            <input id="name" className="c-input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" />
           </div>
           <div className="field">
             <label className="label" htmlFor="pw">
               Password
             </label>
-            <input id="pw" className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
+            <input id="pw" className="c-input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="new-password" />
           </div>
           <div className="field">
             <label className="label" htmlFor="pw2">
               Confirm password
             </label>
-            <input id="pw2" className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
+            <input id="pw2" className="c-input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} autoComplete="new-password" />
           </div>
           {err && (
             <p className="form-error" role="alert">
@@ -694,7 +545,7 @@ function SetupForm({ onDone }: { onDone: () => Promise<void> }) {
             </p>
           )}
           {/* aria-disabled rather than disabled: a disabled button drops the focus it had. */}
-          <button className="btn btn--primary btn--block" aria-disabled={busy} type="submit">
+          <button className="c-btn c-btn--solid c-btn--block" aria-disabled={busy} type="submit">
             {busy ? 'Setting up…' : 'Create admin account'}
           </button>
         </form>
@@ -725,7 +576,7 @@ function LoginForm({ sso, onDone }: { sso: Session['sso'] | undefined; onDone: (
 
   return (
     <div className="wrap">
-      <section className="glass-raised auth-card enter">
+      <section className="c-card auth-card">
         <div className="emblem">
           <Crescent size={26} />
         </div>
@@ -738,14 +589,14 @@ function LoginForm({ sso, onDone }: { sso: Session['sso'] | undefined; onDone: (
             <label className="label" htmlFor="pw">
               Password
             </label>
-            <input id="pw" className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" autoFocus />
+            <input id="pw" className="c-input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} autoComplete="current-password" autoFocus />
           </div>
           {err && (
             <p className="form-error" role="alert">
               {err}
             </p>
           )}
-          <button className="btn btn--primary btn--block" aria-disabled={busy} type="submit">
+          <button className="c-btn c-btn--solid c-btn--block" aria-disabled={busy} type="submit">
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
         </form>
@@ -828,7 +679,7 @@ function OpenAndPair() {
         </ResultLine>
       )}
       <div className="download-row">
-        <a className="btn btn--primary" href={pairLink(here, `${here}/new?app=missing`)}>
+        <a className="c-btn c-btn--solid" href={pairLink(here, `${here}/new?app=missing`)}>
           <Tablet size={17} aria-hidden="true" /> Open and pair
         </a>
         <span className="hint">Fills in this server’s address. You still type the code.</span>
@@ -859,7 +710,7 @@ function NewPage({ app }: { app: AppInfo | null }) {
 
   return (
     <div className="wrap">
-      <section className="glass-raised setup enter">
+      <section className="c-card setup">
         <div className="setup-head">
           <MasjidMark
             name={app?.masjidName ?? ''}
@@ -909,12 +760,12 @@ function NewPage({ app }: { app: AppInfo | null }) {
               </p>
               <div className="download-row">
                 {ready ? (
-                  <a className="btn btn--primary" href={href} download={filename}>
+                  <a className="c-btn c-btn--solid" href={href} download={filename}>
                     <Download size={17} aria-hidden="true" /> Download {appName}
                   </a>
                 ) : app ? (
                   <>
-                    <button className="btn" disabled>
+                    <button className="c-btn" disabled>
                       <Download size={17} aria-hidden="true" /> Download {appName}
                     </button>
                     <span className="hint">
@@ -928,7 +779,7 @@ function NewPage({ app }: { app: AppInfo | null }) {
                       We couldn’t check which apps this server has. Make sure this {device} is on the masjid’s Wi-Fi,
                       then reload the page.
                     </ResultLine>
-                    <button type="button" className="btn btn--ghost btn--sm" onClick={() => window.location.reload()}>
+                    <button type="button" className="c-btn c-btn--quiet c-btn--sm" onClick={() => window.location.reload()}>
                       <RotateCw size={15} aria-hidden="true" /> Reload the page
                     </button>
                   </>
@@ -991,7 +842,7 @@ function NewPage({ app }: { app: AppInfo | null }) {
         )}
 
         <div className="row" style={{ marginBlockStart: '1.2rem', justifyContent: 'center' }}>
-          <button className="btn btn--ghost" onClick={() => navigate('/')}>
+          <button className="c-btn c-btn--quiet" onClick={() => navigate('/')}>
             Back to the dashboard
           </button>
         </div>

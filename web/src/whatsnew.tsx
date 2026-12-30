@@ -143,14 +143,7 @@ export function WhatsNewModal({
   const releases = useMemo(() => (md ? parseChangelog(md) : []), [md]);
 
   return (
-    <Modal titleId="wn-title" className="modal--window" returnFocus={returnFocus} onClose={onClose}>
-      {/* This window doesn't drag, so its bar mustn't promise it can. */}
-      <div className="tl-bar tl-bar--static">
-        <button type="button" className="tl tl--red" onClick={onClose} aria-label="Close">
-          <X size={9} strokeWidth={3} aria-hidden="true" />
-        </button>
-        <span className="tl tl--amber" aria-hidden="true" />
-      </div>
+    <Modal titleId="wn-title" className="modal--wide" returnFocus={returnFocus} onClose={onClose}>
       <div className="modal-head">
         <div className="card-head__main">
           <h3 id="wn-title" ref={headingRef} tabIndex={-1} className="section-title-inline">
@@ -160,6 +153,9 @@ export function WhatsNewModal({
             Release notes for OpenMasjid Kiosk{version ? `, up to the v${version} you’re running` : ''}.
           </p>
         </div>
+        <button type="button" className="c-iconbtn" onClick={onClose} aria-label="Close">
+          <X className="c-icon" aria-hidden="true" />
+        </button>
       </div>
       <div className="modal-body" aria-busy={loading || undefined}>
         {err && (
@@ -167,7 +163,7 @@ export function WhatsNewModal({
             <ResultLine ok={false}>{err}</ResultLine>
             <button
               type="button"
-              className="btn btn--ghost btn--sm"
+              className="c-btn c-btn--quiet c-btn--sm"
               style={{ marginBlockStart: '0.6rem' }}
               aria-disabled={retrying || undefined}
               onClick={retry}

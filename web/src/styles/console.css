@@ -1,0 +1,411 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (C) 2026 OpenMasjid-Solutions */
+/*
+ * console.css — the parts of OpenMasjidOS's console components this panel uses (its
+ * packages/ui/src/styles/console.css), so both look and behave alike. Their classes start with
+ * `c-`. Ours are in app.css.
+ */
+
+/* ── Base ──────────────────────────────────────────────── */
+.console,
+.c-menu,
+.modal {
+  color: var(--text-2);
+  font: 400 var(--fs-body)/1.4 var(--font);
+  /* No 'tnum' here, unlike OpenMasjidOS: it also widens the hyphens and brackets of plain words. The
+     figures get it in app.css. */
+  font-feature-settings: 'zero', 'cv11';
+}
+.console { background: var(--bg); }
+.console :focus-visible,
+.c-menu :focus-visible,
+.modal :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.c-icon { inline-size: 16px; block-size: 16px; flex: none; stroke-width: 1.5; }
+
+/* ── Buttons ───────────────────────────────────────────── */
+.c-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  block-size: var(--control-h);
+  padding-inline: calc(var(--gap) * 1.75);
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  color: var(--accent);
+  white-space: nowrap;
+  transition: background-color var(--t-fast);
+}
+.c-btn:hover:not(:disabled, [aria-disabled='true']) { background: var(--accent-soft); }
+.c-btn--solid { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+.c-btn--solid:hover:not(:disabled, [aria-disabled='true']) { background: var(--accent-fill); filter: brightness(1.08); }
+.c-btn--quiet { border-color: var(--control-line); color: var(--text-2); }
+.c-btn--quiet:hover:not(:disabled, [aria-disabled='true']) { background: var(--surface-1); }
+.c-btn--danger { border-color: var(--bad); color: var(--bad); }
+.c-btn--danger:hover:not(:disabled, [aria-disabled='true']) { background: color-mix(in srgb, var(--bad-fill) 12%, var(--bg)); }
+/* Solid danger exists only as the second press of something that asked first. */
+.c-btn--confirm { border-color: var(--bad-solid); background: var(--bad-solid); color: var(--on-solid); font-weight: 600; }
+.c-btn--confirm:hover:not(:disabled, [aria-disabled='true']) { background: var(--bad-solid); filter: brightness(1.08); }
+.c-btn--block { inline-size: 100%; }
+.c-btn--sm { block-size: 26px; padding-inline: calc(var(--gap) * 1.25); font-size: var(--fs-small); }
+.c-btn:is(:disabled, [aria-disabled='true']) { opacity: .45; cursor: default; }
+/* Busy keeps the label in place, unseen but still its name, so the width doesn't move. */
+.c-btn[aria-busy='true'] { opacity: 1; }
+.c-btn[aria-busy='true'] .c-spin {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  inline-size: 16px;
+  block-size: 16px;
+  border: 2px solid currentColor;
+  border-block-start-color: transparent;
+  border-radius: 50%;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.c-link { color: var(--accent); }
+.c-link:hover { text-decoration: underline; }
+.c-iconbtn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 28px;
+  block-size: 28px;
+  border-radius: var(--r-sm);
+  color: var(--text-3);
+}
+.c-iconbtn:hover:not(:disabled) { background: var(--surface-2); color: var(--text-1); }
+.c-iconbtn:disabled { color: var(--text-disabled); cursor: default; }
+
+/* ── Segmented control ─────────────────────────────────── */
+.c-seg { display: flex; block-size: var(--control-h); border: 1px solid var(--control-line); border-radius: var(--r-sm); background: var(--surface-1); }
+.c-seg :is(button, a) {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--gap);
+  padding-inline: var(--pad);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.c-seg :is(button, a):first-child { border-start-start-radius: inherit; border-end-start-radius: inherit; }
+.c-seg :is(button, a):last-child { border-start-end-radius: inherit; border-end-end-radius: inherit; }
+.c-seg :is([aria-pressed='true'], [aria-current]) { background: var(--surface-2); color: var(--accent); }
+
+/* ── Fields ────────────────────────────────────────────── */
+.c-input {
+  inline-size: 100%;
+  block-size: var(--control-h);
+  padding-inline: calc(var(--gap) * 1.25);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-sm);
+  background: var(--surface-1);
+  color: var(--text-1);
+}
+.c-input::placeholder { color: var(--text-4); opacity: 1; }
+.c-input:focus-visible { outline-offset: -1px; }
+.c-input[aria-invalid='true'] { border-color: var(--bad); }
+.c-input:disabled { color: var(--text-disabled); cursor: default; }
+textarea.c-input { block-size: auto; padding-block: var(--gap); resize: vertical; }
+.c-search { position: relative; display: block; inline-size: 100%; }
+.c-search .c-icon { position: absolute; inset-inline-start: var(--gap); inset-block: 0; margin-block: auto; color: var(--text-4); pointer-events: none; }
+.c-search .c-input { padding-inline-start: calc(var(--gap) * 4); }
+
+.c-check { display: inline-flex; align-items: center; gap: var(--gap); min-block-size: 28px; padding-inline: var(--gap); cursor: pointer; }
+.c-check input {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 16px;
+  block-size: 16px;
+  margin: 0;
+  border: 1px solid var(--control-line);
+  border-radius: var(--r-xs);
+  cursor: inherit;
+}
+.c-check input:checked { border-color: var(--accent-fill); background: var(--accent-fill); }
+.c-check input:checked::after {
+  content: '';
+  inline-size: 8px;
+  block-size: 4px;
+  border: solid var(--on-accent);
+  border-width: 0 0 2px 2px; /* a tick is drawn the same way round in every language */
+  transform: translateY(-1px) rotate(-45deg);
+}
+.c-check:has(input:is(:disabled, [aria-disabled='true'])) { color: var(--text-4); cursor: default; }
+/* The count beside it is still worth reading, so the words stay legible and the box fades. */
+.c-check input:not(:checked):is(:disabled, [aria-disabled='true']) { border-color: var(--line-strong); }
+
+.c-toggle {
+  appearance: none;
+  position: relative;
+  flex: none;
+  inline-size: 36px;
+  block-size: 18px;
+  margin: 0;
+  border-radius: 9px;
+  background: var(--control-line);
+  cursor: pointer;
+  transition: background-color var(--t-fast);
+}
+.c-toggle::after {
+  content: '';
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-start: 1px;
+  inline-size: 20px;
+  block-size: 16px;
+  border-radius: 8px;
+  background: var(--knob);
+  transition: inset-inline-start var(--t-fast) var(--ease);
+}
+.c-toggle:checked { background: var(--accent-fill); }
+.c-toggle:checked::after { inset-inline-start: 15px; }
+.c-toggle:disabled { opacity: .45; cursor: default; }
+
+/* ── Tags, badges, status ──────────────────────────────── */
+.c-tag { display: inline-flex; padding: var(--r-xs) calc(var(--gap) * .75); border-radius: var(--r-xs); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-small); }
+.c-badge { display: inline-block; padding: calc(var(--gap) / 4) calc(var(--gap) * .75); border-radius: var(--r-xs); background: var(--surface-2); color: var(--text-3); font-size: var(--fs-micro); font-weight: 600; white-space: nowrap; }
+.c-badge--accent { background: var(--accent-soft); color: var(--accent); }
+.c-badge--warn { background: color-mix(in srgb, var(--warn-fill) 18%, var(--bg)); }
+.c-badge--bad { background: color-mix(in srgb, var(--bad-fill) 18%, var(--bg)); }
+
+.c-status { display: inline-flex; align-items: center; gap: var(--gap); }
+.c-dot { flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--off); }
+.c-dot--ok { background: var(--ok); }
+.c-dot--attention { background: var(--warn-fill); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn-fill) 18%, transparent); }
+.c-dot--offline { background: var(--bad-fill); }
+/* Not heard from is not the same as not in use, so it is a ring. */
+.c-dot--unknown { background: none; box-shadow: inset 0 0 0 1px var(--text-4); }
+
+/* ── Cards, rows, notices ──────────────────────────────── */
+.c-card { min-inline-size: 0; padding: var(--pad); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.c-card__head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); min-block-size: 24px; margin-block-end: var(--gap); }
+.c-card__title { color: var(--text-1); font-weight: 600; }
+
+.c-card--panel { padding: var(--pad) calc(var(--gap) * 2); border-radius: var(--r-md); background: var(--surface-1); }
+.c-card--panel .c-input { background: var(--bg); }
+
+.c-notice { display: flex; align-items: center; gap: var(--gap); padding: var(--gap) var(--pad); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface-1); color: var(--text-2); }
+.c-notice > .c-icon { color: var(--accent); }
+.c-notice--warn > .c-icon { color: var(--warn); }
+.c-notice--bad > .c-icon { color: var(--bad); }
+.c-notice__text { flex: 1; min-inline-size: 0; }
+.c-details { color: var(--text-4); font-size: var(--fs-small); }
+.c-details summary { cursor: pointer; }
+.c-details pre { margin: 0; color: var(--text-2); font: var(--fs-small)/1.6 var(--mono); text-align: var(--align-start); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ── Menu, tooltip, dialog, toast ──────────────────────── */
+/* Stacking: windows 110 and up, dialogs 250, toasts 260, menus 300. What floats has the stronger
+   edge: in dark mode a shadow alone does not part it from what is under it. */
+.c-menu { z-index: 300; min-inline-size: 200px; padding: calc(var(--gap) * .75); border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--bg); box-shadow: var(--shadow-pop); }
+.c-menu__item { display: flex; align-items: center; gap: calc(var(--gap) * 1.25); min-block-size: 32px; padding-inline: calc(var(--gap) * 1.25); border-radius: var(--r-sm); cursor: pointer; user-select: none; }
+.c-menu__item[data-highlighted] { background: var(--surface-2); outline: none; }
+/* Arrow keys move a real focus ring as well as the tint: the tint alone is 1.2 to 1. */
+.c-menu__item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.c-menu__item--danger { color: var(--bad); }
+.c-menu__item[data-disabled] { color: var(--text-disabled); cursor: default; }
+.c-menu__rule { block-size: 1px; margin-block: calc(var(--gap) * .75); background: var(--line); }
+
+/* ── Forms ─────────────────────────────────────────────── */
+.c-row { display: grid; grid-template-columns: 240px minmax(0, 480px); gap: 0 calc(var(--gap) * 2); }
+.c-row__label { display: flex; align-items: center; align-self: start; gap: calc(var(--gap) * .75); min-block-size: 40px; }
+.c-row__control { display: flex; flex-wrap: wrap; align-items: center; gap: var(--pad); min-block-size: 40px; padding-block: calc(var(--gap) / 2); }
+.c-row__note { flex-basis: 100%; color: var(--text-4); font-size: var(--fs-small); }
+.c-row__note--bad { color: var(--bad); }
+.c-savebar { position: sticky; inset-block-end: 0; z-index: 4; display: flex; justify-content: flex-end; gap: var(--gap); padding: var(--pad) calc(var(--gap) * 2); border-block-start: 1px solid var(--line); background: var(--bg); }
+
+@media (max-width: 899.98px) {
+  .c-row { grid-template-columns: minmax(0, 1fr); }
+  .c-row__label { align-items: end; min-block-size: 28px; }
+}
+@media (pointer: coarse) and (max-width: 899.98px) {
+  .c-input { min-block-size: 44px; }
+}
+/* A finger needs 44px. Controls that would look wrong that tall keep their size and get
+   an unseen margin that takes the tap. */
+@media (pointer: coarse) {
+  .c-iconbtn { inline-size: 44px; block-size: 44px; }
+  .c-check, .c-menu__item { min-block-size: 44px; }
+  .c-btn--sm { block-size: var(--control-h); }
+  .c-btn::after, .c-seg button::after { content: ''; position: absolute; inset: -3px 0; }
+  .c-seg button { flex: 1 0 44px; } /* as wide as its words here, so the box has to count the 44px */
+  .c-link, .c-details summary { position: relative; }
+  .c-link::after, .c-details summary::after { content: ''; position: absolute; inset: calc(50% - 22px) min(0px, 50% - 22px); }
+  .c-toggle::before { content: ''; position: absolute; inset: -13px -4px; }
+  .c-row__control > .c-link { display: inline-flex; align-items: center; min-block-size: 44px; }
+}
+
+/* ── List pages: page, filters, table, detail panel ────── */
+/* The px here are the drawn size of a small part, like the ones above. */
+.c-page {
+  position: relative;
+  isolation: isolate; /* the panel and the handle stack inside the page, never over the shell */
+  display: flex;
+  block-size: 100%;
+  overflow: hidden;
+  overflow: clip; /* and nothing may scroll it either, such as a focus on the panel sliding in */
+}
+.c-page__content {
+  position: relative;
+  flex: 1;
+  min-inline-size: 0;
+  overflow: auto;
+  scroll-padding-block-start: 32px; /* a row that takes the focus stops below the sticky header */
+  padding: 0 calc(var(--gap) * 2) calc(var(--gap) * 3);
+}
+/* Not padding: a sticky header would stop below it, with the rows showing through above. */
+.c-page__content::before { content: ''; display: block; block-size: var(--pad); }
+.console .c-page__content:focus { outline: none; }
+.c-page__head { display: flex; align-items: center; gap: var(--gap); margin-block: calc(var(--gap) / 4) calc(var(--gap) * 1.25); padding-inline: var(--gap); }
+
+/* Filters. Closed, the column slides out past the edge and only its handle is left. */
+.c-filters {
+  position: relative;
+  flex: none;
+  inline-size: var(--filter-w);
+  border-inline-end: 1px solid var(--line);
+  transition: margin-inline-start var(--t-panel) var(--ease);
+}
+.c-filters[data-open='false'] { margin-inline-start: calc(var(--filter-w) * -1); }
+.c-filters__body { display: flex; flex-direction: column; block-size: 100%; background: var(--bg); }
+/* Out of reach of Tab, once it has slid away. */
+.c-filters[data-open='false'] .c-filters__body { visibility: hidden; transition: visibility 0s var(--t-panel); }
+.c-filters__scroll { flex: 1; min-block-size: 0; overflow-y: auto; padding: var(--pad); }
+.c-filters__scroll > * + .c-search { margin-block-start: var(--gap); }
+.c-filters__scroll > :not(.c-fsec) + .c-fsec { margin-block-start: calc(var(--gap) * 2); }
+.c-filters__handle {
+  position: absolute;
+  inset-block-start: var(--pad);
+  inset-inline-end: -12px;
+  z-index: 5;
+  inline-size: 22px;
+  block-size: 34px;
+  border: 1px solid var(--control-line);
+  background: var(--bg);
+}
+.c-filters[data-open='false'] .c-filters__handle { inset-inline-end: -24px; }
+.c-filters__handle .c-icon { inline-size: 14px; block-size: 14px; transition: transform var(--t-panel) var(--ease); }
+.c-filters[data-open='false'] .c-filters__handle--edge .c-icon { transform: scaleX(-1); }
+[dir='rtl'] .c-filters__handle--edge .c-icon { scale: -1 1; } /* its own property, so the two turns add up */
+.c-fsec { margin-block-start: calc(var(--gap) * 1.25); padding-block-start: calc(var(--gap) * 1.25); border-block-start: 1px solid var(--line); }
+.c-fsec summary { display: flex; align-items: center; justify-content: space-between; padding: calc(var(--gap) / 4) var(--gap) calc(var(--gap) * 0.75); color: var(--text-1); font-size: var(--fs-mini); font-weight: 600; cursor: pointer; }
+.c-fsec summary::-webkit-details-marker { display: none; }
+.c-fsec summary .c-icon { inline-size: 14px; block-size: 14px; }
+.c-fsec:not([open]) summary .c-icon { transform: rotate(180deg); }
+.c-fsec .c-check { display: flex; }
+
+/* Table. A cell gives way before the page scrolls sideways: its words end in "…". */
+.c-list { container-type: inline-size; }
+.c-table { inline-size: 100%; border-collapse: collapse; white-space: nowrap; scroll-margin-block-start: -32px; /* the header is its own */ }
+/* The row sticks, not each cell: cells become a layer each, and some of their words are drawn thinner. */
+.c-table thead { position: sticky; inset-block-start: 0; z-index: 2; }
+.c-table th {
+  block-size: 32px;
+  padding: 0;
+  padding-inline-end: var(--pad);
+  background: var(--bg);
+  box-shadow: inset 0 -1px var(--line-strong); /* a border would scroll away under the header */
+  color: var(--text-1);
+  font-weight: 600;
+  text-align: var(--align-start);
+}
+.c-table th button { position: relative; font-weight: inherit; }
+.c-table th[aria-sort] { color: var(--accent); }
+/* In the gap after the words, so the columns don't move. */
+.c-table th .c-icon { position: absolute; inset-inline-start: 100%; inset-block: 0; margin-block: auto; inline-size: 12px; block-size: 12px; stroke-width: 2; }
+.c-table td { max-inline-size: 340px; block-size: var(--row-h); padding: 0; padding-inline-end: var(--pad); border-block-end: 1px solid var(--line); }
+.c-table :is(th, td):first-child { padding-inline-start: var(--gap); }
+.c-table .c-table__center { text-align: center; }
+.c-table .c-table__end { text-align: var(--align-end); }
+/* A grid whose one track may shrink to nothing: the column still asks for the width of its words. */
+.c-table__fit { display: grid; grid-template-columns: minmax(0, 1fr); }
+.c-table__name .c-table__fit { min-inline-size: 128px; }
+.c-table__fit > div { overflow: hidden; text-overflow: ellipsis; text-align: -webkit-match-parent; text-align: match-parent; }
+/* A name too long for its line: the line is broken first and put in reading order after, so what is
+   left is its start and the "…" its end, whichever way it and the page read. No wider than its words,
+   and the "…" beside them: pushed to the far side, its last dot would be cut off.
+   In a name with both directions the "…" can cover a letter or two where they meet.
+   :where, so that a page's own rule for its cells still wins. */
+.c-table__fit > [dir='auto'], :where(.c-table__fit) .c-cell bdi, .c-panel__title bdi, .c-masjid bdi {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  inline-size: fit-content;
+  text-align: var(--align-start);
+  white-space: normal;
+  word-break: break-all;
+}
+.c-table__center [dir='auto'] { justify-self: center; }
+.c-table__end [dir='auto'] { justify-self: end; }
+.c-panel__title bdi { margin-inline: auto; }
+.c-cell { display: flex; align-items: center; gap: calc(var(--gap) * 1.25); }
+.c-cell > .c-link { min-inline-size: 0; }
+.c-table__open { cursor: pointer; }
+.c-table tbody tr:hover { background: var(--row-hover); }
+.c-table tbody tr[aria-current] { background: var(--row-selected); }
+.c-table__dim { color: var(--text-4); }
+.console .c-table tbody :focus-visible { outline-offset: -2px; }
+@media (min-width: 900px) {
+  /* What a phone keeps matters most, so its words stay whole and the other columns give way. */
+  .c-table td:not(.c-table__wide, .c-table__name) .c-table__fit { inline-size: max-content; min-inline-size: 100%; max-inline-size: 200px; }
+  /* In a crowded table one long name must not cut every other column. It still gets any room left over. */
+  .c-table:has(.c-table__spare) .c-table__name { max-inline-size: 200px; }
+}
+@container (max-width: 899.98px) {
+  .c-table__spare { display: none; }
+}
+.c-pager { display: flex; align-items: center; gap: var(--gap); padding-block: calc(var(--gap) * 1.25); font-size: var(--fs-small); }
+.c-pager .c-iconbtn[aria-disabled='true'] { background: none; color: var(--text-disabled); cursor: default; }
+
+/* Detail panel */
+.c-panel { position: absolute; inset-block: 0; inset-inline-end: 0; z-index: 20; display: flex; flex-direction: column; inline-size: min(var(--panel-w), 100%); border-inline-start: 1px solid var(--line-strong); background: var(--bg); }
+/* The shadow falls on the content, so it turns round with the page. */
+.c-panel::before { content: ''; position: absolute; inset: 0; z-index: -1; box-shadow: var(--shadow-panel); pointer-events: none; }
+[dir='rtl'] .c-panel::before { transform: scaleX(-1); }
+.c-panel__head { display: grid; grid-template-columns: 28px minmax(0, 1fr) 28px; align-items: center; min-block-size: 40px; padding: calc(var(--gap) * 0.75) var(--pad); }
+.c-panel__title { grid-column: 2; color: var(--text-1); font-weight: 600; text-align: center; }
+.console .c-panel__title:focus-visible { outline-offset: -2px; }
+.c-panel__tabbed { display: flex; flex: 1; flex-direction: column; min-block-size: 0; }
+.c-panel__tabs { flex: none; margin: 0 var(--pad) var(--gap); }
+.c-panel__tabs button { gap: calc(var(--gap) / 2); padding-inline: calc(var(--gap) / 2); } /* three with their words, 320px wide */
+.c-panel__tabs button[aria-selected='true'] { background: var(--surface-2); color: var(--accent); }
+.c-panel__tabs .c-icon { inline-size: 20px; block-size: 20px; }
+.c-panel__body { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; align-content: start; gap: var(--gap); min-block-size: 0; overflow-y: auto; padding: 0 var(--pad) calc(var(--gap) * 2); }
+.console .c-panel__body:focus-visible { outline-offset: -2px; }
+/* "Open" and an app's name: a long one takes another line, not the room beside the panel. */
+.c-panel__body .c-btn:not(.c-btn--sm) { block-size: auto; min-block-size: var(--control-h); white-space: normal; } /* drawn a little roomier here than a card on a page */
+
+@media (max-width: 899.98px) {
+  .c-page__content { padding-inline: var(--pad); }
+  .c-table__wide { display: none; }
+  /* The column becomes a sheet over the page, opened by a button at the bottom corner. */
+  .c-filters { position: static; inline-size: 0; border: 0; }
+  .c-filters[data-open='false'] { margin: 0; }
+  .c-filters__body { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 15; inline-size: 100%; transition: inset-inline-start var(--t-panel) var(--ease); }
+  .c-filters[data-open='false'] .c-filters__body { inset-inline-start: -100%; transition: inset-inline-start var(--t-panel) var(--ease), visibility 0s var(--t-panel); }
+  .c-filters__handle, .c-filters[data-open='false'] .c-filters__handle { inset-block: auto var(--pad); inset-inline: var(--pad) auto; z-index: 16; inline-size: 44px; block-size: 44px; border-radius: var(--r-md); background: var(--surface-2); color: var(--text-1); }
+  .c-filters__handle .c-icon { inline-size: 16px; block-size: 16px; }
+  .c-panel { inline-size: 100%; border: 0; }
+  /* What the sheet or the panel covers is out of reach too, once it has slid over it. A panel
+     on its way out is inert, and the focus is already going back to its row. */
+  .c-filters[data-open='true'] ~ .c-page__content,
+  .c-page > :has(~ .c-panel:not([inert])) { visibility: hidden; transition: visibility 0s var(--t-panel); }
+}
+@media (pointer: coarse) {
+  .c-filters__handle--edge::after { content: ''; position: absolute; inset: -5px -11px; }
+  .c-fsec summary { min-block-size: 44px; }
+  .c-cell > .c-link { display: inline-flex; align-items: center; min-inline-size: 44px; min-block-size: 44px; } /* a cell clips the unseen margin */
+  .c-table th button::after { content: ''; position: absolute; inset: -13px calc(var(--pad) * -0.5); }
+  .c-panel__head { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .c-panel__tabs { block-size: 44px; }
+}

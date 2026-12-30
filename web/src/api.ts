@@ -159,6 +159,19 @@ export const errorText = (e: unknown, fallback = 'Something went wrong. Please t
 
 export const getAppInfo = () => request<AppInfo>('/api/app');
 export const getSession = () => request<Session>('/api/session');
+export interface ShellApp {
+  id: string;
+  name: string;
+  running: boolean;
+}
+/** What the top bar shows (GET /api/admin/shell). No apps standalone, or on an older OpenMasjidOS. */
+export interface Shell {
+  /** Our own id over there: a second copy of Kiosk is not "kiosk". */
+  appId: string;
+  masjidName: string;
+  apps: ShellApp[];
+}
+export const getShell = () => request<Shell>('/api/admin/shell');
 export const getChangelog = () => request<Changelog>('/api/admin/changelog');
 
 // ── Recurring plans ──────────────────────────────────────────────────────────

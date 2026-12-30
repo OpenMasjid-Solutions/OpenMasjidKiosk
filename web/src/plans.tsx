@@ -7,14 +7,11 @@
  *  the server, and offers the three things an admin would otherwise open the Stripe dashboard for:
  *  pause one, end one, or give one a finish line. Polls slowly and fails soft; each action re-reads
  *  its plan from its own response, so a canceled plan looks canceled without a full reload. */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import {
   Ban,
   CalendarClock,
   CalendarX,
-  CheckCircle2,
-  Coins,
-  CreditCard,
   ExternalLink,
   Loader2,
   Pause,
@@ -22,9 +19,6 @@ import {
   ReceiptText,
   RefreshCw,
   Repeat,
-  TrendingUp,
-  TriangleAlert,
-  X,
 } from 'lucide-react';
 import {
   ApiError,
@@ -37,9 +31,10 @@ import {
   type Plan,
   type PlanInvoice,
 } from './api';
+import { DataTable, Facts, Page, Panel, StatTile, type Column } from './console';
 import { endOfDayFromInput, formatDate, relativeTime, toDateInputValue } from './dates';
-import { Modal } from './modal';
-import { formatMoney } from './money';
+import { DonationsNav } from './donations';
+import { decimals, formatMoney } from './money';
 import { figures, ResultLine, Skeleton, useClock } from './ui';
 
 /** Statuses where Stripe will never charge again — no action we offer can bring these back. */
@@ -166,12 +161,6 @@ function invoiceTone(inv: PlanInvoice): 'ok' | 'warn' | 'bad' | 'idle' {
   return 'idle';
 }
 
-/** Donor name and email as one line, however little of it the plan actually carries. */
-function donorLine(p: Plan): string {
-  const bits = [p.donorName, p.donorEmail].filter(Boolean);
-  return bits.length ? bits.join(' · ') : 'Donor details weren’t recorded';
-}
-
 /** "Visa ····4242", or as much of it as Stripe handed over. Stripe gives the brand lowercase, which
  *  looks like a typo next to everything else on the row. '' when the plan carries no card at all. */
 function cardLine(p: Plan): string {
@@ -208,55 +197,55 @@ function useAnnouncer(): [string, (message: string) => void] {
   return [text, say];
 }
 
-function StatTile({
-  i,
-  icon,
-  label,
-  value,
-  sub,
-  tone,
-}: {
-  /** Position in the grid, for its one-time staggered entrance (.stagger in app.css). */
-  i: number;
-  icon: ReactNode;
-  label: string;
-  value: ReactNode;
-  sub?: string;
-  tone?: 'accent' | 'alert';
-}) {
-  return (
-    <div className={`stat-tile${tone ? ` stat-tile--${tone}` : ''}`} style={{ '--i': i } as CSSProperties}>
-      <span className="stat-tile__icon" aria-hidden="true">{icon}</span>
-      <span className="stat-tile__label">{label}</span>
-      <span className="stat-tile__value">{value}</span>
-      <span className="stat-tile__sub">{figures(sub ?? ' ')}</span>
-    </div>
-  );
-}
-
-/** A label/value list — the plan window's facts, and the technical id behind its disclosure. */
-function Facts({ rows }: { rows: { k: string; v: ReactNode }[] }) {
-  return (
-    <div className="kv">
-      {rows.map((r) => (
-        <div className="kv-row" key={r.k}>
-          <span className="kv-k">{r.k}</span>
-          <span className="kv-v">{figures(r.v)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
+const planColumns = (clock: ReturnType<typeof useClock>): Column<Plan>[] => [
+  { id: 'donor', header: 'Donor', phone: true, sort: (p) => p.donorName || p.donorEmail, cell: (p) => p.donorName || p.donorEmail || 'Not recorded' },
+  {
+    id: 'amount',
+    header: 'Amount',
+    phone: true,
+    sort: (p) => monthlyMinor(p) / 10 ** decimals(p.currency),
+    cell: (p) => <><span className="num t-amt">{formatMoney(p.amountMinor, p.currency)}</span> {figures(cadence(p.interval, p.intervalCount))}</>,
+  },
+  {
+    id: 'status',
+    header: 'Status',
+    phone: true,
+    sort: rank,
+    cell: (p) => {
+      const status = statusOf(p);
+      return <span className={`status-pill status-pill--${status.tone}`}>{status.text}</span>;
+    },
+  },
+  { id: 'ends', header: 'Ends', spare: true, sort: (p) => Date.parse(p.cancelAt), cell: (p) => figures(endsNote(p).replace(/^ends /, '')) || '—' },
+  { id: 'appeal', header: 'Appeal', spare: true, sort: (p) => p.campaignTitle, cell: (p) => p.campaignTitle || '—' },
+  { id: 'started', header: 'Started', spare: true, sort: (p) => Date.parse(p.startedAt), cell: (p) => figures(formatDate(p.startedAt, clock)) },
+  { id: 'last', header: 'Last charge', spare: true, sort: (p) => Date.parse(p.lastChargeAt), cell: (p) => (p.lastChargeAt ? figures(formatDate(p.lastChargeAt, clock)) : 'None yet') },
+  { id: 'next', header: 'Next charge', sort: (p) => Date.parse(p.nextChargeAt), cell: (p) => (p.nextChargeAt ? figures(formatDate(p.nextChargeAt, clock)) : '—') },
+  { id: 'card', header: 'Card', spare: true, cell: (p) => cardLine(p) || 'Not recorded' },
+  {
+    id: 'collected',
+    header: 'Collected',
+    sort: (p) => p.totalMinor / 10 ** decimals(p.currency),
+    cell: (p) => (
+      <>
+        <span className="num">{formatMoney(p.totalMinor, p.currency)}</span>
+        {p.totalPartial && (
+          <span className="plan-star" title="The first payment, taken on the reader, isn't included — see the note below the list.">*</span>
+        )}
+      </>
+    ),
+  },
+];
 
 // ── The Monthly screen ─────────────────────────────────────────────────────────
 export function PlansSection() {
   // Re-render when the masjid's locale, zone or hour cycle load: every amount and date below uses them.
-  useClock();
+  const clock = useClock();
   const [plans, setPlans] = useState<Plan[] | null>(null);
   const [unavailable, setUnavailable] = useState('');
   const [err, setErr] = useState('');
   // The open plan is held in its OWN state, not looked up in the polled list. Deriving it meant the
-  // window vanished the moment a poll came back without that plan — one Stripe blip returns an empty
+  // panel vanished the moment a poll came back without that plan — one Stripe blip returns an empty
   // list, and the admin's half-typed end date, open confirm step and invoice history went with it.
   const [selected, setSelected] = useState<Plan | null>(null);
   // Every load carries a ticket; only the newest one may write. Without this a poll that started
@@ -301,8 +290,8 @@ export function PlansSection() {
     return () => clearInterval(iv);
   }, [load]);
 
-  /** Patch one plan in place from an action's own response. Stable (no deps) on purpose — the detail
-   *  window depends on it in an effect, and a fresh function every render would re-fetch forever. */
+  /** Patch one plan in place from an action's own response. Stable (no deps) on purpose — the side
+   *  panel depends on it in an effect, and a fresh function every render would re-fetch forever. */
   const applyUpdate = useCallback((next: Plan) => {
     // Retire any poll already in flight: it is carrying a snapshot from before this action.
     gen.current++;
@@ -344,176 +333,102 @@ export function PlansSection() {
     };
   }, [plans]);
 
-  if (!sorted) {
-    if (err) {
-      return (
-        <section className="glass panel">
-          <p className="hint">We couldn't load monthly plans just now — trying again shortly.</p>
-        </section>
-      );
-    }
-    // Shaped like what is coming (spec §5). The same StatTiles at the same place in the tree as the
-    // loaded grid below, so React keeps their nodes when the list lands and the entrance plays once.
-    const pending = <span className="skeleton" aria-hidden="true" />;
-    return (
-      <section className="metrics">
-        <div className="stat-grid stagger" aria-busy="true">
-          <StatTile i={0} icon={<Repeat size={17} />} label="Active plans" value={pending} tone="accent" />
-          <StatTile i={1} icon={<TrendingUp size={17} />} label="Per month" value={pending} />
-          <StatTile i={2} icon={<Coins size={17} />} label="Collected" value={pending} />
-          <StatTile i={3} icon={<CheckCircle2 size={17} />} label="Need a look" value={pending} />
-        </div>
-        <section className="glass panel">
-          <Skeleton rows={4} height="4.2rem" label="Loading monthly plans…" />
-        </section>
-      </section>
-    );
-  }
+  const pending = <span className="skeleton" aria-hidden="true" />;
 
   return (
-    <section className="metrics">
-      {sorted.length > 0 && (
-        <div className="stat-grid stagger">
-          <StatTile
-            i={0}
-            icon={<Repeat size={17} />}
-            label="Active plans"
-            value={String(totals.activeCount)}
-            sub={totals.pausedCount ? `${totals.pausedCount} paused` : ' '}
-            tone="accent"
-          />
-          <StatTile
-            i={1}
-            icon={<TrendingUp size={17} />}
-            label="Per month"
-            value={formatMoney(totals.perMonth, totals.currency)}
-            sub="from the active plans"
-          />
-          <StatTile
-            i={2}
-            icon={<Coins size={17} />}
-            label="Collected"
-            value={formatMoney(totals.collected, totals.currency)}
-            sub={totals.anyPartial ? 'first kiosk taps not counted' : 'across every plan'}
-          />
-          <StatTile
-            i={3}
-            icon={totals.attention ? <TriangleAlert size={17} /> : <CheckCircle2 size={17} />}
-            label="Need a look"
-            value={String(totals.attention)}
-            sub={totals.attention ? 'a card has stopped working' : 'everything is collecting'}
-            tone={totals.attention ? 'alert' : undefined}
-          />
-        </div>
-      )}
-
-      {totals.otherCurrencies > 0 && (
-        <p className="hint">
-          These totals cover the {totals.currency.toUpperCase()} plans. <span className="num">{totals.otherCurrencies}</span> plan
-          {totals.otherCurrencies === 1 ? '' : 's'} on another currency {totals.otherCurrencies === 1 ? 'is' : 'are'}{' '}
-          listed below but left out of the figures — we won't add different currencies together.
-        </p>
-      )}
-
-      <section className="glass panel">
-        <div className="card-head">
-          <Repeat size={18} className="panel-ico" aria-hidden="true" />
-          <div className="card-head__main">
-            <h2 className="section-title-inline">Monthly donors</h2>
-            <p className="muted">Plans donors set up by choosing Monthly at a kiosk. Stripe collects these on its own.</p>
-          </div>
-        </div>
-
-        {err && sorted.length > 0 && <p className="hint">Couldn't refresh just now — showing the last known list.</p>}
-
-        {sorted.length === 0 ? (
-          <div className="empty-state">
-            <div className="empty-emblem" aria-hidden="true"><Repeat size={26} /></div>
-            <p className="empty-title">{unavailable ? 'Monthly plans aren’t available' : 'No monthly plans yet'}</p>
-            {unavailable ? (
-              <p className="muted">{unavailable}</p>
-            ) : (
-              <p className="muted">
-                When a donor picks <strong>Monthly</strong> on a kiosk, that one tap of their card sets up a monthly
-                donation with Stripe. It appears here and renews on its own — you can pause it, end it, or give it a
-                finish line whenever the donor asks.
-              </p>
-            )}
-          </div>
-        ) : (
-          <>
-            {unavailable && <p className="note-amber">{unavailable}</p>}
-            <ul className="plan-list">
-              {sorted.map((p) => (
-                <li key={p.id}>
-                  <PlanRow plan={p} onOpen={() => setSelected(p)} />
-                </li>
-              ))}
-            </ul>
-            {totals.anyPartial && (
-              <p className="plan-foot faint">
-                * The first payment, taken on the reader, isn't part of this total — Stripe records that tap as its own
-                donation rather than an invoice on the plan. You'll find it under All.
-              </p>
-            )}
-          </>
-        )}
-      </section>
-
-      {selected && <PlanModal plan={selected} onUpdated={applyUpdate} onClose={() => setSelected(null)} />}
-
-      {/* Last in the tree on purpose: anything inserted before the stat grid would shift it to a new
-          position and make React rebuild it, replaying the entrance the skeleton already played. */}
+    <Page
+      title="Donations"
+      sub="Plans donors set up by choosing Monthly at a kiosk. Stripe collects these on its own."
+      nav={<DonationsNav at="monthly" />}
+      panel={selected && <PlanPanel plan={selected} onUpdated={applyUpdate} onClose={() => setSelected(null)} />}
+    >
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</p>
-    </section>
-  );
-}
-
-// ── One plan in the list ─────────────────────────────────────────────────────────
-function PlanRow({ plan, onOpen }: { plan: Plan; onOpen: () => void }) {
-  const clock = useClock();
-  const money = (m: number) => formatMoney(m, plan.currency);
-  const status = statusOf(plan);
-  const ends = endsNote(plan);
-  return (
-    <button type="button" className="plan-row" onClick={onOpen}>
-      <div className="plan-row__top">
-        <span className="plan-amt">
-          <span className="num">{money(plan.amountMinor)}</span> {figures(cadence(plan.interval, plan.intervalCount))}
-        </span>
-        <span className={`status-pill status-pill--${status.tone}`}>{status.text}</span>
-        {ends && (
-          <span className="status-pill status-pill--muted">
-            <CalendarX size={12} aria-hidden="true" /> {ends}
-          </span>
-        )}
-      </div>
-      <div className="plan-who">
-        {donorLine(plan)}
-        {plan.campaignTitle && <span className="faint"> · {plan.campaignTitle}</span>}
-      </div>
-      <div className="plan-facts">
-        <span className="plan-fact"><b>Started</b> {figures(formatDate(plan.startedAt, clock))}</span>
-        <span className="plan-fact"><b>Last charge</b> {plan.lastChargeAt ? figures(formatDate(plan.lastChargeAt, clock)) : 'none yet'}</span>
-        <span className="plan-fact"><b>Next charge</b> {plan.nextChargeAt ? figures(formatDate(plan.nextChargeAt, clock)) : '—'}</span>
-        <span className="plan-fact"><b>Card</b> {cardLine(plan) || 'not recorded'}</span>
-        <span className="plan-fact">
-          <b>Collected</b> <span className="num">{money(plan.totalMinor)}</span>
-          {plan.totalPartial && (
-            <span className="plan-star" title="The first payment, taken on the reader, isn't included — see the note below the list.">*</span>
+      {!sorted && err ? (
+        <p className="hint">We couldn’t load monthly plans just now — trying again shortly.</p>
+      ) : (
+        <div className="stack">
+          {sorted?.length !== 0 && (
+            <div className="stat-grid" aria-busy={!sorted}>
+              <StatTile label="Active plans" value={sorted ? String(totals.activeCount) : pending} sub={totals.pausedCount ? `${totals.pausedCount} paused` : undefined} />
+              <StatTile label="Per month" value={sorted ? formatMoney(totals.perMonth, totals.currency) : pending} sub="from the active plans" />
+              <StatTile
+                label="Collected"
+                value={sorted ? formatMoney(totals.collected, totals.currency) : pending}
+                sub={totals.anyPartial ? 'first kiosk taps not counted' : 'across every plan'}
+              />
+              <StatTile
+                label="Need a look"
+                value={sorted ? String(totals.attention) : pending}
+                sub={!sorted ? undefined : totals.attention ? 'a card has stopped working' : 'everything is collecting'}
+                alert={totals.attention > 0}
+              />
+            </div>
           )}
-        </span>
-      </div>
-    </button>
+
+          {totals.otherCurrencies > 0 && (
+            <p className="hint">
+              These totals cover the {totals.currency.toUpperCase()} plans. <span className="num">{totals.otherCurrencies}</span> plan
+              {totals.otherCurrencies === 1 ? '' : 's'} on another currency {totals.otherCurrencies === 1 ? 'is' : 'are'}{' '}
+              listed below but left out of the figures — we won't add different currencies together.
+            </p>
+          )}
+          {err && <p className="hint">Couldn’t refresh just now — showing the last known list.</p>}
+
+          {sorted?.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-emblem" aria-hidden="true"><Repeat size={26} /></div>
+              <p className="empty-title">{unavailable ? 'Monthly plans aren’t available' : 'No monthly plans yet'}</p>
+              {unavailable ? (
+                <p className="muted">{unavailable}</p>
+              ) : (
+                <p className="muted">
+                  When a donor picks <strong>Monthly</strong> on a kiosk, that one tap of their card sets up a monthly
+                  donation with Stripe. It appears here and renews on its own — you can pause it, end it, or give it a
+                  finish line whenever the donor asks.
+                </p>
+              )}
+            </div>
+          ) : (
+            <div>
+              {unavailable && <p className="note-amber">{unavailable}</p>}
+              <DataTable
+                label="Monthly plans"
+                rows={sorted ?? []}
+                columns={planColumns(clock)}
+                rowId={(p) => p.id}
+                selectedId={selected?.id}
+                onOpen={setSelected}
+                dimmed={(p) => ENDED.has(p.status)}
+                loading={!sorted}
+              />
+              {totals.anyPartial && (
+                <p className="plan-foot faint">
+                  * The first payment, taken on the reader, isn't part of this total — Stripe records that tap as its own
+                  donation rather than an invoice on the plan. You'll find it under All.
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </Page>
   );
 }
 
-// ── The detail window ────────────────────────────────────────────────────────────
+// ── One plan, beside the list ─────────────────────────────────────────────────────
 type Busy = '' | 'pause' | 'cancel' | 'cancel-now' | 'schedule' | 'clear';
 
-function PlanModal({ plan, onUpdated, onClose }: { plan: Plan; onUpdated: (p: Plan) => void; onClose: () => void }) {
+/** The details are the panel's child, so another row starts them afresh. */
+function PlanPanel({ plan, onUpdated, onClose }: { plan: Plan; onUpdated: (p: Plan) => void; onClose: () => void }) {
+  return (
+    <Panel id={plan.id} title={plan.donorName || plan.donorEmail || 'Monthly donation'} onClose={onClose}>
+      <PlanDetails plan={plan} onUpdated={onUpdated} />
+    </Panel>
+  );
+}
+
+function PlanDetails({ plan, onUpdated }: { plan: Plan; onUpdated: (p: Plan) => void }) {
   const clock = useClock();
-  const titleId = useId();
   const [invoices, setInvoices] = useState<PlanInvoice[] | null>(null);
   const [loadErr, setLoadErr] = useState('');
   // Bumped by "Try again" under a failed invoice history, to re-run the detail call. The error says
@@ -671,387 +586,365 @@ function PlanModal({ plan, onUpdated, onClose }: { plan: Plan; onUpdated: (p: Pl
   ];
 
   return (
-    <Modal titleId={titleId} onClose={onClose} className="modal--window">
-      <div className="tl-bar tl-bar--static">
-        <button type="button" className="tl tl--red" aria-label="Close" onClick={onClose}>
-          <X size={9} strokeWidth={3} aria-hidden="true" />
-        </button>
-        <span className="tl tl--amber" aria-hidden="true" />
-        <span className="tl tl--green" aria-hidden="true" />
-      </div>
-      <div className="modal-head">
-        <div className="card-head__main">
-          <h3 id={titleId} className="section-title-inline">{plan.donorName || plan.donorEmail || 'Monthly donation'}</h3>
-          <p className="muted">
-            <span className="num">{money(plan.amountMinor)}</span> {figures(every)}
-            {plan.campaignTitle ? ` · ${plan.campaignTitle}` : ''}
-          </p>
-        </div>
-      </div>
-
-      <div className="modal-body">
-        <div className="detail-amt">{money(plan.amountMinor)}</div>
-        <div className="plan-row__top" style={{ justifyContent: 'center', marginBlockEnd: '1rem' }}>
-          <span className={`status-pill status-pill--${status.tone}`}>{status.text}</span>
-          {ends && (
-            <span className="status-pill status-pill--muted">
-              <CalendarX size={12} aria-hidden="true" /> {ends}
-            </span>
-          )}
-        </div>
-
-        <Facts rows={kv} />
-        {/* Stripe's subscription id — what you'd search for in the Stripe dashboard, and nothing a
-            volunteer reading the window needs, so it sits behind a disclosure (spec §9). */}
-        <details className="tech-details">
-          <summary>Technical details</summary>
-          <p className="hint">For looking this plan up in your Stripe dashboard.</p>
-          <Facts rows={[{ k: 'Stripe plan ID', v: <code className="mono">{plan.id}</code> }]} />
-        </details>
-
-        {plan.totalPartial && (
-          <p className="hint" style={{ marginBlockStart: '0.5rem', lineHeight: 1.5 }}>
-            "Collected so far" leaves out the first payment, the one taken on the reader — Stripe files that tap as
-            its own donation rather than as an invoice on this plan, so the real figure is higher. It's in Donations.
-          </p>
+    <>
+      <div className="detail-amt">{money(plan.amountMinor)}</div>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <span className={`status-pill status-pill--${status.tone}`}>{status.text}</span>
+        {ends && (
+          <span className="status-pill status-pill--muted">
+            <CalendarX size={12} aria-hidden="true" /> {ends}
+          </span>
         )}
+      </div>
 
-        {/* ── Actions ─────────────────────────────────────────────────────── */}
-        <div className="plan-actions">
-          {ended ? (
-            <p className="muted" style={{ lineHeight: 1.55 }}>
-              This plan has ended — Stripe won't take anything more on it. If the donor wants to start again, they can
-              give monthly at any kiosk.
-            </p>
-          ) : (
-            <>
-              <div className="plan-act">
-                <p className="plan-act__title">{plan.paused ? 'Resume this plan' : 'Pause this plan'}</p>
-                <p className="hint" style={{ marginBlockEnd: '0.45rem', lineHeight: 1.5 }}>
-                  Pausing keeps the plan and the donor's card, but stops Stripe collecting. Resume whenever they're
-                  ready and it carries on from the next date.
-                </p>
+      <Facts rows={kv} />
+      {/* Stripe's subscription id — what you'd search for in the Stripe dashboard, and nothing a
+          volunteer reading the window needs, so it sits behind a disclosure (spec §9). */}
+      <details className="tech-details">
+        <summary>Technical details</summary>
+        <p className="hint">For looking this plan up in your Stripe dashboard.</p>
+        <Facts rows={[{ k: 'Stripe plan ID', v: <code className="mono">{plan.id}</code> }]} />
+      </details>
+
+      {plan.totalPartial && (
+        <p className="hint" style={{ marginBlockStart: '0.5rem', lineHeight: 1.5 }}>
+          "Collected so far" leaves out the first payment, the one taken on the reader — Stripe files that tap as
+          its own donation rather than as an invoice on this plan, so the real figure is higher. It's in Donations.
+        </p>
+      )}
+
+      {/* ── Actions ─────────────────────────────────────────────────────── */}
+      <div className="plan-actions">
+        {ended ? (
+          <p className="muted" style={{ lineHeight: 1.55 }}>
+            This plan has ended — Stripe won't take anything more on it. If the donor wants to start again, they can
+            give monthly at any kiosk.
+          </p>
+        ) : (
+          <>
+            <div className="plan-act">
+              <p className="plan-act__title">{plan.paused ? 'Resume this plan' : 'Pause this plan'}</p>
+              <p className="hint" style={{ marginBlockEnd: '0.45rem', lineHeight: 1.5 }}>
+                Pausing keeps the plan and the donor's card, but stops Stripe collecting. Resume whenever they're
+                ready and it carries on from the next date.
+              </p>
+              <div className="plan-act__row">
+                <button
+                  type="button"
+                  className="c-btn c-btn--quiet"
+                  aria-disabled={!idle}
+                  onClick={() =>
+                    void run(
+                      'pause',
+                      () => pausePlan(planId, !plan.paused),
+                      plan.paused
+                        ? 'Resumed — Stripe will collect again from the next date.'
+                        : 'Paused — nothing will be collected until you resume.',
+                    )
+                  }
+                >
+                  {busy === 'pause' ? (
+                    <>
+                      <Loader2 size={14} className="spin" aria-hidden="true" /> Saving…
+                    </>
+                  ) : plan.paused ? (
+                    <>
+                      <Play size={14} aria-hidden="true" /> Resume
+                    </>
+                  ) : (
+                    <>
+                      <Pause size={14} aria-hidden="true" /> Pause
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <div className="plan-act">
+              <p className="plan-act__title">Give it an end date</p>
+              <p className="hint" style={{ marginBlockEnd: '0.45rem', lineHeight: 1.5 }}>
+                {/* This plan's own amount and currency — never a hardcoded "$" (spec §10). */}
+                For a donor who's pledged “<span className="num">{money(plan.amountMinor)}</span> {figures(every)} until Ramadan” — Stripe keeps collecting
+                until then, and stops on its own.
+              </p>
+              {schedOpen ? (
+                <>
+                  {/* Two buttons that pick an option, not tabs: there is no tab panel for them to
+                      control, and a tablist promises arrow-key navigation this never had. */}
+                  <div className="c-seg" role="group" aria-label="How should this plan end?">
+                    <button
+                      ref={schedFirstRef}
+                      type="button"
+                      aria-pressed={schedMode === 'date'}
+                      onClick={() => setSchedMode('date')}
+                    >
+                      <CalendarClock size={15} aria-hidden="true" /> On a date
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={schedMode === 'charges'}
+                      onClick={() => setSchedMode('charges')}
+                    >
+                      <ReceiptText size={15} aria-hidden="true" /> After a number of payments
+                    </button>
+                  </div>
+                  {schedMode === 'date' ? (
+                    <div className="field">
+                      <label className="label" htmlFor="plan-end-date">
+                        Stop after this date
+                      </label>
+                      <input
+                        id="plan-end-date"
+                        type="date"
+                        className="c-input"
+                        style={{ maxWidth: '12rem' }}
+                        value={endDate}
+                        onChange={(e) => setEndDate(e.target.value)}
+                      />
+                    </div>
+                  ) : (
+                    <div className="field">
+                      <label className="label" htmlFor="plan-end-charges">
+                        More payments to take
+                      </label>
+                      <input
+                        id="plan-end-charges"
+                        type="number"
+                        min={1}
+                        step={1}
+                        inputMode="numeric"
+                        dir="ltr"
+                        className="c-input"
+                        style={{ maxWidth: '8rem' }}
+                        placeholder="e.g. 3"
+                        value={charges}
+                        onChange={(e) => setCharges(e.target.value.replace(/\D/g, ''))}
+                      />
+                      <p className="hint">We'll work out the date from this plan's schedule.</p>
+                    </div>
+                  )}
+                  <div className="plan-act__row">
+                    <button type="button" className="c-btn c-btn--solid" aria-disabled={!idle} onClick={saveSchedule}>
+                      {busy === 'schedule' ? (
+                        <>
+                          <Loader2 size={14} className="spin" aria-hidden="true" /> Saving…
+                        </>
+                      ) : (
+                        'Save end date'
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      className="c-btn c-btn--quiet"
+                      aria-disabled={!idle}
+                      onClick={() => step(() => setSchedOpen(false), schedBtnRef)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </>
+              ) : (
                 <div className="plan-act__row">
                   <button
+                    ref={schedBtnRef}
                     type="button"
-                    className="btn btn--ghost btn--sm"
+                    className="c-btn c-btn--quiet"
                     aria-disabled={!idle}
-                    onClick={() =>
-                      void run(
-                        'pause',
-                        () => pausePlan(planId, !plan.paused),
-                        plan.paused
-                          ? 'Resumed — Stripe will collect again from the next date.'
-                          : 'Paused — nothing will be collected until you resume.',
-                      )
-                    }
+                    onClick={() => step(() => setSchedOpen(true), schedFirstRef)}
                   >
-                    {busy === 'pause' ? (
-                      <>
-                        <Loader2 size={14} className="spin" aria-hidden="true" /> Saving…
-                      </>
-                    ) : plan.paused ? (
-                      <>
-                        <Play size={14} aria-hidden="true" /> Resume
-                      </>
-                    ) : (
-                      <>
-                        <Pause size={14} aria-hidden="true" /> Pause
-                      </>
-                    )}
+                    <CalendarClock size={14} aria-hidden="true" /> {scheduledEnd ? 'Change the end date' : 'Set an end date'}
+                  </button>
+                  {scheduledEnd && (
+                    <button
+                      type="button"
+                      className="c-btn c-btn--quiet"
+                      aria-disabled={!idle}
+                      onClick={() =>
+                        void run(
+                          'clear',
+                          () => schedulePlan(planId, { endAt: null }),
+                          'End date cleared — this plan runs on until you stop it.',
+                          schedBtnRef,
+                        )
+                      }
+                    >
+                      {busy === 'clear' ? (
+                        <>
+                          <Loader2 size={14} className="spin" aria-hidden="true" /> Clearing…
+                        </>
+                      ) : (
+                        'Let it run on'
+                      )}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="plan-act">
+              <p className="plan-act__title">End this plan</p>
+              {cancelStage === '' && (
+                <div className="plan-act__row">
+                  <button
+                    ref={endBtnRef}
+                    type="button"
+                    className="c-btn c-btn--danger"
+                    onClick={() => setCancelStage('choose')}
+                  >
+                    <Ban size={14} aria-hidden="true" /> End this plan
                   </button>
                 </div>
-              </div>
-
-              <div className="plan-act">
-                <p className="plan-act__title">Give it an end date</p>
-                <p className="hint" style={{ marginBlockEnd: '0.45rem', lineHeight: 1.5 }}>
-                  {/* This plan's own amount and currency — never a hardcoded "$" (spec §10). */}
-                  For a donor who's pledged “<span className="num">{money(plan.amountMinor)}</span> {figures(every)} until Ramadan” — Stripe keeps collecting
-                  until then, and stops on its own.
-                </p>
-                {schedOpen ? (
-                  <>
-                    {/* Two buttons that pick an option, not tabs: there is no tab panel for them to
-                        control, and a tablist promises arrow-key navigation this never had. */}
-                    <div className="seg" role="group" aria-label="How should this plan end?">
-                      <button
-                        ref={schedFirstRef}
-                        type="button"
-                        aria-pressed={schedMode === 'date'}
-                        className={`seg__opt${schedMode === 'date' ? ' seg__opt--on' : ''}`}
-                        onClick={() => setSchedMode('date')}
-                      >
-                        <CalendarClock size={15} aria-hidden="true" /> On a date
-                      </button>
-                      <button
-                        type="button"
-                        aria-pressed={schedMode === 'charges'}
-                        className={`seg__opt${schedMode === 'charges' ? ' seg__opt--on' : ''}`}
-                        onClick={() => setSchedMode('charges')}
-                      >
-                        <ReceiptText size={15} aria-hidden="true" /> After a number of payments
-                      </button>
-                    </div>
-                    {schedMode === 'date' ? (
-                      <div className="field">
-                        <label className="label" htmlFor="plan-end-date">
-                          Stop after this date
-                        </label>
-                        <input
-                          id="plan-end-date"
-                          type="date"
-                          className="input"
-                          style={{ maxWidth: '12rem' }}
-                          value={endDate}
-                          onChange={(e) => setEndDate(e.target.value)}
-                        />
-                      </div>
-                    ) : (
-                      <div className="field">
-                        <label className="label" htmlFor="plan-end-charges">
-                          More payments to take
-                        </label>
-                        <input
-                          id="plan-end-charges"
-                          type="number"
-                          min={1}
-                          step={1}
-                          inputMode="numeric"
-                          dir="ltr"
-                          className="input"
-                          style={{ maxWidth: '8rem' }}
-                          placeholder="e.g. 3"
-                          value={charges}
-                          onChange={(e) => setCharges(e.target.value.replace(/\D/g, ''))}
-                        />
-                        <p className="hint">We'll work out the date from this plan's schedule.</p>
-                      </div>
-                    )}
-                    <div className="plan-act__row">
-                      <button type="button" className="btn btn--primary btn--sm" aria-disabled={!idle} onClick={saveSchedule}>
-                        {busy === 'schedule' ? (
-                          <>
-                            <Loader2 size={14} className="spin" aria-hidden="true" /> Saving…
-                          </>
-                        ) : (
-                          'Save end date'
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        aria-disabled={!idle}
-                        onClick={() => step(() => setSchedOpen(false), schedBtnRef)}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </>
-                ) : (
-                  <div className="plan-act__row">
-                    <button
-                      ref={schedBtnRef}
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      aria-disabled={!idle}
-                      onClick={() => step(() => setSchedOpen(true), schedFirstRef)}
-                    >
-                      <CalendarClock size={14} aria-hidden="true" /> {scheduledEnd ? 'Change the end date' : 'Set an end date'}
-                    </button>
-                    {scheduledEnd && (
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        aria-disabled={!idle}
-                        onClick={() =>
-                          void run(
-                            'clear',
-                            () => schedulePlan(planId, { endAt: null }),
-                            'End date cleared — this plan runs on until you stop it.',
-                            schedBtnRef,
-                          )
-                        }
-                      >
-                        {busy === 'clear' ? (
-                          <>
-                            <Loader2 size={14} className="spin" aria-hidden="true" /> Clearing…
-                          </>
-                        ) : (
-                          'Let it run on'
-                        )}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="plan-act">
-                <p className="plan-act__title">End this plan</p>
-                {cancelStage === '' && (
-                  <div className="plan-act__row">
-                    <button
-                      ref={endBtnRef}
-                      type="button"
-                      className="btn btn--ghost btn--sm plan-end-btn"
-                      onClick={() => setCancelStage('choose')}
-                    >
-                      <Ban size={14} aria-hidden="true" /> End this plan
-                    </button>
-                  </div>
-                )}
-                {cancelStage === 'choose' && (
-                  <>
-                    <p className="hint" style={{ marginBlockEnd: '0.45rem', lineHeight: 1.5 }}>
-                      Payments already taken are unaffected and the donor keeps their receipts. Letting it finish the{' '}
-                      {plan.interval || 'period'} they've paid for is the kinder option.
-                    </p>
-                    <div className="plan-act__row">
-                      {/* Harmless option FIRST, and deliberately: it sits exactly where the "End this
-                          plan" button the admin just pressed was, so a double tap or an impatient
-                          second press on a laggy tablet browser backs out instead of setting a real
-                          donor's standing order to stop. Focus starts on it for the same reason — a
-                          second Enter lands here too. */}
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        aria-disabled={!idle}
-                        autoFocus
-                        onClick={() => step(() => setCancelStage(''), endBtnRef)}
-                      >
-                        Keep the plan
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        aria-disabled={!idle}
-                        onClick={() =>
-                          void run(
-                            'cancel',
-                            () => cancelPlan(planId, false),
-                            `Set to end after this ${plan.interval || 'period'} — no payments after that.`,
-                            endBtnRef,
-                          )
-                        }
-                      >
-                        {busy === 'cancel' ? (
-                          <>
-                            <Loader2 size={14} className="spin" aria-hidden="true" /> Saving…
-                          </>
-                        ) : (
-                          <>
-                            <CalendarX size={14} aria-hidden="true" /> At the end of this {plan.interval || 'period'}
-                          </>
-                        )}
-                      </button>
-                      <button
-                        ref={immediateBtnRef}
-                        type="button"
-                        className="btn btn--sm device-danger"
-                        aria-disabled={!idle}
-                        onClick={() => step(() => setCancelStage('confirm'))}
-                      >
-                        <Ban size={14} aria-hidden="true" /> End it immediately
-                      </button>
-                    </div>
-                  </>
-                )}
-                {cancelStage === 'confirm' && (
-                  <>
-                    <p className="note-danger">
-                      This ends <strong>{who}</strong>'s <span className="num">{money(plan.amountMinor)}</span> {figures(every)} donation right now. Stripe
-                      won't collect it again and it can't be restarted from here — {who} would have to give monthly at
-                      a kiosk again. To stop the payments for a while, pause it instead.
-                    </p>
-                    <div className="plan-act__row" style={{ marginBlockStart: '0.5rem' }}>
-                      <button
-                        type="button"
-                        className="btn btn--sm device-danger"
-                        aria-disabled={!idle}
-                        onClick={() =>
-                          void run('cancel-now', () => cancelPlan(planId, true), 'Ended — no further payments will be taken.', noteRef)
-                        }
-                      >
-                        {busy === 'cancel-now' ? (
-                          <>
-                            <Loader2 size={14} className="spin" aria-hidden="true" /> Ending…
-                          </>
-                        ) : (
-                          'Yes, end it now'
-                        )}
-                      </button>
-                      {/* The harmless half of the pair takes focus, so a repeated Enter backs out. */}
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        aria-disabled={!idle}
-                        autoFocus
-                        onClick={() => step(() => setCancelStage('choose'), immediateBtnRef)}
-                      >
-                        Go back
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            </>
-          )}
-
-          {/* tabIndex -1 so focus can land on the outcome when the action removed the button that
-              held it (a plan ended outright takes the whole actions section with it). */}
-          {note && (
-            <div ref={noteRef} tabIndex={-1}>
-              <ResultLine ok>{note}</ResultLine>
-            </div>
-          )}
-          {err && (
-            <>
-              <ResultLine ok={false}>{err.text}</ResultLine>
-              {err.detail && (
-                <details className="tech-details">
-                  <summary>Technical details</summary>
-                  <p className="mono">{err.detail}</p>
-                </details>
               )}
-            </>
-          )}
-        </div>
+              {cancelStage === 'choose' && (
+                <>
+                  <p className="hint" style={{ marginBlockEnd: '0.45rem', lineHeight: 1.5 }}>
+                    Payments already taken are unaffected and the donor keeps their receipts. Letting it finish the{' '}
+                    {plan.interval || 'period'} they've paid for is the kinder option.
+                  </p>
+                  <div className="plan-act__row">
+                    {/* Harmless option FIRST, and deliberately: it sits exactly where the "End this
+                        plan" button the admin just pressed was, so a double tap or an impatient
+                        second press on a laggy tablet browser backs out instead of setting a real
+                        donor's standing order to stop. Focus starts on it for the same reason — a
+                        second Enter lands here too. */}
+                    <button
+                      type="button"
+                      className="c-btn c-btn--quiet"
+                      aria-disabled={!idle}
+                      autoFocus
+                      onClick={() => step(() => setCancelStage(''), endBtnRef)}
+                    >
+                      Keep the plan
+                    </button>
+                    <button
+                      type="button"
+                      className="c-btn c-btn--quiet"
+                      aria-disabled={!idle}
+                      onClick={() =>
+                        void run(
+                          'cancel',
+                          () => cancelPlan(planId, false),
+                          `Set to end after this ${plan.interval || 'period'} — no payments after that.`,
+                          endBtnRef,
+                        )
+                      }
+                    >
+                      {busy === 'cancel' ? (
+                        <>
+                          <Loader2 size={14} className="spin" aria-hidden="true" /> Saving…
+                        </>
+                      ) : (
+                        <>
+                          <CalendarX size={14} aria-hidden="true" /> At the end of this {plan.interval || 'period'}
+                        </>
+                      )}
+                    </button>
+                    <button
+                      ref={immediateBtnRef}
+                      type="button"
+                      className="c-btn c-btn--danger"
+                      aria-disabled={!idle}
+                      onClick={() => step(() => setCancelStage('confirm'))}
+                    >
+                      <Ban size={14} aria-hidden="true" /> End it immediately
+                    </button>
+                  </div>
+                </>
+              )}
+              {cancelStage === 'confirm' && (
+                <>
+                  <p className="note-danger">
+                    This ends <strong>{who}</strong>'s <span className="num">{money(plan.amountMinor)}</span> {figures(every)} donation right now. Stripe
+                    won't collect it again and it can't be restarted from here — {who} would have to give monthly at
+                    a kiosk again. To stop the payments for a while, pause it instead.
+                  </p>
+                  <div className="plan-act__row" style={{ marginBlockStart: '0.5rem' }}>
+                    <button
+                      type="button"
+                      className="c-btn c-btn--confirm"
+                      aria-disabled={!idle}
+                      onClick={() =>
+                        void run('cancel-now', () => cancelPlan(planId, true), 'Ended — no further payments will be taken.', noteRef)
+                      }
+                    >
+                      {busy === 'cancel-now' ? (
+                        <>
+                          <Loader2 size={14} className="spin" aria-hidden="true" /> Ending…
+                        </>
+                      ) : (
+                        'Yes, end it now'
+                      )}
+                    </button>
+                    {/* The harmless half of the pair takes focus, so a repeated Enter backs out. */}
+                    <button
+                      type="button"
+                      className="c-btn c-btn--quiet"
+                      aria-disabled={!idle}
+                      autoFocus
+                      onClick={() => step(() => setCancelStage('choose'), immediateBtnRef)}
+                    >
+                      Go back
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
 
-        {/* ── Invoice history ─────────────────────────────────────────────── */}
-        <div className="plan-actions">
-          <p className="plan-act__title">
-            <CreditCard size={14} aria-hidden="true" style={{ verticalAlign: '-2px', marginInlineEnd: '0.3rem' }} />
-            Payments on this plan
-          </p>
-          {loadErr && (
-            <>
-              <ResultLine ok={false}>{loadErr}</ResultLine>
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => {
-                  setLoadErr('');
-                  setAttempt((n) => n + 1);
-                }}
-              >
-                <RefreshCw size={13} aria-hidden="true" /> Try again
-              </button>
-            </>
-          )}
-          {!invoices && !loadErr && <Skeleton rows={3} height="2.4rem" label="Loading this plan’s payments…" />}
-          {invoices && invoices.length === 0 && (
-            <p className="muted">Nothing yet — the first renewal will appear here once Stripe has taken it.</p>
-          )}
-          {invoices && invoices.length > 0 && (
-            <ul className="inv-list">
-              {invoices.map((inv) => (
-                <InvoiceRow key={inv.id} inv={inv} />
-              ))}
-            </ul>
-          )}
-        </div>
+        {/* tabIndex -1 so focus can land on the outcome when the action removed the button that
+            held it (a plan ended outright takes the whole actions section with it). */}
+        {note && (
+          <div ref={noteRef} tabIndex={-1}>
+            <ResultLine ok>{note}</ResultLine>
+          </div>
+        )}
+        {err && (
+          <>
+            <ResultLine ok={false}>{err.text}</ResultLine>
+            {err.detail && (
+              <details className="tech-details">
+                <summary>Technical details</summary>
+                <p className="mono">{err.detail}</p>
+              </details>
+            )}
+          </>
+        )}
       </div>
-    </Modal>
+
+      {/* ── Invoice history ─────────────────────────────────────────────── */}
+      <div className="plan-actions">
+        <p className="plan-act__title">
+          Payments on this plan
+        </p>
+        {loadErr && (
+          <>
+            <ResultLine ok={false}>{loadErr}</ResultLine>
+            <button
+              type="button"
+              className="c-btn c-btn--quiet"
+              onClick={() => {
+                setLoadErr('');
+                setAttempt((n) => n + 1);
+              }}
+            >
+              <RefreshCw size={13} aria-hidden="true" /> Try again
+            </button>
+          </>
+        )}
+        {!invoices && !loadErr && <Skeleton rows={3} height="2.4rem" label="Loading this plan’s payments…" />}
+        {invoices && invoices.length === 0 && (
+          <p className="muted">Nothing yet — the first renewal will appear here once Stripe has taken it.</p>
+        )}
+        {invoices && invoices.length > 0 && (
+          <ul className="inv-list">
+            {invoices.map((inv) => (
+              <InvoiceRow key={inv.id} inv={inv} />
+            ))}
+          </ul>
+        )}
+      </div>
+    </>
   );
 }
 
@@ -1075,7 +968,7 @@ function InvoiceRow({ inv }: { inv: PlanInvoice }) {
         </span>
       </div>
       {inv.hostedUrl && (
-        <a className="btn btn--ghost btn--sm" href={inv.hostedUrl} target="_blank" rel="noreferrer noopener">
+        <a className="c-btn c-btn--quiet" href={inv.hostedUrl} target="_blank" rel="noreferrer noopener">
           <ExternalLink size={13} aria-hidden="true" /> View
         </a>
       )}
