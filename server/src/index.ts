@@ -19,7 +19,7 @@ import { config, ssoConfigured } from './config';
 import { makeLog } from './logger';
 import { MAX_ALERT_RECIPIENTS, Store, grossUpForFees, isTabletOnly, type Device, type DonationRecord, type EmailReceipt, type PlanRecord, type TuitionOutboxRow } from './store';
 import { COOKIE, cookieOptions, hashPassword, hashPin, makeDeviceToken, makePairingCode, makeToken, verifyPassword, verifyToken, SSO_SESSION_MS } from './auth';
-import { notify, probePlatform, platformUser, fetchAppearance, fetchPlatformLogo, relayedAppearance, fetchMasjidProfile, fetchFabricStripe, fetchFabricStripeAccounts, clearFabricStripeCache, fetchFabricSite, cachedFabricSite, fabricEmail, fabricAlert, fabricWhatsApp, fabricWhatsAppGroup, fabricWhatsAppGroups, fabricWhatsAppSuspect, fabricWhatsAppStatus, fabricWhatsAppOutcome, clearWhatsAppCache, emailStatus, emailCanSend, type WhatsAppSuspectWindow } from './fabric';
+import { notify, probePlatform, platformUser, fetchAppearance, fetchPlatformLogo, relayedAppearance, fetchMasjidProfile, fetchFabricShell, fetchFabricStripe, fetchFabricStripeAccounts, clearFabricStripeCache, fetchFabricSite, cachedFabricSite, fabricEmail, fabricAlert, fabricWhatsApp, fabricWhatsAppGroup, fabricWhatsAppGroups, fabricWhatsAppSuspect, fabricWhatsAppStatus, fabricWhatsAppOutcome, clearWhatsAppCache, emailStatus, emailCanSend, type WhatsAppSuspectWindow } from './fabric';
 import {
   ALERT_IDS,
   ALERT_META,
@@ -621,6 +621,14 @@ async function main(): Promise<void> {
     const base = tunnelMark(req).omosBase;
     if (base) reply.clearCookie(COOKIE, { path: base });
     return { data: { ok: true } };
+  });
+
+  // The bar across the top of the panel: the dashboard's apps, and the masjid's name. No network
+  // address in it: /api/app gives that on the LAN only.
+  app.get('/api/admin/shell', { preHandler: requireAdmin }, async (_req, reply) => {
+    const shell = await fetchFabricShell();
+    reply.header('cache-control', 'no-store');
+    return { data: { os: ssoConfigured(), masjidName: shell?.masjidName || store.getMasjid().name, apps: shell?.apps ?? [] } };
   });
 
   // ── "What's new": the release notes THIS build shipped with ─────────────────

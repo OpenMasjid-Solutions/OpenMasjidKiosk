@@ -868,6 +868,58 @@ export async function fetchMasjidProfile(): Promise<OsMasjid | null> {
   }
 }
 
+// ── The dashboard's top bar (GET /api/fabric/shell) ─────────────────────────────
+/** One app in the OpenMasjidOS top bar. */
+export interface ShellApp { id: string; name: string; running: boolean }
+export interface Shell { masjidName: string; apps: ShellApp[] }
+
+/** Checked field by field: the names are drawn in the panel and the ids become links. */
+export function parseShell(j: unknown): Shell | null {
+  if (!j || typeof j !== 'object' || (j as { v?: unknown }).v !== 1) return null;
+  const o = j as Record<string, unknown>;
+  const text = (v: unknown, max: number) =>
+    typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().slice(0, max) : '';
+  const seen = new Set<string>();
+  const apps: ShellApp[] = [];
+  for (const a of Array.isArray(o.apps) ? (o.apps as unknown[]).slice(0, 100) : []) {
+    if (!a || typeof a !== 'object') continue;
+    const { id, name, running } = a as Record<string, unknown>;
+    if (typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    apps.push({ id, name: text(name, 60) || id, running: running === true });
+  }
+  return { masjidName: text(o.masjidName, 160), apps };
+}
+
+let shellCache: { at: number; value: Shell | null } | null = null;
+let shellAsk: Promise<Shell | null> | null = null;
+const SHELL_CACHE_MS = 15_000;
+
+/** null = no list to show (standalone, or an OpenMasjidOS too old to have it). When it can't be asked,
+ *  the last list stands: a restart of the dashboard must not empty the bar. Never throws. */
+export async function fetchFabricShell(): Promise<Shell | null> {
+  if (!config.omosBaseUrl || !config.omosAppSecret) return null;
+  if (shellCache && Date.now() - shellCache.at < SHELL_CACHE_MS) return shellCache.value;
+  shellAsk ??= (async () => {
+    let value = shellCache?.value ?? null;
+    warnIfCleartextSecret();
+    try {
+      const res = await fetch(`${config.omosBaseUrl}/api/fabric/shell`, {
+        headers: { 'x-openmasjid-app-secret': config.omosAppSecret },
+        signal: AbortSignal.timeout(4000),
+        redirect: 'error',
+      });
+      if (res.ok) value = parseShell(await res.json()) ?? value;
+      else if (res.status === 404) value = null;
+    } catch (err) {
+      log.debug(`top bar fetch failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    shellCache = { at: Date.now(), value };
+    return value;
+  })().finally(() => { shellAsk = null; });
+  return shellAsk;
+}
+
 // ── Stripe via the Fabric (platform-vaulted keys) ───────────────────────────────
 // The admin configures Stripe ONCE in OpenMasjidOS (Settings → Payments); every app shares
 // it and the keys are backed up / migrated with the platform — never pasted per app. We
