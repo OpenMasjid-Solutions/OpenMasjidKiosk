@@ -34,6 +34,7 @@ import {
 import { DataTable, Facts, Page, Panel, StatTile, type Column } from './console';
 import { endOfDayFromInput, formatDate, relativeTime, toDateInputValue } from './dates';
 import { DonationsNav } from './donations';
+import { every } from './embed';
 import { decimals, formatMoney } from './money';
 import { figures, ResultLine, Skeleton, useClock } from './ui';
 
@@ -286,8 +287,7 @@ export function PlansSection() {
     // Every 60s, not the donations log's 20s: each load asks Stripe for the live subscription list,
     // and an admin page left open on a desk shouldn't spend the masjid's rate limit on data that
     // only moves once a month.
-    const iv = setInterval(() => void load(), 60_000);
-    return () => clearInterval(iv);
+    return every(60_000, () => void load());
   }, [load]);
 
   /** Patch one plan in place from an action's own response. Stable (no deps) on purpose — the side

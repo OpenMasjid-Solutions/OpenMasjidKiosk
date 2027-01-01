@@ -11,6 +11,7 @@ import { CheckCircle2, Coins, Download, Info, Loader2, TriangleAlert, Undo2 } fr
 import { ApiError, errorText, fetchDonationsCsv, getDonations, refundDonation, type Donation, type DonationsData, type RefundResult } from './api';
 import { DataTable, Facts, FilterPanel, FilterSection, Page, Panel, StatTile, type Column } from './console';
 import { formatDateTime, relativeTime } from './dates';
+import { every } from './embed';
 import { decimals as decimalsFor, formatMoney, toMinor } from './money';
 import { figures, ResultLine, Toggle, useClock } from './ui';
 
@@ -209,8 +210,7 @@ export function DonationsSection({ wanted }: { wanted: { id: string } }) {
 
   useEffect(() => {
     void load();
-    const iv = setInterval(() => void load(), 20_000);
-    return () => clearInterval(iv);
+    return every(20_000, () => void load());
   }, [load]);
 
   // From a "#donations/<id>" address: opened once, not again with every refresh.

@@ -68,6 +68,7 @@ import { InheritedField } from './inherited';
 import { OsText, OutLink } from './osLink';
 import { donationsHref, EditedThere, SharedAppealsCard } from './sharedAppeals';
 import { MismatchText, TuitionStatusLine, useTuitionLink } from './tuition';
+import { onShowing, showing } from './embed';
 import { setUnsaved } from './unsaved';
 
 const MAX_PRESETS = 6;
@@ -139,13 +140,13 @@ export function CampaignsSection() {
     void reload();
     // An editor can be open in another tab, so a campaign saved there is only on this list once it asks again.
     const back = () => {
-      if (document.visibilityState === 'visible') void reload();
+      if (showing()) void reload();
     };
     window.addEventListener('focus', back);
-    document.addEventListener('visibilitychange', back);
+    const off = onShowing(back);
     return () => {
       window.removeEventListener('focus', back);
-      document.removeEventListener('visibilitychange', back);
+      off();
     };
   }, [reload]);
 

@@ -46,7 +46,7 @@ export function trustedParent(claim: string, dashboardUrl: string, here: { proto
   }
 }
 
-export type FromDashboard = { type: 'navigate'; path: string } | { type: 'appearance'; look: OmosAppearance };
+export type FromDashboard = { type: 'navigate'; path: string } | { type: 'visibility'; visible: boolean } | { type: 'appearance'; look: OmosAppearance };
 
 /** A message, if it is the dashboard's and one we know. */
 export function readMessage(e: { origin: string; source: unknown; data: unknown }, from: string, parent: unknown): FromDashboard | null {
@@ -54,6 +54,7 @@ export function readMessage(e: { origin: string; source: unknown; data: unknown 
   const m = e.data as Record<string, unknown> | null;
   if (!m || typeof m !== 'object' || m.ns !== 'omos-embed' || m.v !== 1) return null;
   if (m.type === 'appearance') return { type: 'appearance', look: { theme: m.theme, accent: m.accent, style: m.style, lang: m.lang } };
+  if (m.type === 'visibility') return typeof m.visible === 'boolean' ? { type: 'visibility', visible: m.visible } : null;
   if (m.type !== 'navigate' || typeof m.path !== 'string' || m.path.length > 2048 || !/^\/(new)?(\?[^#\\]*)?$/.test(m.path)) return null;
   return { type: 'navigate', path: m.path };
 }
@@ -84,6 +85,48 @@ export function settle(dashboardUrl: string, httpsAddress: string): void {
  *  this frame and refuses tablets. '' when we don't know it. */
 export const serverAddress = (): string => (framed() ? ownAddress : `${window.location.origin}${BASE}`);
 
+// ── Out of sight ──
+// The dashboard keeps us loaded behind its other pages, and says when.
+let visible = true;
+const watchers = new Set<() => void>();
+
+/** Somebody can see this page. */
+export const showing = (): boolean => visible && document.visibilityState === 'visible';
+
+/** Nothing may be asked for or drawn: we are in the dashboard, out of sight. On its own this panel keeps
+ *  going in a browser tab behind another, as it always has. */
+export const paused = (): boolean => framed() && !showing();
+
+/** Hear each time `showing` or `paused` may have changed. */
+export function onShowing(fn: () => void): () => void {
+  watchers.add(fn);
+  document.addEventListener('visibilitychange', fn);
+  return () => {
+    watchers.delete(fn);
+    document.removeEventListener('visibilitychange', fn);
+  };
+}
+
+/** setInterval that stops while we are paused, and catches up once when we are back. */
+export function every(ms: number, fn: () => void): () => void {
+  let timer = paused() ? undefined : setInterval(fn, ms);
+  const stop = () => {
+    clearInterval(timer);
+    timer = undefined;
+  };
+  const off = onShowing(() => {
+    if (paused()) stop();
+    else if (timer === undefined) {
+      timer = setInterval(fn, ms);
+      fn();
+    }
+  });
+  return () => {
+    off();
+    stop();
+  };
+}
+
 /** Talk to the dashboard until the returned function is called. Does nothing when we aren't in it. */
 export function startBridge(dashboardUrl: string, onLook: (look: OmosAppearance) => void): () => void {
   if (!osOrigin) return () => undefined;
@@ -104,6 +147,10 @@ export function startBridge(dashboardUrl: string, onLook: (look: OmosAppearance)
   const onMessage = (e: MessageEvent) => {
     const m = readMessage(e, osOrigin, parent);
     if (m?.type === 'appearance') onLook(m.look);
+    if (m?.type === 'visibility' && m.visible !== visible) {
+      visible = m.visible;
+      for (const w of [...watchers]) w();
+    }
     if (m?.type !== 'navigate' || m.path === here()) return;
     said = m.path; // what the dashboard shows now; `report` puts it right if we end up elsewhere
     if (okToLeave()) {

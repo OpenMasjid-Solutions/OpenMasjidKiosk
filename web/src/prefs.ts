@@ -21,7 +21,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { withBase } from './base';
 import { DEFAULT_ACCENT, isAccentId } from './accents';
 import { appearancePatch, isRtlLang, normStyle, normTheme, type OmosAppearance, type Prefs } from './appearance';
-import { keepClaim } from './embed';
+import { every, framed, keepClaim } from './embed';
 
 const KEY = 'omkiosk-prefs';
 const DEFAULTS: Prefs = { theme: 'system', accent: DEFAULT_ACCENT, style: 'colorful', lang: 'en', followOmos: true };
@@ -225,15 +225,16 @@ export async function fetchOmosAppearance(): Promise<void> {
 export function useOmosAppearanceSync(): void {
   useEffect(() => {
     void fetchOmosAppearance();
-    const iv = window.setInterval(() => void fetchOmosAppearance(), 45_000);
+    const stop = every(45_000, () => void fetchOmosAppearance());
     const onFocus = () => void fetchOmosAppearance();
     const onVisible = () => {
-      if (document.visibilityState === 'visible') void fetchOmosAppearance();
+      // In the dashboard `every` has just asked.
+      if (document.visibilityState === 'visible' && !framed()) void fetchOmosAppearance();
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.clearInterval(iv);
+      stop();
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
     };

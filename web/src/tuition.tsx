@@ -5,6 +5,7 @@
 // appeals list, the dashboard and Settings. One set of words, so they never disagree.
 import { useEffect, useState } from 'react';
 import { getTuitionLink, type TuitionLink } from './api';
+import { onShowing, showing } from './embed';
 import { appUrl, OsText, OutLink } from './osLink';
 import { ResultLine } from './ui';
 
@@ -16,14 +17,14 @@ export function useTuitionLink(on = true): TuitionLink | null {
     if (!on) return;
     let alive = true;
     const ask = () => {
-      if (document.visibilityState !== 'visible') return;
+      if (!showing()) return;
       getTuitionLink().then((l) => alive && setLink(l), () => alive && setLink(null));
     };
     ask();
-    document.addEventListener('visibilitychange', ask);
+    const off = onShowing(ask);
     return () => {
       alive = false;
-      document.removeEventListener('visibilitychange', ask);
+      off();
     };
   }, [on]);
   return link;

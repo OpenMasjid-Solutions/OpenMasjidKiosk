@@ -70,6 +70,7 @@ import { RemoteScreenModal } from './remoteScreen';
 import type { Ready } from './routes';
 import { CopyableAddress, ServerAddress } from './serverAddress';
 import { figures, ResultLine, Skeleton, Toggle, useClock, useReturnFocus } from './ui';
+import { every } from './embed';
 import { holdUnsaved } from './unsaved';
 
 /** Which campaigns a given kiosk is currently showing — mirrors the server's getKioskConfig filter: the
@@ -469,10 +470,7 @@ function RemoteAdopt() {
 function PairCodeDisplay({ pair, onNew, busy }: { pair: PairCode; onNew: () => void; busy: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   const boxRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const iv = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(iv);
-  }, []);
+  useEffect(() => every(1000, () => setNow(Date.now())), []);
   // The button that asked for this code is gone — it is replaced by the code itself, or ("Make a new
   // code") by the countdown. Move focus to the box, so a screen reader reads out the code that just
   // appeared and a keyboard user is not left at the top of the page.
@@ -1232,8 +1230,7 @@ export function DevicesSection({ jump }: { jump: KioskJump }) {
   useEffect(() => {
     void load();
     // Poll every 10s so a kiosk going offline (server marks it after ~35s) shows here promptly.
-    const iv = setInterval(() => void load(), 10_000);
-    return () => clearInterval(iv);
+    return every(10_000, () => void load());
   }, [load]);
 
   const loaded = devices !== null;

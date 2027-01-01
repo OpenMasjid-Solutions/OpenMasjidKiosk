@@ -12,7 +12,7 @@ import https from 'node:https';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { placeOf, readMessage, trustedParent } from '../../web/src/embed';
+import { every, keepClaim, paused, placeOf, readMessage, settle, showing, startBridge, trustedParent } from '../../web/src/embed';
 import { jumpLink, pageLink, panelRoute } from '../../web/src/routes';
 import { holdUnsaved, okToLeave, onUnsaved, setUnsaved } from '../../web/src/unsaved';
 import { dist, missing, openBrowser, skip } from './testing/browser';
@@ -42,6 +42,11 @@ test('a message counts only from that window at that address, and can only name 
   const nav = (p: unknown) => ({ ns: 'omos-embed', v: 1, type: 'navigate', path: p });
   assert.deepEqual(say(nav('/?go=kiosks')), { type: 'navigate', path: '/?go=kiosks' });
   assert.deepEqual(say({ ns: 'omos-embed', v: 1, type: 'appearance', theme: 'dark' })?.type, 'appearance');
+  const hide = { ns: 'omos-embed', v: 1, type: 'visibility', visible: false };
+  assert.deepEqual(say(hide), { type: 'visibility', visible: false });
+  assert.equal(say(hide, { origin: 'https://evil.test' }), null);
+  assert.equal(say(hide, { source: {} }), null);
+  assert.equal(say({ ...hide, visible: 'no' }), null);
   assert.equal(say(nav('/'), { origin: 'https://evil.test' }), null);
   assert.equal(say(nav('/'), { source: {} }), null);
   assert.equal(readMessage({ origin: '', source: win, data: nav('/') }, '', win), null, 'not framed: nobody is believed');
@@ -78,6 +83,61 @@ test('the dashboard hears when there starts and stops being something to lose', 
   assert.deepEqual(heard, [true, false, true, false]);
   stop();
   delete (globalThis as { window?: unknown }).window;
+});
+
+test('out of sight nothing ticks, and back in sight it catches up once', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const from = 'https://box.test';
+  const parent = { postMessage() {} };
+  const location = { protocol: 'https:', hostname: 'box.test', origin: 'https://box.test:8452', pathname: '/', search: '', hash: '' };
+  const win = Object.assign(new EventTarget(), { top: {}, parent, location });
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const g = globalThis as Record<string, unknown>;
+  Object.assign(g, { window: win, document: doc });
+  const tell = (visible: boolean, o: { origin?: string; source?: unknown } = {}) =>
+    win.dispatchEvent(Object.assign(new Event('message'), { origin: from, source: parent, data: { ns: 'omos-embed', v: 1, type: 'visibility', visible }, ...o }));
+  let ticks = 0;
+
+  // On its own, a browser tab behind another goes on as before.
+  const alone = every(1000, () => ticks++);
+  doc.visibilityState = 'hidden';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  t.mock.timers.tick(2000);
+  assert.deepEqual([ticks, showing(), paused()], [2, false, false]);
+  alone();
+  doc.visibilityState = 'visible';
+
+  keepClaim({ embed: 1, parentOrigin: from });
+  settle('http://box.test', '');
+  const stopBridge = startBridge('http://box.test', () => {});
+  ticks = 0;
+  const stop = every(1000, () => ticks++);
+  tell(false, { origin: 'https://evil.test' });
+  tell(false, { source: {} });
+  t.mock.timers.tick(1000);
+  assert.deepEqual([ticks, paused()], [1, false], 'a stranger can’t hide it');
+  tell(false);
+  t.mock.timers.tick(60_000);
+  assert.deepEqual([ticks, paused()], [1, true]);
+  tell(true, { origin: 'https://evil.test' });
+  assert.equal(paused(), true);
+  doc.visibilityState = 'hidden';
+  tell(true);
+  assert.equal(ticks, 1, 'the browser tab itself is behind another');
+  doc.visibilityState = 'visible';
+  doc.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(ticks, 2);
+  tell(true);
+  assert.equal(ticks, 2, 'once');
+  t.mock.timers.tick(1000);
+  assert.equal(ticks, 3);
+  stop();
+  tell(false);
+  tell(true);
+  assert.equal(ticks, 3);
+  stopBridge();
+  delete g.window;
+  delete g.document;
 });
 
 test('a frame on the dashboard’s port is ordinary network traffic, and its port is never given to tablets', { timeout: 60_000 }, async () => {
@@ -131,7 +191,9 @@ test('in the dashboard’s page: one top bar, one history, and nothing for a pag
     return (s.address() as AddressInfo).port;
   };
   // What OpenMasjidOS's port for the frame does to our answers (its system/embed.ts).
+  const asked: string[] = [];
   const framePort = await serve((req, res) => {
+    asked.push(req.url!);
     const up = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers: { ...req.headers, 'x-forwarded-proto': 'https', 'x-forwarded-host': req.headers.host } }, (r) => {
       const h: http.IncomingHttpHeaders = { ...r.headers, 'content-security-policy': String(r.headers['content-security-policy']).replace(/frame-ancestors [^;]*/, 'frame-ancestors https:') };
       delete h['x-frame-options'];
@@ -295,6 +357,29 @@ test('in the dashboard’s page: one top bar, one history, and nothing for a pag
     for (let i = 0; i < 5 && !taps.length; i++) taps = await tablet();
     assert.equal(taps[0]?.kind, 'tap');
     assert.ok(Math.abs(taps[0].x - 0.25) < 0.02 && Math.abs(taps[0].y - 0.75) < 0.02, `it landed at ${taps[0].x}, ${taps[0].y}`);
+
+    // Kept behind another page of the dashboard: silent, and as it was when it comes back.
+    const first = session;
+    await inApp(`window.still = document.querySelector('canvas.remote-screen'); 0`);
+    await b.run(`document.querySelector('iframe').style.visibility = 'hidden'; tell({ type: 'visibility', visible: false })`);
+    await new Promise((r) => setTimeout(r, 500));
+    asked.length = 0;
+    for (let i = 0; i < 17; i++) {
+      await tablet(); // the tablet is still there; it is the viewer that went
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    assert.deepEqual(asked, [], 'asked for while hidden');
+    await beat();
+    await b.run(`document.querySelector('iframe').style.visibility = ''; tell({ type: 'visibility', visible: true })`);
+    session = '';
+    for (let i = 0; i < 50 && !session; i++) {
+      session = String((await beat()).json.data?.remote ?? '');
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(session && session !== first, 'the server had ended the session nobody watched, and it was opened again');
+    await tablet(picture);
+    await shows(`window.still.isConnected && !window.still.hidden && window.still.getBoundingClientRect().width > 50`, 'the tablet’s screen again, in the same window');
+    assert.ok(asked.some((u) => u === '/api/admin/devices'), 'and the list caught up');
     assert.deepEqual(b.crashes, []);
   } finally {
     await b.close();

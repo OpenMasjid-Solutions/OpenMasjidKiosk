@@ -23,6 +23,7 @@ import {
   type RemoteSession,
   type RemoteView,
 } from './api';
+import { every, onShowing, paused } from './embed';
 import { Modal } from './modal';
 import { onPicture, wheelSwipe } from './remoteMap';
 import { ResultLine } from './ui';
@@ -63,7 +64,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
   const titleId = useId();
   const headRef = useRef<HTMLHeadingElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [attempt, setAttempt] = useState({ n: 0, takeOver: false });
+  const [attempt, setAttempt] = useState({ n: 0, takeOver: false, resumed: false });
   const [session, setSession] = useState('');
   const [can, setCan] = useState<Omit<RemoteSession, 'session'>>({ full: false, typing: false, fullWhyNot: '' });
   const [app, setApp] = useState('');
@@ -84,11 +85,15 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
     let alive = true;
     let mine = '';
     let waiting: AbortController | null = null;
+    /** Out of sight since the last answer. The server ends a session nobody has watched for 15 seconds. */
+    let away = false;
+    let back = () => {};
+    const off = onShowing(() => (paused() ? waiting?.abort() : back()));
     shown.current = { picture: 0, rotation: 0, times: [], idleAt: Date.now() + IDLE_MS };
     setSession('');
     setApp('');
     setNoShade(false);
-    setTyped('');
+    if (!attempt.resumed) setTyped('');
     setBusyWith('');
     setOver('');
     setState('connecting');
@@ -105,6 +110,11 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
     const watch = async () => {
       let after = 0;
       while (alive && mine) {
+        if (paused()) {
+          away = true;
+          await new Promise<void>((r) => (back = r));
+          continue;
+        }
         waiting = new AbortController();
         // The server answers within 10 seconds, with or without news.
         const giveUp = setTimeout(() => waiting?.abort(), 15_000);
@@ -113,6 +123,11 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
           const bitmap = jpeg && (await createImageBitmap(jpeg));
           if (!alive) return;
           setReconnecting(false);
+          if (about.state === 'ended' && away && about.reason === 'viewer_lost' && Date.now() < shown.current.idleAt) {
+            finish('');
+            return setAttempt((a) => ({ n: a.n + 1, takeOver: false, resumed: true }));
+          }
+          away = false;
           if (about.state === 'ended') return finish(ENDED[about.reason ?? ''] ?? 'The connection to the kiosk has ended.');
           after = about.seq;
           shown.current.idleAt = Date.now() + about.idleLeftMs;
@@ -128,6 +143,7 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
           }
         } catch (e) {
           if (!alive) return;
+          if (paused()) continue;
           if (e instanceof ApiError && e.status >= 400 && e.status < 500) return finish(errorText(e));
           setReconnecting(true);
           await new Promise((r) => setTimeout(r, 1000));
@@ -150,6 +166,8 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
 
     return () => {
       alive = false;
+      off();
+      back();
       waiting?.abort();
       if (mine) endRemoteScreen(device.id, mine);
     };
@@ -157,18 +175,17 @@ export function RemoteScreenModal({ device, onClose }: { device: Device; onClose
 
   useEffect(() => {
     if (!session) return;
-    const iv = setInterval(() => {
+    return every(1000, () => {
       const s = shown.current;
       s.times = s.times.filter((t) => Date.now() - t < 3000);
       setRate(s.times.length / 3);
       setIdleLeft(s.idleAt - Date.now());
-    }, 1000);
-    return () => clearInterval(iv);
+    });
   }, [session]);
 
   const again = (takeOver: boolean) => {
     headRef.current?.focus(); // the button that was pressed is about to go
-    setAttempt((a) => ({ n: a.n + 1, takeOver }));
+    setAttempt((a) => ({ n: a.n + 1, takeOver, resumed: false }));
   };
 
   const send = (input: RemoteInput) => {

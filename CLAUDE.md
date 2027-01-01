@@ -972,14 +972,18 @@ alike) only opens pages, never acts. **Every link to OpenMasjidOS or another Ope
 same tab**, a stopped app included (`/open/<id>` explains it); `target="_blank"` is only for other people's
 sites (`console-parts.test.ts` lists the two).
 
-**Inside the dashboard's own page** (`web/src/embed.ts`, tested in a real frame by `embed.test.ts`; off unless the
-admin turns it on in OpenMasjidOS, and only at the masjid). OpenMasjidOS frames us through a port of its own, which
+**Inside the dashboard's own page** (`web/src/embed.ts`, tested in a real frame by `embed.test.ts`; only at the
+masjid, never from outside). OpenMasjidOS frames us through a port of its own, which
 takes off our `frame-ancestors 'none'` and `X-Frame-Options`: **keep both, for every other address.** Rules:
 - Framed only when we are in a frame, `#omos=` says `embed: 1`, AND its `parentOrigin` is the dashboard OUR SERVER
   names. Otherwise the ordinary panel, and nothing is posted. Never post to `'*'`; check origin and window on every message.
 - Places travel as `/?go=…` (`pageLink`, the reverse of `jumpLink`), never with a `#`. `navigate` replaces the address
   and never adds a step, or Back would stop twice.
 - **A form without a `SaveBar` needs `holdUnsaved`**, or the dashboard drops what was typed without asking.
+- **It keeps us loaded, out of sight, behind its other pages**, and says so (`visibility`). Nothing may be asked for or
+  drawn then: repeat with `every()`, never a bare `setInterval`; for anything else see `paused()` and `onShowing()`. The
+  remote screen stops asking too, so its server ends the session after 15 s (the tablet locks again), and it is opened
+  again on return unless the 5 idle minutes are over.
 - That port refuses tablets. Show `serverAddress()`, never `location.origin`, and `api.ts` marks its calls
   `x-kiosk-framed` so the server doesn't learn the port as ours.
 
