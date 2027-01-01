@@ -71,6 +71,11 @@ function wrong(): string[] {
     }
     if (el.children.length !== 2) out.push(`${say(el)} has something beside its icon and name`);
   }
+  for (const el of document.querySelectorAll('.st-nav a')) {
+    const css = getComputedStyle(el);
+    if (parseFloat(css.borderWidth) || css.boxShadow !== 'none' || css.backgroundImage !== 'none' || ['::before', '::after'].some((p) => getComputedStyle(el, p).content !== 'none')) out.push(`${say(el)} has a mark`);
+    if (el.matches('[aria-current]') && css.backgroundColor === 'rgba(0, 0, 0, 0)') out.push(`${say(el)} has no tint`);
+  }
   return [...new Set(out)];
 }
 
@@ -199,19 +204,20 @@ test('on a phone every screen fits, and every control can be tapped', { skip, ti
         platform.shell!.apps = ['display', 'donations', 'companion', 'whatsapp', 'nextcloud', 'jellyfin', 'immich', 'paperless', 'students', 'kiosk'].map((id) => ({ id, name: id, running: true }));
         await new Promise((f) => setTimeout(f, 15_500)); // the server keeps the last list for 15 s
         await b.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 780, deviceScaleFactor: 1, mobile: true });
-        await open('#dashboard', []);
+        await open('#settings/masjid', []);
         const now = await b.run(strip);
         assert.deepEqual([now.names[0], now.names.length, now.home, now.high, now.blank, now.seen], ['Home', 11, `${platformUrl()}/`, 44, 0, true]);
         const named = `[...document.querySelectorAll('.c-topbar .c-brand')].filter((e) => e.checkVisibility()).map((e) => e.innerText.trim())`;
         assert.deepEqual(await b.run(named), ['Kiosk']);
-        // Only the bottom bar lost its mark: the strip keeps its line, and the rail on a computer its edge.
+        // Only the bottom bar and the Settings tabs lost their mark: the strip keeps its line, and a computer both edges.
         await b.run(`document.documentElement.dataset.style = 'colorful'`);
-        const edge = `getComputedStyle(document.querySelector('.c-rail__item[aria-current=page]'), '::after')`;
+        const edges = (what: string) => `['.c-rail__item[aria-current=page]', '.st-nav a[aria-current]'].map((s) => getComputedStyle(document.querySelector(s), '::after').${what})`;
         assert.match((await b.run(`getComputedStyle(document.querySelector('.c-phone-apps [aria-current]')).boxShadow`)) as string, /inset/);
-        assert.equal(await b.run(`${edge}.content`), 'none');
+        assert.deepEqual(await b.run(edges('content')), ['none', 'none']);
         await b.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
         assert.deepEqual(await b.run(named), ['OpenMasjidOS']);
-        assert.equal(await b.run(`${edge}.width`), '3px');
+        assert.deepEqual(await b.run(edges('content')), ['""', '""']);
+        assert.deepEqual(await b.run(edges('width')), ['3px', '3px']);
         assert.equal(await b.run(`document.querySelector('.c-phone-apps').checkVisibility()`), false);
       }
       assert.deepEqual(b.crashes, []);

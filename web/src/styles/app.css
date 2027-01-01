@@ -111,6 +111,8 @@ dialog.modal.modal--remote { inline-size: min(64rem, 96vw); block-size: 92vh; ma
   .c-page:has(> .st-nav) { flex-direction: column; }
   .st-nav { flex-direction: row; inline-size: auto; overflow: auto hidden; padding: var(--gap); border: 0; border-block-end: 1px solid var(--line); }
   .st-nav a { white-space: nowrap; }
+  /* As on the bottom bar: the tint and the color say it alone, without the colorful style's mark at the edge. */
+  [data-style="colorful"] .c-page .st-nav a[aria-current]::after { content: none; }
   .st-nav__foot { display: none; }
   .st-nav { scrollbar-width: none; }
   .st-nav::-webkit-scrollbar { display: none; }

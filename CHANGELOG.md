@@ -26,8 +26,8 @@ detail of every change — it is distilled into a major-changes-only entry when 
     something unsaved is lost. In there, What's new and Kiosk's own light/dark switch are not shown.
   - **Easier on a phone.** The bar says **Kiosk**, and under it is a row with Home and your apps to swipe through.
     Every page, side panel and window was checked at phone size: buttons, tabs and tick boxes are big enough for a
-    finger, nothing is cut off, and **Filters** sits above the donations instead of over them. The tab you are on is
-    known by its color alone. **Who hears about what** in Settings → Notifications is a list for each person instead of
+    finger, nothing is cut off, and **Filters** sits above the donations instead of over them. The tab you are on,
+    at the bottom and in Settings, is known by its color alone. **Who hears about what** in Settings → Notifications is a list for each person instead of
     a table wider than the screen.
   - **New: Search in the top bar.** Press **/** or **Ctrl+K**. It finds Kiosk's pages, settings, kiosks, appeals and
     donations, and your other apps and OpenMasjidOS's pages.

@@ -990,7 +990,7 @@ takes off our `frame-ancestors 'none'` and `X-Frame-Options`: **keep both, for e
 **On a phone** (under 900px) the bar names Kiosk, and `.c-phone-apps` under it has Home and every app; never framed
 (the dashboard draws it) or standalone. `panel-phone.test.ts` opens every screen at 390 and 360 px in both styles and
 directions: nothing sideways, cut off, covered, floating over the page or under about 40px, and no mark on the bottom bar
-beside the tint and the color. **A new page, panel or dialog goes in its `SCREENS`.**
+or the Settings tabs beside the tint and the color. **A new page, panel or dialog goes in its `SCREENS`.**
 
 **The parts.** `web/src/console.tsx`: `Page`, `DataTable`, `Panel` (the side panel a row opens), `FilterPanel`,
 `StatTile`, `SaveBar`. Only the page's content scrolls, never `<body>`. A refresh must not close a panel, reset
