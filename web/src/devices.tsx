@@ -70,6 +70,7 @@ import { RemoteScreenModal } from './remoteScreen';
 import type { Ready } from './routes';
 import { CopyableAddress, ServerAddress } from './serverAddress';
 import { figures, ResultLine, Skeleton, Toggle, useClock, useReturnFocus } from './ui';
+import { holdUnsaved } from './unsaved';
 
 /** Which campaigns a given kiosk is currently showing — mirrors the server's getKioskConfig filter: the
  *  main campaign always shows; others show when live AND targeted at all kiosks ([]) or this device. */
@@ -729,6 +730,7 @@ function SettingsTab({ device, campaigns, onChange, onRemoved }: {
   const nextName = name.trim() || device.name; // a kiosk keeps its name; a room can be cleared
   const nextRoom = room.trim();
   const changed = nextName !== device.name || nextRoom !== device.room;
+  useEffect(() => holdUnsaved(changed), [changed]);
 
   const saveName = async () => {
     if (busy || !changed) return;
@@ -1004,6 +1006,7 @@ function ActivityTab({ device }: { device: Device }) {
 // ── Kiosk exit PIN ──────────────────────────────────────────────────────────────
 function PinCard() {
   const [pin, setPin] = useState('');
+  useEffect(() => holdUnsaved(pin !== ''), [pin]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState<'' | 'set' | 'cleared'>('');

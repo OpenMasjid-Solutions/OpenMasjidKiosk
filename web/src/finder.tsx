@@ -32,12 +32,9 @@ import { Modal } from './modal';
 import { formatMoney } from './money';
 import { appUrl, osUrl } from './osLink';
 import { PAGES, SETTINGS } from './pages';
-import { asksForSomething, mentions, opensSearch, search, type Findable, type FindSection } from './search';
+import { asksForSomething, mentions, opensSearch, search, typing, type Findable, type FindSection } from './search';
 
 const COMBO = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
-
-const typing = (e: KeyboardEvent) =>
-  e.target instanceof Element && !!e.target.closest('input:not([type=checkbox], [type=radio]), textarea, select');
 
 /** `apps` is the masjid's other apps, or null without OpenMasjidOS. */
 export function Search({ apps }: { apps: ShellApp[] | null }) {

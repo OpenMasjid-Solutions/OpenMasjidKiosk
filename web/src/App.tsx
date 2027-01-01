@@ -48,9 +48,10 @@ import {
 import { withBase, stripBase } from './base';
 import { Facts, Page } from './console';
 import { deviceTimeZone, isValidTimeZone, localeForCountry, setClock } from './locale';
+import { framed, serverAddress, settle, startBridge } from './embed';
 import { pairLink } from './osAddress';
 import { osUrl, setDashboardUrl } from './osLink';
-import { useOmosAppearanceSync, useOmosLogo } from './prefs';
+import { adoptLive, useOmosAppearanceSync, useOmosLogo } from './prefs';
 import { SETTINGS } from './pages';
 import { jumpLink, panelRoute, type Ready, type Route } from './routes';
 import { ServerAddress } from './serverAddress';
@@ -130,6 +131,7 @@ export function App() {
   useEffect(() => {
     void Promise.allSettled([getAppInfo().then((info) => {
       setDashboardUrl(info.dashboardUrl);
+      settle(info.dashboardUrl, info.httpsAddress);
       setApp(info);
     }), reloadSession()]).then(() => setLoaded(true));
   }, [reloadSession]);
@@ -152,6 +154,10 @@ export function App() {
     window.addEventListener(SIGNED_OUT_EVENT, onSignedOut);
     return () => window.removeEventListener(SIGNED_OUT_EVENT, onSignedOut);
   }, [reloadSession]);
+
+  // Inside the dashboard's own page: after the first page is drawn, whichever it is.
+  const dashboardUrl = app?.dashboardUrl ?? '';
+  useEffect(() => (loaded ? startBridge(dashboardUrl, adoptLive) : undefined), [loaded, dashboardUrl]);
 
   // Follow the dashboard's theme and accent live when opened from OpenMasjidOS.
   useOmosAppearanceSync();
@@ -272,7 +278,10 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
         history.replaceState(null, '', e.oldURL);
         return;
       }
-      setPlace({ route: panelRoute(location.hash), ready: '' });
+      // The dashboard we may be inside goes to a jump link.
+      const to = jumpLink(location.search);
+      if (to) history.replaceState(history.state, '', location.pathname + to.address);
+      setPlace(to ?? { route: panelRoute(location.hash), ready: '' });
     };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
@@ -313,8 +322,8 @@ function AdminShell({ app, session }: { app: AppInfo | null; session: Session })
   const who = `${session.sso.username ? `Signed in as ${session.sso.username}` : 'Signed in'}${embedded ? ' · via OpenMasjidOS' : ''}`;
 
   return (
-    <div className="c-shell">
-      <TopBar info={app} />
+    <div className={`c-shell${framed() ? ' c-shell--framed' : ''}`}>
+      {!framed() && <TopBar info={app} />}
       <Rail tab={tab} />
       <main className="c-main">
         {/* Keyed by the route, so a page that failed does not stay failed after moving to another. */}
@@ -377,7 +386,7 @@ function SettingsPage({ app, session, embedded, section }: { app: AppInfo | null
           {at.id === 'appearance' && (
             <p>
               {embedded
-                ? 'The panel follows your OpenMasjidOS theme, style and accent color automatically. Use the account menu to override light/dark on this device.'
+                ? 'The panel follows your OpenMasjidOS theme, style and accent color automatically.' + (framed() ? '' : ' Use the account menu to override light/dark on this device.')
                 : 'Not connected to OpenMasjidOS. Use the account menu to switch light/dark on this device.'}
             </p>
           )}
@@ -663,7 +672,8 @@ function OpenAndPair() {
   if (!android) {
     return <p className="setup-step__sub">Open this page on the tablet and it can fill in the address for you.</p>;
   }
-  const here = `${location.origin}${withBase('/')}`.replace(/\/$/, '');
+  const here = serverAddress();
+  if (!here) return null;
   return (
     <>
       {missing && (

@@ -27,6 +27,8 @@ export interface AppInfo {
   mobileApkFilename: string;
   /** OpenMasjidOS on the masjid's network; '' standalone, and from outside (see osAddress.ts). */
   dashboardUrl: string;
+  /** Kiosk's own https address, once a tablet or an admin has used it since the server started; else ''. */
+  httpsAddress: string;
 }
 
 export interface Session {
@@ -134,7 +136,10 @@ async function failure(res: Response, path: string, fallback: string): Promise<A
 
 async function send(path: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(withBase(path), init);
+    const headers = new Headers(init?.headers);
+    // So the server doesn't take the port of the dashboard's frame for the address tablets use.
+    if (window.self !== window.top) headers.set('x-kiosk-framed', '1');
+    return await fetch(withBase(path), { ...init, headers });
   } catch {
     // The browser's own wording ("Failed to fetch", "NetworkError when attempting…", "Load failed")
     // says nothing a volunteer can act on.

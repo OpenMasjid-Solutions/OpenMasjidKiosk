@@ -79,6 +79,16 @@ export function jumpLink(search: string): { address: string; route: Route; ready
   let hash = /^[\w/-]+$/.test(go) ? `#${go}` : '#dashboard';
   if (item && go === 'kiosks') hash = `#kiosks/${encodeURIComponent(item)}`;
   if (item && go === 'appeals') hash = `#campaign/${encodeURIComponent(item)}`;
+  if (item && go === 'donations') hash = `#donations/${encodeURIComponent(item)}`;
   const ready = go !== 'kiosks' ? '' : open === 'pair' ? 'pair' : open === 'flash' && item ? 'flash' : '';
   return { address: (q.size ? `?${q}` : '') + hash, route: panelRoute(hash), ready };
+}
+
+/** The other way round: the jump link to a page, for the dashboard's address bar. */
+export function pageLink(r: Route): string {
+  const item = r.campaignId || r.kioskId || r.donationId;
+  if (item) return `/?go=${r.tab}&item=${encodeURIComponent(item)}`;
+  if (r.monthly) return '/?go=donations/monthly';
+  if (/^[\w-]+$/.test(r.section)) return `/?go=settings/${r.section}`;
+  return r.tab === 'dashboard' ? '/' : `/?go=${r.tab}`;
 }

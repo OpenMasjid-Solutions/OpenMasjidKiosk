@@ -18,6 +18,8 @@
   overflow: clip;
   background: var(--bg);
 }
+/* In OpenMasjidOS's own page, under its top bar. */
+.c-shell--framed { grid-template: 'rail main' minmax(0, 1fr) / var(--rail-w) minmax(0, 1fr); }
 /* The shell is exactly the window, so the page behind it must not be taller and scroll too. */
 :is(html, body, #root):has(.c-shell) { min-block-size: 0; }
 
@@ -122,6 +124,7 @@
     --phonebar-h: 56px;
     grid-template: 'top' var(--topbar-h) 'main' minmax(0, 1fr) 'rail' var(--phonebar-h) / minmax(0, 1fr);
   }
+  .c-shell--framed { grid-template: 'main' minmax(0, 1fr) 'rail' var(--phonebar-h) / minmax(0, 1fr); }
   .c-topbar .c-apptab--home, .c-apptabs, .c-masjid, .c-tray .clock-widget { display: none; }
   /* With no room for the whole word it wraps to a second line, which is cut off: the mark stays alone. */
   .c-brand { flex: 1; flex-wrap: wrap; align-content: start; row-gap: var(--topbar-h); min-inline-size: 0; padding-inline-end: 0; overflow: hidden; }

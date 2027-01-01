@@ -204,14 +204,10 @@ async function main(): Promise<void> {
   // the upload route allow-lists the MIME type and assigns its own random name and extension,
   // nosniff is what stops a browser reinterpreting a "PNG" whose bytes begin with markup.
   //
-  // FRAMING IS DENIED. This was deliberately left open by the 2026-08-04 audit, which could not
-  // confirm whether OpenMasjidOS renders an installed app inside an iframe — and a framing denial
-  // that broke the dashboard would have been worse than the clickjacking gap it closed. That is now
-  // settled by reading the platform: `openApp()` in OpenMasjidOS `packages/ui/src/lib/apps.ts` calls
-  // `window.open(target, '_blank', 'noopener,noreferrer')`, and the string "iframe" does not appear
-  // anywhere in its source. The dashboard NAVIGATES to us; nothing frames us. So there is no
-  // legitimate frame to break, and every surface here is worth protecting — the admin panel acts on
-  // a session cookie, and the donor's cancel page is a one-press irreversible action.
+  // FRAMING IS DENIED, on every address of ours. The one frame there is, OpenMasjidOS's own page
+  // (web/src/embed.ts), gets us through a port of its own that takes these two headers off and names
+  // the dashboard instead. So they stay: the admin panel acts on a session cookie, and the donor's
+  // cancel page is a one-press irreversible action.
   //
   // Both headers, on purpose: `frame-ancestors` is the modern rule and the only one that governs
   // nested/`<object>` embedding, while `X-Frame-Options` still covers browsers that never
@@ -256,7 +252,10 @@ async function main(): Promise<void> {
       // LAN visit ever matches — learning it just switched this upgrade off after each remote visit.
       if (fwdHost !== lastHttpsHost && !viaTunnel(req) && /^[a-z0-9.-]+(:\d+)?$/i.test(fwdHost)) {
         const device = resolveDevice(req);
-        if ((device && !device.revoked) || isAuthed(req.cookies[COOKIE])) lastHttpsHost = fwdHost;
+        // A tablet is always right. The panel isn't when it is shown inside the dashboard, on a port that
+        // serves that frame and nobody else: it says so, and a picture in it can't, so only its API calls count.
+        const panel = req.headers['x-kiosk-framed'] === undefined && /^\/api\/(admin|session)\b/.test(req.raw.url ?? '');
+        if ((device && !device.revoked) || (panel && isAuthed(req.cookies[COOKIE]))) lastHttpsHost = fwdHost;
       }
       return; // already secure
     }
@@ -476,6 +475,8 @@ async function main(): Promise<void> {
       // Where OpenMasjidOS answers on the masjid's network, for the links back to it. From outside it
       // is the root of the page's own address, so the network address is not given out there.
       dashboardUrl: viaTunnel(req) ? '' : config.omosBaseUrl,
+      // The address tablets use, for the panel inside the dashboard, whose own is another.
+      httpsAddress: viaTunnel(req) || !lastHttpsHost ? '' : `https://${lastHttpsHost}`,
       apkAvailable: fs.existsSync(config.apkPath),
       apkDownloadPath: '/download/openmasjidkiosk.apk',
       apkFilename,

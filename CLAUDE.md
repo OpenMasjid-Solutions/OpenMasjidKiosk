@@ -972,6 +972,17 @@ alike) only opens pages, never acts. **Every link to OpenMasjidOS or another Ope
 same tab**, a stopped app included (`/open/<id>` explains it); `target="_blank"` is only for other people's
 sites (`console-parts.test.ts` lists the two).
 
+**Inside the dashboard's own page** (`web/src/embed.ts`, tested in a real frame by `embed.test.ts`; off unless the
+admin turns it on in OpenMasjidOS, and only at the masjid). OpenMasjidOS frames us through a port of its own, which
+takes off our `frame-ancestors 'none'` and `X-Frame-Options`: **keep both, for every other address.** Rules:
+- Framed only when we are in a frame, `#omos=` says `embed: 1`, AND its `parentOrigin` is the dashboard OUR SERVER
+  names. Otherwise the ordinary panel, and nothing is posted. Never post to `'*'`; check origin and window on every message.
+- Places travel as `/?go=…` (`pageLink`, the reverse of `jumpLink`), never with a `#`. `navigate` replaces the address
+  and never adds a step, or Back would stop twice.
+- **A form without a `SaveBar` needs `holdUnsaved`**, or the dashboard drops what was typed without asking.
+- That port refuses tablets. Show `serverAddress()`, never `location.origin`, and `api.ts` marks its calls
+  `x-kiosk-framed` so the server doesn't learn the port as ours.
+
 **The parts.** `web/src/console.tsx`: `Page`, `DataTable`, `Panel` (the side panel a row opens), `FilterPanel`,
 `StatTile`, `SaveBar`. Only the page's content scrolls, never `<body>`. A refresh must not close a panel, reset
 the sorting or clear something half typed. A form's draft is saved or undone in the `SaveBar`, and leaving with

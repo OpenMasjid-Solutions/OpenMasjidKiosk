@@ -95,6 +95,10 @@ export function handedSearch(query: string): { words: string; rest: string } | n
   return { words, rest: params.size ? `?${params}` : '' };
 }
 
+/** Is this key going into something that is typed in? */
+export const typing = (e: KeyboardEvent): boolean =>
+  e.target instanceof Element && !!e.target.closest('input:not([type=checkbox], [type=radio]), textarea, select');
+
 /** Does this key open the search? "/" is only a letter while somebody is typing. */
 export function opensSearch(
   e: { key: string; code: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean },

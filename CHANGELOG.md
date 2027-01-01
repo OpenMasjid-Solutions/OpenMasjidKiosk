@@ -20,6 +20,9 @@ detail of every change — it is distilled into a major-changes-only entry when 
   - **New: Colorful and Plain.** Colorful, the default, gives Kiosk its own violet: the page heading, the buttons, the
     figures and the page you are on, with cards that stand off the page. Plain is the quiet look, in your
     dashboard's accent color. The panel uses whichever your dashboard uses.
+  - **New: Kiosk can open inside the OpenMasjidOS dashboard**, under its top bar, when the trial is turned on there. Only
+    on the masjid's network; otherwise Kiosk opens as it always has. The dashboard asks before you leave something
+    unsaved. In there, What's new and Kiosk's own light/dark switch are not shown.
   - **New: Search in the top bar.** Press **/** or **Ctrl+K**. It finds Kiosk's pages, settings, kiosks, appeals and
     donations, and your other apps and OpenMasjidOS's pages.
   - **Fixed: the clock could show another time than the dashboard.** It now follows OpenMasjidOS's own clock

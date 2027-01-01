@@ -44,6 +44,7 @@ import { formatDateTime, formatTime, hijriDate } from './dates';
 import { InheritedField } from './inherited';
 import { OsText } from './osLink';
 import { ResultLine, Skeleton, useClock } from './ui';
+import { holdUnsaved } from './unsaved';
 
 /** "test mode" / "live mode" / "" — empty when the mode is unknown, so callers can drop it. */
 const modeLabel = (m?: string) => (m === 'test' ? 'test mode' : m === 'live' ? 'live mode' : '');
@@ -102,6 +103,7 @@ function ManualKeys({ status, onStatus }: { status: PaymentsStatus; onStatus: (s
   const local = status.local;
   const [pk, setPk] = useState(local.publishableKey);
   const [sk, setSk] = useState('');
+  useEffect(() => holdUnsaved(pk.trim() !== local.publishableKey || sk !== ''), [pk, sk, local.publishableKey]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Failure>(null);
   const [verify, setVerify] = useState<VerifyResult | null>(null);

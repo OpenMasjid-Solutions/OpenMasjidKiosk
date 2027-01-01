@@ -68,6 +68,7 @@ import { serialQueue } from './serial';
 import { formatDateTime, formatTime, sameDay } from './dates';
 import { OsText } from './osLink';
 import { figures, ResultLine, Skeleton, useClock } from './ui';
+import { holdUnsaved } from './unsaved';
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
@@ -447,6 +448,7 @@ function AddRecipient({
   const [group, setGroup] = useState('');
   const [label, setLabel] = useState('');
   const [busy, setBusy] = useState(false); // this form's own save, not one elsewhere on the screen
+  useEffect(() => holdUnsaved((email || national || group || label) !== ''), [email, national, group, label]);
   const addressRef = useRef<HTMLInputElement & HTMLSelectElement>(null);
 
   // START ON THE MASJID'S OWN COUNTRY. The list opens on +1 because it has to open somewhere, and
@@ -703,10 +705,12 @@ function PacingPanel({
     // fights typing, because the boxes commit on blur, before any other control can be pressed.
   }, [view.pacing]);
 
+  const changed = gap !== String(view.pacing.minGapMinutes) || hour !== String(view.pacing.maxPerHour) || day !== String(view.pacing.maxPerDay);
+  useEffect(() => holdUnsaved(changed), [changed]);
+
   const num = (s: string) => (s.trim() === '' ? undefined : Number(s));
   const commit = () => {
-    const p = view.pacing;
-    if (gap === String(p.minGapMinutes) && hour === String(p.maxPerHour) && day === String(p.maxPerDay)) return;
+    if (!changed) return;
     onSave({ minGapMinutes: num(gap), maxPerHour: num(hour), maxPerDay: num(day) });
   };
   const lim = view.pacingLimits;

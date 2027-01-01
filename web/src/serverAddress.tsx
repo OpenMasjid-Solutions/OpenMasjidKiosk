@@ -8,7 +8,7 @@
  * and the public /new setup page, which a tablet's browser opens BEFORE it is paired — often a
  * low-end tablet, sometimes on a Raspberry Pi's Wi-Fi. When this lived in devices.tsx, showing one
  * line of text and a button on /new meant loading the whole fleet screen and everything it imports.
- * So this file imports React and the icons and nothing else; keep it that way.
+ * So this file imports React, the icons and a few small modules every page has already; keep it that way.
  *
  * The address is always laid out left to right (`dir="ltr"`), even when the panel is mirrored for
  * Arabic or Urdu: it is a URL, and under a right-to-left base the bidi algorithm moves "https://"
@@ -16,7 +16,8 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Copy } from 'lucide-react';
-import { BASE } from './base';
+import { serverAddress } from './embed';
+import { OutLink, osUrl } from './osLink';
 
 const COPY_FAILED = 'Your browser didn’t let us copy it, so the address is selected — copy it from there, or type it on the tablet.';
 
@@ -89,7 +90,7 @@ export function CopyableAddress({ url }: { url: string }) {
  *  localhost (which a device can't reach). On the LAN the base path is empty; opened over the tunnel
  *  it is the app's path (`/kiosk`), and an address without it pairs with nothing. */
 export function ServerAddress({ device = 'tablet' }: { device?: 'tablet' | 'phone' }) {
-  const origin = typeof window !== 'undefined' ? `${window.location.origin}${BASE}` : '';
+  const address = serverAddress();
   const host = typeof window !== 'undefined' ? window.location.hostname : '';
   const port = typeof window !== 'undefined' ? window.location.port : '';
   const isLocal = /^(localhost|127\.0\.0\.1|::1|\[::1\])$/i.test(host);
@@ -98,8 +99,14 @@ export function ServerAddress({ device = 'tablet' }: { device?: 'tablet' | 'phon
       <span className="label">
         Server address <span className="faint">(type this on the {device})</span>
       </span>
-      <CopyableAddress url={origin} />
-      {isLocal ? (
+      {address && <CopyableAddress url={address} />}
+      {!address ? (
+        // In the dashboard's page, and nothing has used Kiosk's own address since it started.
+        <p className="note-amber">
+          Type <code dir="ltr">https://</code> and then Kiosk’s address. To find it, open{' '}
+          <OutLink href={osUrl('/apps')}>Apps in OpenMasjidOS</OutLink> and select Kiosk.
+        </p>
+      ) : isLocal ? (
         <p className="note-amber">
           You’re viewing this on <strong dir="ltr">{host}</strong>, which a {device} can’t reach. On the {device}, use your
           server’s network address instead — for example <code dir="ltr">https://192.168.1.50{port ? `:${port}` : ''}</code>.

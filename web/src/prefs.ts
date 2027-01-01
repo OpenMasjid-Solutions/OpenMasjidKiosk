@@ -21,6 +21,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import { withBase } from './base';
 import { DEFAULT_ACCENT, isAccentId } from './accents';
 import { appearancePatch, isRtlLang, normStyle, normTheme, type OmosAppearance, type Prefs } from './appearance';
+import { keepClaim } from './embed';
 
 const KEY = 'omkiosk-prefs';
 const DEFAULTS: Prefs = { theme: 'system', accent: DEFAULT_ACCENT, style: 'colorful', lang: 'en', followOmos: true };
@@ -75,6 +76,7 @@ function readOmosFragment(): OmosAppearance | null {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const v = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
     parsed = v && typeof v === 'object' ? (v as OmosAppearance) : null;
+    if (parsed) keepClaim(parsed as { embed?: unknown; parentOrigin?: unknown });
   } catch {
     parsed = null;
   }
@@ -185,6 +187,14 @@ export function useOmosLogo(): string {
   );
 }
 
+/** The dashboard we are shown in says its look itself, the moment it changes. Our relay is up to a minute
+ *  behind, so from then on it must not put the old one back. */
+let live = false;
+export function adoptLive(look: OmosAppearance): void {
+  live = true;
+  prefsStore.patch({ ...appearancePatch(look), followOmos: true });
+}
+
 /** One pull of OpenMasjidOS's current appearance via our OWN same-origin relay. */
 export async function fetchOmosAppearance(): Promise<void> {
   try {
@@ -195,7 +205,7 @@ export async function fetchOmosAppearance(): Promise<void> {
     // The panel only lets you override light/dark (the rest belongs to OpenMasjidOS). So the accent,
     // style and direction ALWAYS follow the dashboard; only the THEME is held back once you've picked one by hand this session (followOmos = false).
     if (!prefsStore.get().followOmos) delete patch.theme;
-    prefsStore.patch(patch);
+    if (!live) prefsStore.patch(patch);
     // The relay rewrites the platform's logo to our own same-origin path; anything else is refused.
     const logo = typeof body.logo === 'string' && body.logo === '/api/public/logo' ? body.logo : '';
     if (logo !== omosLogo) {
