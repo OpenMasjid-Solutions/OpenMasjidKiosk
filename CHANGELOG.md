@@ -7,7 +7,7 @@
 _Development builds after 0.14.0. This section is on the `dev` branch only and carries the full
 detail of every change — it is distilled into a major-changes-only entry when 0.15.0 is released._
 
-### Not built yet
+### 0.15.0-dev.6
 - **New look for the admin panel: the same layout as OpenMasjidOS.** A bar along the top with OpenMasjidOS, Home and
   your apps, so you move between them in one click and in the same browser tab. Kiosk's own pages are down the left
   side, or along the bottom on a phone. Older OpenMasjidOS versions show Kiosk's own tab only.
