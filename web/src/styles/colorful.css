@@ -6,8 +6,8 @@
  */
 
 /* ── Where you are: the tab, the rail, the settings ────── */
-[data-style="colorful"] .c-topbar .c-apptab--on,
-[data-style="colorful"] .c-topbar .c-apptab--on:hover:not(:disabled) { background: var(--accent-soft); box-shadow: inset 0 -2px var(--accent); }
+[data-style="colorful"] :is(.c-topbar, .c-phone-apps) .c-apptab--on,
+[data-style="colorful"] :is(.c-topbar, .c-phone-apps) .c-apptab--on:hover:not(:disabled) { background: var(--accent-soft); box-shadow: inset 0 -2px var(--accent); }
 
 [data-style="colorful"] .c-rail__item[aria-current='page'] { isolation: isolate; }
 [data-style="colorful"] .c-rail__item[aria-current='page']::before {

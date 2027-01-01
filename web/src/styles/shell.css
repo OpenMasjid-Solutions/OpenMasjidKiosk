@@ -40,12 +40,13 @@
 .c-topbar { grid-area: top; position: relative; z-index: 30; display: flex; align-items: stretch; }
 .c-topbar.console { border-block-end: 1px solid var(--line); background: var(--surface-2); }
 /* The bar is the height of its links, so a ring outside them would be cut off. */
-.c-topbar a:focus-visible, .c-topbar .c-apptab:focus-visible { outline-offset: -2px; }
+:is(.c-topbar, .c-phone-apps) a:focus-visible, .c-topbar .c-apptab:focus-visible { outline-offset: -2px; }
 .c-brand { flex: none; display: flex; align-items: center; gap: var(--gap); padding-inline: calc(var(--gap) * 2); color: var(--text-1); font-size: var(--fs-title); font-weight: 600; }
 .c-brand > span { flex: none; color: var(--accent); }
 .c-apptabs { flex: 1; display: flex; min-inline-size: 0; }
+.c-brand--phone, .c-phone-apps { display: none; }
 /* Named with the bar throughout, to win over .c-iconbtn on the "More apps" button and the round ones. */
-.c-topbar .c-apptab {
+:is(.c-topbar, .c-phone-apps) .c-apptab {
   position: relative;
   flex: none;
   display: flex;
@@ -59,7 +60,7 @@
   color: var(--text-2);
   white-space: nowrap;
 }
-.c-topbar .c-apptab:hover:not(:disabled) { background: color-mix(in srgb, var(--bg) 40%, transparent); }
+:is(.c-topbar, .c-phone-apps) .c-apptab:hover:not(:disabled) { background: color-mix(in srgb, var(--bg) 40%, transparent); }
 .c-topbar .c-apptab--on, .c-topbar .c-apptab--on:hover:not(:disabled) { margin-block-end: -1px; /* over the bar's line: it is part of the page */ background: var(--bg); color: var(--accent); }
 .c-topbar .c-apptab--home { font-size: var(--fs-app); }
 .c-apptab > .c-dot { position: absolute; inset-block-end: 9px; inset-inline-end: 9px; }
@@ -122,13 +123,19 @@
 @media (max-width: 899.98px) {
   .c-shell {
     --phonebar-h: 56px;
-    grid-template: 'top' var(--topbar-h) 'main' minmax(0, 1fr) 'rail' var(--phonebar-h) / minmax(0, 1fr);
+    grid-template: 'top' var(--topbar-h) 'apps' auto 'main' minmax(0, 1fr) 'rail' var(--phonebar-h) / minmax(0, 1fr);
   }
   .c-shell--framed { grid-template: 'main' minmax(0, 1fr) 'rail' var(--phonebar-h) / minmax(0, 1fr); }
   .c-topbar .c-apptab--home, .c-apptabs, .c-masjid, .c-tray .clock-widget { display: none; }
-  /* With no room for the whole word it wraps to a second line, which is cut off: the mark stays alone. */
-  .c-brand { flex: 1; flex-wrap: wrap; align-content: start; row-gap: var(--topbar-h); min-inline-size: 0; padding-inline-end: 0; overflow: hidden; }
-  .c-brand > span { margin-block: calc((var(--topbar-h) - 22px) / 2); }
+  .c-topbar .c-brand--wide { display: none; }
+  .c-brand--phone { flex: 1; display: flex; min-inline-size: 0; }
+  .c-brand--phone > span { flex: 0 1 auto; overflow: hidden; color: inherit; text-overflow: ellipsis; white-space: nowrap; }
+  /* Home and the apps, swiped sideways when there are many. */
+  .c-phone-apps { grid-area: apps; display: flex; block-size: 44px; min-inline-size: 0; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .c-phone-apps.console { background: var(--surface-2); box-shadow: inset 0 -1px var(--line); }
+  .c-phone-apps::-webkit-scrollbar { display: none; }
+  .c-phone-apps .c-apptab--on, .c-phone-apps .c-apptab--on:hover:not(:disabled) { background: var(--bg); box-shadow: inset 0 -2px var(--accent); color: var(--accent); }
+  :root:not([data-style='colorful']) .c-phone-apps .c-apptab--on svg { color: inherit !important; /* over the app's own colour, set on the drawing */ }
   .c-rail { flex-direction: row; padding: 0; border-inline-end: 0; border-block-start: 1px solid var(--line); }
   .c-rail hr { display: none; }
   /* A finger has no hover to ask an icon its name with, so here the names stay. */

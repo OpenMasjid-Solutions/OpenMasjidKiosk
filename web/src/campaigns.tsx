@@ -565,6 +565,7 @@ function TabSizeField({ value, onChange }: { value: TabSize; onChange: (v: TabSi
         ))}
       </div>
       <div
+        className="tabsize-preview"
         aria-hidden="true"
         style={{
           display: 'flex',

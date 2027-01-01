@@ -987,6 +987,10 @@ takes off our `frame-ancestors 'none'` and `X-Frame-Options`: **keep both, for e
 - That port refuses tablets. Show `serverAddress()`, never `location.origin`, and `api.ts` marks its calls
   `x-kiosk-framed` so the server doesn't learn the port as ours.
 
+**On a phone** (under 900px) the bar names Kiosk, and `.c-phone-apps` under it has Home and every app; never framed
+(the dashboard draws it) or standalone. `panel-phone.test.ts` opens every screen at 390 and 360 px in both styles and
+directions: nothing sideways, cut off, covered or under about 40px. **A new page, panel or dialog goes in its `SCREENS`.**
+
 **The parts.** `web/src/console.tsx`: `Page`, `DataTable`, `Panel` (the side panel a row opens), `FilterPanel`,
 `StatTile`, `SaveBar`. Only the page's content scrolls, never `<body>`. A refresh must not close a panel, reset
 the sorting or clear something half typed. A form's draft is saved or undone in the `SaveBar`, and leaving with

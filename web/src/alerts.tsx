@@ -340,6 +340,14 @@ function Tally({ d }: { d: AlertDelivery }) {
 }
 
 // ── One recipient row ────────────────────────────────────────────────────────
+/** The name of a tick box on a phone, where each recipient is a list and the heading row is gone. */
+const AlertName = ({ a }: { a: AlertSetting }) => (
+  <span className="mx-tick__name">
+    {a.label}
+    {a.carriesDonorIdentity && <span className="mx-head__flag">names a donor</span>}
+  </span>
+);
+
 function RecipientRow({
   r,
   alerts,
@@ -393,12 +401,15 @@ function RecipientRow({
         <td key={a.id} className="mx-cell">
           {/* The alert's LABEL, never its id — "Treasurer — payment-failed" is a database key read
               aloud. The relay row below has always done it this way. */}
-          <input
-            type="checkbox"
-            aria-label={`${who} — ${a.label}`}
-            checked={r.alerts.includes(a.id)}
-            onChange={(e) => onToggle(a.id, e.target.checked)}
-          />
+          <label className="mx-tick">
+            <AlertName a={a} />
+            <input
+              type="checkbox"
+              aria-label={`${who} — ${a.label}`}
+              checked={r.alerts.includes(a.id)}
+              onChange={(e) => onToggle(a.id, e.target.checked)}
+            />
+          </label>
         </td>
       ))}
       <td className="mx-cell">
@@ -1041,12 +1052,15 @@ export function NotificationsSection() {
                   </th>
                   {view.alerts.map((a) => (
                     <td key={a.id} className="mx-cell">
-                      <input
-                        type="checkbox"
-                        aria-label={`OpenMasjidOS — ${a.label}`}
-                        checked={a.os}
-                        onChange={(e) => void run(() => setAlertRelay(a.id, e.target.checked))}
-                      />
+                      <label className="mx-tick">
+                        <AlertName a={a} />
+                        <input
+                          type="checkbox"
+                          aria-label={`OpenMasjidOS — ${a.label}`}
+                          checked={a.os}
+                          onChange={(e) => void run(() => setAlertRelay(a.id, e.target.checked))}
+                        />
+                      </label>
                     </td>
                   ))}
                   <td className="mx-cell" />
@@ -1071,7 +1085,8 @@ export function NotificationsSection() {
                     <span className="muted">Where each one ends up</span>
                   </th>
                   {view.alerts.map((a) => (
-                    <td key={a.id} className="mx-cell">
+                    <td key={a.id} className="mx-cell mx-tick">
+                      <AlertName a={a} />
                       {a.delivery.silent ? (
                         <span className="status-pill status-pill--warn" title="Nothing is ticked, so this alert goes nowhere.">
                           <TriangleAlert size={12} aria-hidden="true" /> nowhere

@@ -80,40 +80,86 @@ export function TopBar({ info }: { info: AppInfo | null }) {
   // As the dashboard has it, so blank there is blank here. Ours is for when there is no dashboard.
   const masjid = (shell ? shell.masjidName : home ? '' : info?.masjidName ?? '').trim();
   const others = useMemo(() => (home ? (shell?.apps ?? []).filter((a) => a.id !== shell?.appId) : null), [home, shell]);
+  const ours = shell?.appId || 'kiosk';
+  // Ours is there from the start, and alone when the dashboard is too old to say what else there is.
+  const found = home ? shell?.apps ?? [] : [];
+  const apps = !home || found.some((a) => a.id === ours) ? found : [...found, { id: ours, name: 'OpenMasjid Kiosk', running: true }];
   return (
-    <header className="c-topbar console">
-      {home ? (
-        <>
-          <a className="c-brand" href={home}>
-            <span><OsMark /></span>
-            OpenMasjidOS
-          </a>
-          <a className="c-apptab c-apptab--home" href={home}>
-            <House size={20} strokeWidth={1.5} aria-hidden="true" />
-            Home
-          </a>
-        </>
-      ) : (
-        <a className="c-brand" href="#dashboard">
-          <span style={{ display: 'flex' }}><AppIcon id="kiosk" size={22} /></span>
-          OpenMasjid Kiosk
+    <>
+      <header className="c-topbar console">
+        {/* On a phone the bar names the app you are in, and the row under it (PhoneApps) leads elsewhere. */}
+        <a className="c-brand c-brand--phone" href="#dashboard">
+          <AppIcon id="kiosk" size={22} />
+          <span>Kiosk</span>
         </a>
-      )}
-      <AppTabs apps={home ? shell?.apps ?? [] : null} ours={shell?.appId || 'kiosk'} masjid={masjid} />
-      <div className="c-tray">
-        <Search apps={others} />
-        {/* Not drawn until we know whose time it is, or it would jump to another a moment later. */}
-        {home ? shell && <Clock os={shell.clock ?? null} /> : <Clock />}
-        <AccountMenu info={info} />
-      </div>
-    </header>
+        {home ? (
+          <>
+            <a className="c-brand c-brand--wide" href={home}>
+              <span><OsMark /></span>
+              OpenMasjidOS
+            </a>
+            <a className="c-apptab c-apptab--home" href={home}>
+              <House size={20} strokeWidth={1.5} aria-hidden="true" />
+              Home
+            </a>
+          </>
+        ) : (
+          <a className="c-brand c-brand--wide" href="#dashboard">
+            <span style={{ display: 'flex' }}><AppIcon id="kiosk" size={22} /></span>
+            OpenMasjid Kiosk
+          </a>
+        )}
+        <AppTabs apps={apps} ours={ours} masjid={masjid} />
+        <div className="c-tray">
+          <Search apps={others} />
+          {/* Not drawn until we know whose time it is, or it would jump to another a moment later. */}
+          {home ? shell && <Clock os={shell.clock ?? null} /> : <Clock />}
+          <AccountMenu info={info} />
+        </div>
+      </header>
+      {home && <PhoneApps apps={apps} ours={ours} home={home} />}
+    </>
   );
 }
 
 const offName = (app: ShellApp) => (app.running ? app.name : `${app.name} (turned off)`);
 
-/** The masjid's apps, and its name in the middle, which makes way for them. `apps` is null standalone. */
-function AppTabs({ apps, ours, masjid }: { apps: ShellApp[] | null; ours: string; masjid: string }) {
+function AppLink({ app, ours, className, children }: { app: ShellApp; ours: string; className: string; children?: ReactNode }) {
+  const here = app.id === ours;
+  return (
+    <a className={className} href={here ? '#dashboard' : appUrl(app.id)} aria-current={here ? 'page' : undefined} aria-label={offName(app)} title={offName(app)}>
+      <AppIcon id={app.id} />
+      {children}
+      <i className={`c-dot c-dot--${app.running ? 'ok' : 'off'}`} aria-hidden="true" />
+    </a>
+  );
+}
+
+const tabClass = (on: boolean) => `c-apptab${on ? ' c-apptab--on' : ''}`;
+
+/** Phones only: Home and every app, in a row of their own that is swiped sideways. */
+function PhoneApps({ apps, ours, home }: { apps: ShellApp[]; ours: string; home: string }) {
+  const row = useRef<HTMLElement>(null);
+  const order = apps.map((a) => a.id).join();
+  // Not scrollIntoView: that may move the page too.
+  useEffect(() => {
+    const el = row.current!;
+    const here = el.querySelector('[aria-current]')!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    el.scrollLeft += here.left + here.width / 2 - (box.left + box.width / 2);
+  }, [order]);
+  return (
+    <nav ref={row} className="c-phone-apps console" aria-label="Your apps">
+      <a className={tabClass(false)} href={home} aria-label="Home" title="Home">
+        <House size={20} strokeWidth={1.5} aria-hidden="true" />
+      </a>
+      {apps.map((app) => <AppLink key={app.id} app={app} ours={ours} className={tabClass(app.id === ours)} />)}
+    </nav>
+  );
+}
+
+/** The masjid's apps, and its name in the middle, which makes way for them. No apps standalone. */
+function AppTabs({ apps, ours, masjid }: { apps: ShellApp[]; ours: string; masjid: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [space, setSpace] = useState({ bar: 0, lead: 0, room: 0 });
   useLayoutEffect(() => {
@@ -129,29 +175,16 @@ function AppTabs({ apps, ours, masjid }: { apps: ShellApp[] | null; ours: string
     return () => watch.disconnect();
   }, []);
 
-  // Ours is there from the start, and alone when the dashboard is too old to say what else there is.
-  const all = !apps || apps.some((a) => a.id === ours) ? apps ?? [] : [...apps, { id: ours, name: 'OpenMasjid Kiosk', running: true }];
-  const fit = fitTabs(all.length, space);
-  const tabs = keepShown(all, ours, fit.shown);
+  const fit = fitTabs(apps.length, space);
+  const tabs = keepShown(apps, ours, fit.shown);
   const rest = tabs.slice(fit.shown);
-  const link = (app: ShellApp, className: string, children: ReactNode) => {
-    const here = app.id === ours;
-    return (
-      <a key={app.id} className={className} href={here ? '#dashboard' : appUrl(app.id)} aria-current={here ? 'page' : undefined} aria-label={offName(app)} title={offName(app)}>
-        <AppIcon id={app.id} />
-        {children}
-        <i className={`c-dot c-dot--${app.running ? 'ok' : 'off'}`} aria-hidden="true" />
-      </a>
-    );
-  };
-
   return (
     <>
       <nav ref={box} className="c-apptabs" aria-label="Your apps">
-        {tabs.slice(0, fit.shown).map((app) => link(app, `c-apptab${app.id === ours ? ' c-apptab--on' : ''}`, null))}
+        {tabs.slice(0, fit.shown).map((app) => <AppLink key={app.id} app={app} ours={ours} className={tabClass(app.id === ours)} />)}
         {rest.length > 0 && (
-          <DropMenu label="More apps" className={`c-apptab${rest.some((a) => a.id === ours) ? ' c-apptab--on' : ''}`} icon={<EllipsisVertical className="c-icon" aria-hidden="true" />} start>
-            {() => <div className="c-menu__scroll">{rest.map((app) => link(app, 'c-menu__item', <bdi>{offName(app)}</bdi>))}</div>}
+          <DropMenu label="More apps" className={tabClass(rest.some((a) => a.id === ours))} icon={<EllipsisVertical className="c-icon" aria-hidden="true" />} start>
+            {() => <div className="c-menu__scroll">{rest.map((app) => <AppLink key={app.id} app={app} ours={ours} className="c-menu__item"><bdi>{offName(app)}</bdi></AppLink>)}</div>}
           </DropMenu>
         )}
       </nav>

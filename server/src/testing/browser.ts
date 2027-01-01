@@ -82,7 +82,8 @@ export async function openBrowser(flags: string[] = []) {
   };
   /** Wait until `js` is true; if it never is, say what was on the screen instead. */
   const see = async (js: string, what: string, origin = '') => {
-    const look = (x: string) => (origin ? runIn(origin, x) : run(x)).catch(() => undefined); // it may be between two pages
+    // It may be between two pages: then the answer is an error, or never comes.
+    const look = (x: string) => Promise.race([(origin ? runIn(origin, x) : run(x)).catch(() => undefined), new Promise((r) => setTimeout(r, 2000).unref())]);
     for (let i = 0; i < 100; i++) {
       if (await look(js)) return;
       await new Promise((r) => setTimeout(r, 100));

@@ -257,6 +257,9 @@ test('in the dashboard’s page: one top bar, one history, and nothing for a pag
     await b.send('Page.navigate', { url: 'https://box.test/apps/kiosk?go=settings/kiosks' });
     await title('Kiosk settings');
     assert.deepEqual(await heard('ready'), ['/?go=settings/kiosks']);
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    assert.deepEqual(await inApp(`[document.querySelectorAll('.c-topbar, .c-phone-apps').length, document.documentElement.scrollWidth, document.querySelector('.c-rail').getBoundingClientRect().bottom === innerHeight]`), [0, 390, true], 'on a phone the dashboard draws both');
+    await b.send('Emulation.clearDeviceMetricsOverride');
     assert.equal(await inApp(`document.querySelectorAll('.c-topbar').length`), 0);
     assert.deepEqual(await inApp(`(({ top, bottom }) => [top, bottom === innerHeight])(document.querySelector('.c-main').getBoundingClientRect())`), [0, true], 'it fills the frame');
     assert.equal(await inApp('location.hash'), '#settings/kiosks');

@@ -24,6 +24,10 @@ detail of every change — it is distilled into a major-changes-only entry when 
     otherwise Kiosk opens as it always has. Going to another page and back is instant and leaves Kiosk as it was. While
     it is out of sight it asks for nothing, and a tablet's screen you left open pauses. The dashboard asks before
     something unsaved is lost. In there, What's new and Kiosk's own light/dark switch are not shown.
+  - **Easier on a phone.** The bar says **Kiosk**, and under it is a row with Home and your apps to swipe through.
+    Every page, side panel and window was checked at phone size: buttons, tabs and tick boxes are big enough for a
+    finger, nothing is cut off, and the filter button no longer covers the last donation. **Who hears about what** in
+    Settings → Notifications is a list for each person instead of a table wider than the screen.
   - **New: Search in the top bar.** Press **/** or **Ctrl+K**. It finds Kiosk's pages, settings, kiosks, appeals and
     donations, and your other apps and OpenMasjidOS's pages.
   - **Fixed: the clock could show another time than the dashboard.** It now follows OpenMasjidOS's own clock
