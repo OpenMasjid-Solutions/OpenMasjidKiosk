@@ -779,8 +779,6 @@ label.mx-tick { display: contents; }
   .row-between > .c-link { display: inline-flex; align-items: center; justify-content: flex-end; min-inline-size: 44px; min-block-size: 44px; }
   :is(.tech-details, .log-tech) summary { padding-block: 13px; }
   .tech-details, .log-tech { margin-block-start: 0; }
-  /* The filter button floats over the bottom corner: the last row and the last tick box end above it. */
-  .c-filters ~ .c-page__content, .c-filters__scroll { padding-block-end: calc(44px + var(--pad) * 2); }
   .tabsize-preview { flex-wrap: wrap; }
   /* "Yes, delete this appeal" takes two lines, or the table is wider than the phone. */
   .t-acts--wrap { inline-size: 112px; white-space: normal; }

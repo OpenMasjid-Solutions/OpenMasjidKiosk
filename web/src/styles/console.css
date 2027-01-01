@@ -389,12 +389,13 @@ textarea.c-input { block-size: auto; padding-block: var(--gap); resize: vertical
 @media (max-width: 899.98px) {
   .c-page__content { padding-inline: var(--pad); }
   .c-table__wide { display: none; }
-  /* The column becomes a sheet over the page, opened by a button at the bottom corner. */
-  .c-filters { position: static; inline-size: 0; border: 0; }
+  /* The column becomes a sheet over the page, opened by a button in a bar above it, so it covers nothing. */
+  .c-page:has(> .c-filters) { --filterbar-h: calc(44px + var(--gap) * 2 + 1px); flex-direction: column; }
+  .c-filters { position: static; inline-size: auto; padding: var(--gap) var(--pad); border: 0; border-block-end: 1px solid var(--line); }
   .c-filters[data-open='false'] { margin: 0; }
-  .c-filters__body { position: absolute; inset-block: 0; inset-inline-start: 0; z-index: 15; inline-size: 100%; transition: inset-inline-start var(--t-panel) var(--ease); }
+  .c-filters__body { position: absolute; inset-block: var(--filterbar-h) 0; inset-inline-start: 0; z-index: 15; inline-size: 100%; block-size: auto; transition: inset-inline-start var(--t-panel) var(--ease); }
   .c-filters[data-open='false'] .c-filters__body { inset-inline-start: -100%; transition: inset-inline-start var(--t-panel) var(--ease), visibility 0s var(--t-panel); }
-  .c-filters__handle, .c-filters[data-open='false'] .c-filters__handle { inset-block: auto var(--pad); inset-inline: var(--pad) auto; z-index: 16; inline-size: 44px; block-size: 44px; border-radius: var(--r-md); background: var(--surface-2); color: var(--text-1); }
+  .c-filters__handle { position: static; display: flex; align-items: center; gap: var(--gap); inline-size: auto; block-size: 44px; padding-inline: var(--pad); border-radius: var(--r-sm); color: var(--text-1); }
   .c-filters__handle .c-icon { inline-size: 16px; block-size: 16px; }
   .c-panel { inline-size: 100%; border: 0; }
   /* What the sheet or the panel covers is out of reach too, once it has slid over it. A panel

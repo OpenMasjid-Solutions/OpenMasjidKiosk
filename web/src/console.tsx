@@ -398,6 +398,7 @@ export function FilterPanel({ search, onSearch, searchLabel, children }: {
         onClick={() => (onPhone ? setSheet(!open) : setColumn(!open))}
       >
         <Icon className="c-icon" aria-hidden="true" />
+        {onPhone && 'Filters'}
       </button>
       <div className="c-filters__body">
         <div className="c-filters__scroll">

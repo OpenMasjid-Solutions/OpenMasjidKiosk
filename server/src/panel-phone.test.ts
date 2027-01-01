@@ -52,6 +52,25 @@ function wrong(): string[] {
     if (missed.some(([dx, dy]) => !dx && !dy)) out.push(`${say(el)} is covered by ${say(document.elementFromPoint(x, y) ?? document.body)}`);
     else if (missed.length) out.push(`${say(el)} is too small to tap: ${Math.round(r.width)}×${Math.round(r.height)} (${missed.join(' ')})`);
   }
+  for (const el of document.querySelectorAll('.c-page :is(a, button)')) {
+    for (let p: Element | null = el; p && !p.matches('.c-page, .c-panel, .c-filters__body, dialog'); p = p.parentElement) {
+      if (shown(el) && /absolute|fixed/.test(getComputedStyle(p).position)) out.push(`${say(el)} floats over the page`);
+    }
+  }
+  // The tab you are on is known by its tint and its color: no line, pill or edge beside them.
+  const on = document.querySelectorAll('.c-rail__item[aria-current=page]');
+  if (document.querySelector('.c-rail') && on.length !== 1) out.push(`${on.length} tabs are marked as the page`);
+  for (const el of document.querySelectorAll('.c-rail__item')) {
+    for (const part of [el, ...el.querySelectorAll('span')]) {
+      const css = getComputedStyle(part);
+      if (parseFloat(css.borderWidth) || css.boxShadow !== 'none' || css.backgroundImage !== 'none' || css.textDecorationLine !== 'none') out.push(`${say(el)} has a line`);
+      for (const pseudo of ['::before', '::after']) {
+        const p = getComputedStyle(part, pseudo);
+        if (p.content !== 'none' && (parseFloat(p.width) < 40 || parseFloat(p.height) < 40 || parseFloat(p.borderWidth))) out.push(`${say(el)} has a mark (${pseudo}, ${p.width} by ${p.height})`);
+      }
+    }
+    if (el.children.length !== 2) out.push(`${say(el)} has something beside its icon and name`);
+  }
   return [...new Set(out)];
 }
 
@@ -185,8 +204,14 @@ test('on a phone every screen fits, and every control can be tapped', { skip, ti
         assert.deepEqual([now.names[0], now.names.length, now.home, now.high, now.blank, now.seen], ['Home', 11, `${platformUrl()}/`, 44, 0, true]);
         const named = `[...document.querySelectorAll('.c-topbar .c-brand')].filter((e) => e.checkVisibility()).map((e) => e.innerText.trim())`;
         assert.deepEqual(await b.run(named), ['Kiosk']);
+        // Only the bottom bar lost its mark: the strip keeps its line, and the rail on a computer its edge.
+        await b.run(`document.documentElement.dataset.style = 'colorful'`);
+        const edge = `getComputedStyle(document.querySelector('.c-rail__item[aria-current=page]'), '::after')`;
+        assert.match((await b.run(`getComputedStyle(document.querySelector('.c-phone-apps [aria-current]')).boxShadow`)) as string, /inset/);
+        assert.equal(await b.run(`${edge}.content`), 'none');
         await b.send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
         assert.deepEqual(await b.run(named), ['OpenMasjidOS']);
+        assert.equal(await b.run(`${edge}.width`), '3px');
         assert.equal(await b.run(`document.querySelector('.c-phone-apps').checkVisibility()`), false);
       }
       assert.deepEqual(b.crashes, []);
@@ -220,7 +245,9 @@ test('standalone, before signing in and on the setup page, a phone has room too,
     await call(port, 'POST', '/api/setup', {}, { password: 'a long password' });
     await look('/?1', `!!document.querySelector('.auth-card input')`);
     await b.run(`fetch('/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'a long password' }) }).then((r) => r.status)`);
-    await look('/?2', `!!document.querySelector('.c-page h1') && !document.querySelector('.skeleton')`);
+    for (const tab of ['kiosks', 'appeals', 'donations', 'settings', 'dashboard']) {
+      await look(`/?${tab}#${tab}`, `document.querySelector('.c-rail [aria-current]')?.getAttribute('href') === '#${tab}' && !!document.querySelector('.c-page h1') && !document.querySelector('.skeleton')`);
+    }
     assert.deepEqual(await b.run(`[document.querySelectorAll('.c-phone-apps').length, document.querySelector('.c-brand--phone').innerText.trim()]`), [0, 'Kiosk']);
     assert.deepEqual(b.crashes, []);
   } finally {

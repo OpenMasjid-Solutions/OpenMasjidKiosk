@@ -259,6 +259,13 @@ test('in the dashboard’s page: one top bar, one history, and nothing for a pag
     assert.deepEqual(await heard('ready'), ['/?go=settings/kiosks']);
     await b.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     assert.deepEqual(await inApp(`[document.querySelectorAll('.c-topbar, .c-phone-apps').length, document.documentElement.scrollWidth, document.querySelector('.c-rail').getBoundingClientRect().bottom === innerHeight]`), [0, 390, true], 'on a phone the dashboard draws both');
+    for (const style of ['colorful', 'plain']) {
+      for (const tab of ['dashboard', 'kiosks', 'appeals', 'donations', 'settings']) {
+        const mark = `(async () => { document.documentElement.dataset.style = '${style}'; const el = document.querySelector('.c-rail a[href="#${tab}"]'); const was = document.querySelector('.c-rail [aria-current]'); was.removeAttribute('aria-current'); el.setAttribute('aria-current', 'page'); const s = getComputedStyle(el, '::after').content; el.removeAttribute('aria-current'); was.setAttribute('aria-current', 'page'); return s; })()`;
+        assert.equal(await inApp(mark), 'none', `${tab}, ${style}: no mark on the bottom bar`);
+      }
+    }
+    await inApp(`document.documentElement.dataset.style = 'plain'`);
     await b.send('Emulation.clearDeviceMetricsOverride');
     assert.equal(await inApp(`document.querySelectorAll('.c-topbar').length`), 0);
     assert.deepEqual(await inApp(`(({ top, bottom }) => [top, bottom === innerHeight])(document.querySelector('.c-main').getBoundingClientRect())`), [0, true], 'it fills the frame');
